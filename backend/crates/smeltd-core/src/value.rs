@@ -3,10 +3,11 @@
 //! These types travel with every batch on a pipeline link, so they stay small,
 //! serialisable and free of I/O.
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Logical data type of a field. It drives conversion, formatting and validation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ValueType {
     /// UTF-8 text.

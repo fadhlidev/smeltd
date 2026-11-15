@@ -16,11 +16,12 @@
 
 use std::collections::BTreeMap;
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use smeltd_core::{Error, Result, ValueType};
 
 /// A declared run parameter, referenced in configs as `${NAME}`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(from = "ParamDecl")]
 pub struct Param {
     /// Logical type the value must have. Defaults to [`ValueType::String`].
@@ -41,7 +42,7 @@ pub struct Param {
 ///
 /// `Full` comes first and denies unknown keys, so an object default like
 /// `{ host: x }` falls through to `Short` instead of being misread.
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 #[serde(untagged)]
 enum ParamDecl {
     /// `{ type, default, required, description }`, every key optional.
@@ -51,7 +52,7 @@ enum ParamDecl {
 }
 
 /// Full-form keys. Kept separate from [`Param`] so the type default lives in one place.
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ParamFull {
     /// See [`Param::ty`].

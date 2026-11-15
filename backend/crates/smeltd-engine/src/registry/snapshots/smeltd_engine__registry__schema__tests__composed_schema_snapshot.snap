@@ -1,0 +1,523 @@
+---
+source: crates/smeltd-engine/src/registry/schema.rs
+expression: registry().json_schema()
+---
+{
+  "$defs": {
+    "EchoConfig": {
+      "description": "Config of [`Echo`].",
+      "properties": {
+        "prefix": {
+          "default": null,
+          "description": "Text put before each message.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "Edge": {
+      "description": "Directed transition between two tasks.",
+      "properties": {
+        "from": {
+          "description": "Source task id.",
+          "type": "string"
+        },
+        "to": {
+          "description": "Target task id.",
+          "type": "string"
+        },
+        "when": {
+          "$ref": "#/$defs/EdgeCondition",
+          "default": "always",
+          "description": "When the transition fires, based on the source task's outcome."
+        }
+      },
+      "required": [
+        "from",
+        "to"
+      ],
+      "type": "object"
+    },
+    "EdgeCondition": {
+      "description": "Condition on an [`Edge`].",
+      "oneOf": [
+        {
+          "const": "always",
+          "description": "Fires whatever the outcome.",
+          "type": "string"
+        },
+        {
+          "const": "on_success",
+          "description": "Fires only if the source task succeeded.",
+          "type": "string"
+        },
+        {
+          "const": "on_failure",
+          "description": "Fires only if the source task failed.",
+          "type": "string"
+        }
+      ]
+    },
+    "Link": {
+      "description": "Directed record channel between two nodes.",
+      "properties": {
+        "from": {
+          "description": "Source node id.",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/LinkKind",
+          "default": "main",
+          "description": "Whether the link carries normal records or rejected ones."
+        },
+        "port": {
+          "description": "Named output port, for nodes with several outputs (e.g. `true` / `false`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "to": {
+          "description": "Target node id.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "from",
+        "to"
+      ],
+      "type": "object"
+    },
+    "LinkKind": {
+      "description": "Which records travel on a [`Link`].",
+      "oneOf": [
+        {
+          "const": "main",
+          "description": "Normal output records.",
+          "type": "string"
+        },
+        {
+          "const": "error",
+          "description": "Records the source node rejected (error handling).",
+          "type": "string"
+        }
+      ]
+    },
+    "Node": {
+      "additionalProperties": true,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "echo"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/EchoConfig",
+            "properties": {
+              "id": true,
+              "type": true
+            },
+            "unevaluatedProperties": false
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "repeat"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/RepeatConfig",
+            "properties": {
+              "id": true,
+              "type": true
+            },
+            "unevaluatedProperties": false
+          }
+        }
+      ],
+      "description": "One processing step inside a pipeline.",
+      "properties": {
+        "id": {
+          "description": "Unique id within the pipeline. Links refer to it.",
+          "type": "string"
+        },
+        "type": {
+          "description": "Registry id of the node implementation (e.g. `generate_records`).",
+          "enum": [
+            "echo",
+            "repeat"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "type"
+      ],
+      "type": "object"
+    },
+    "Param": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ParamFull",
+          "description": "`{ type, default, required, description }`, every key optional."
+        },
+        {
+          "description": "Bare value. It becomes an optional string parameter with that default."
+        }
+      ],
+      "description": "A declared run parameter, referenced in configs as `${NAME}`."
+    },
+    "ParamFull": {
+      "additionalProperties": false,
+      "description": "Full-form keys. Kept separate from [`Param`] so the type default lives in one place.",
+      "properties": {
+        "default": {
+          "default": null,
+          "description": "See [`Param::default`]."
+        },
+        "description": {
+          "default": null,
+          "description": "See [`Param::description`].",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "required": {
+          "default": false,
+          "description": "See [`Param::required`].",
+          "type": "boolean"
+        },
+        "type": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ValueType"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "See [`Param::ty`]."
+        }
+      },
+      "type": "object"
+    },
+    "Pipeline": {
+      "description": "Dataflow graph: records stream from node to node along links.",
+      "properties": {
+        "apiVersion": {
+          "description": "Format version, must equal [`crate::API_VERSION`].",
+          "type": "string"
+        },
+        "description": {
+          "description": "One-line summary shown under the name in Studio lists.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "layout": {
+          "additionalProperties": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "description": "Canvas positions by node id. Kept separate so logic diffs stay clean.",
+          "type": "object"
+        },
+        "links": {
+          "default": [],
+          "description": "Record channels between nodes.",
+          "items": {
+            "$ref": "#/$defs/Link"
+          },
+          "type": "array"
+        },
+        "name": {
+          "description": "Human name shown in Studio and run history.",
+          "type": "string"
+        },
+        "nodes": {
+          "description": "Processing steps. Ids must be unique.",
+          "items": {
+            "$ref": "#/$defs/Node"
+          },
+          "type": "array"
+        },
+        "params": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Param"
+          },
+          "description": "Named parameters, overridable per run. See [`crate::params`].",
+          "type": "object"
+        },
+        "tags": {
+          "description": "Free-form labels for search and filtering in Studio.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "apiVersion",
+        "name",
+        "nodes"
+      ],
+      "type": "object"
+    },
+    "RepeatConfig": {
+      "description": "Config of [`Repeat`].",
+      "properties": {
+        "label": {
+          "default": null,
+          "description": "Optional label.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "times": {
+          "description": "How many copies of each record to emit.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "times"
+      ],
+      "type": "object"
+    },
+    "Task": {
+      "additionalProperties": true,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "wait"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/WaitConfig",
+            "properties": {
+              "id": true,
+              "type": true
+            },
+            "unevaluatedProperties": false
+          }
+        }
+      ],
+      "description": "One unit of work inside a workflow.",
+      "properties": {
+        "id": {
+          "description": "Unique id within the workflow. Edges refer to it.",
+          "type": "string"
+        },
+        "type": {
+          "description": "Registry id of the task implementation (e.g. `run_pipeline`).",
+          "enum": [
+            "wait"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "type"
+      ],
+      "type": "object"
+    },
+    "ValueType": {
+      "description": "Logical data type of a field. It drives conversion, formatting and validation.",
+      "oneOf": [
+        {
+          "const": "string",
+          "description": "UTF-8 text.",
+          "type": "string"
+        },
+        {
+          "const": "integer",
+          "description": "64-bit signed integer.",
+          "type": "string"
+        },
+        {
+          "const": "number",
+          "description": "64-bit floating point.",
+          "type": "string"
+        },
+        {
+          "const": "big_number",
+          "description": "Arbitrary-precision decimal (money, exact arithmetic).",
+          "type": "string"
+        },
+        {
+          "const": "boolean",
+          "description": "`true` / `false`.",
+          "type": "string"
+        },
+        {
+          "const": "date",
+          "description": "Calendar date without time.",
+          "type": "string"
+        },
+        {
+          "const": "timestamp",
+          "description": "Point in time with timezone.",
+          "type": "string"
+        },
+        {
+          "const": "binary",
+          "description": "Raw bytes.",
+          "type": "string"
+        },
+        {
+          "const": "json",
+          "description": "Nested JSON document.",
+          "type": "string"
+        }
+      ]
+    },
+    "WaitConfig": {
+      "description": "Config of [`Wait`].",
+      "properties": {
+        "seconds": {
+          "description": "Seconds to sleep.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "seconds"
+      ],
+      "type": "object"
+    },
+    "Workflow": {
+      "description": "Control-flow graph: tasks run one after another along edges.",
+      "properties": {
+        "apiVersion": {
+          "description": "Format version, must equal [`crate::API_VERSION`].",
+          "type": "string"
+        },
+        "description": {
+          "description": "One-line summary shown under the name in Studio lists.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "edges": {
+          "default": [],
+          "description": "Ordering and conditions between tasks.",
+          "items": {
+            "$ref": "#/$defs/Edge"
+          },
+          "type": "array"
+        },
+        "layout": {
+          "additionalProperties": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "description": "Canvas positions by task id.",
+          "type": "object"
+        },
+        "name": {
+          "description": "Human name shown in Studio and run history.",
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Param"
+          },
+          "description": "Named parameters, overridable per run. See [`crate::params`].",
+          "type": "object"
+        },
+        "tags": {
+          "description": "Free-form labels for search and filtering in Studio.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "tasks": {
+          "description": "Units of work. Ids must be unique.",
+          "items": {
+            "$ref": "#/$defs/Task"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "apiVersion",
+        "name",
+        "tasks"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A parsed definition file. The YAML `kind` key selects the variant.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/Pipeline",
+      "description": "Streaming dataflow (`*.pipeline.yaml`).",
+      "properties": {
+        "kind": {
+          "const": "Pipeline",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
+    {
+      "$ref": "#/$defs/Workflow",
+      "description": "Control flow orchestration (`*.workflow.yaml`).",
+      "properties": {
+        "kind": {
+          "const": "Workflow",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    }
+  ],
+  "title": "Smeltd definition"
+}

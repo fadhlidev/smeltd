@@ -52,6 +52,8 @@ pub enum Command {
         #[arg(required = true)]
         files: Vec<PathBuf>,
     },
+    /// Print the JSON Schema of the definition file format (for editors and tooling).
+    Schema,
     /// Start the HTTP API server (used by Smeltd Studio).
     Serve {
         /// Address to listen on.
@@ -114,6 +116,16 @@ mod tests {
         let cli = parse(&["validate", "a.yaml", "--log-format", "json"]).expect("parse");
         assert_eq!(cli.log_format, LogFormat::Json);
         assert!(parse(&["--log-format", "xml", "validate", "a.yaml"]).is_err());
+    }
+
+    /// `schema` takes no arguments.
+    #[test]
+    fn parses_schema() {
+        assert!(matches!(
+            parse(&["schema"]).expect("parse").command,
+            Command::Schema
+        ));
+        assert!(parse(&["schema", "x"]).is_err());
     }
 
     /// No subcommand is an error rather than a silent no-op.

@@ -1,15 +1,17 @@
 //! Execution engine, shared by the CLI (`smeltd run`) and the server
 //! (`POST /api/v1/runs`) so both paths always produce identical results.
 //!
-//! Module layout: [`report`] defines the run outcome types, and this file holds
-//! the entry point. Pipeline and workflow executors land as their own modules
-//! in Phase 1.
+//! Module layout: [`registry`] lists the node and task types and their configs,
+//! [`report`] defines the run outcome types, and this file holds the entry point.
+//! Pipeline and workflow executors land as their own modules in Phase 1.
 
+pub mod registry;
 pub mod report;
 
 use smeltd_core::{Error, Result};
 use smeltd_spec::Definition;
 
+pub use registry::{NodeSpec, Registry, TaskSpec};
 pub use report::{RunReport, RunStatus};
 
 /// Executes a definition and returns a summary report.

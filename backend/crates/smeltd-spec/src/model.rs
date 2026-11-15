@@ -5,12 +5,13 @@
 
 use std::collections::BTreeMap;
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::params::Param;
 
 /// A parsed definition file. The YAML `kind` key selects the variant.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind")]
 pub enum Definition {
     /// Streaming dataflow (`*.pipeline.yaml`).
@@ -20,7 +21,7 @@ pub enum Definition {
 }
 
 /// Dataflow graph: records stream from node to node along links.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Pipeline {
     /// Format version, must equal [`crate::API_VERSION`].
@@ -47,7 +48,7 @@ pub struct Pipeline {
 }
 
 /// One processing step inside a pipeline.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct Node {
     /// Unique id within the pipeline. Links refer to it.
     pub id: String,
@@ -60,7 +61,7 @@ pub struct Node {
 }
 
 /// Directed record channel between two nodes.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct Link {
     /// Source node id.
     pub from: String,
@@ -75,7 +76,7 @@ pub struct Link {
 }
 
 /// Which records travel on a [`Link`].
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum LinkKind {
     /// Normal output records.
@@ -86,7 +87,7 @@ pub enum LinkKind {
 }
 
 /// Control-flow graph: tasks run one after another along edges.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Workflow {
     /// Format version, must equal [`crate::API_VERSION`].
@@ -113,7 +114,7 @@ pub struct Workflow {
 }
 
 /// One unit of work inside a workflow.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct Task {
     /// Unique id within the workflow. Edges refer to it.
     pub id: String,
@@ -126,7 +127,7 @@ pub struct Task {
 }
 
 /// Directed transition between two tasks.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct Edge {
     /// Source task id.
     pub from: String,
@@ -138,7 +139,7 @@ pub struct Edge {
 }
 
 /// Condition on an [`Edge`].
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum EdgeCondition {
     /// Fires whatever the outcome.

@@ -9,12 +9,16 @@ license.workspace = true
 [dependencies]
 smeltd-core.workspace = true
 smeltd-spec.workspace = true
+schemars.workspace = true
 serde.workspace = true
+serde_json.workspace = true
+serde_path_to_error.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-serde_json.workspace = true
+jsonschema.workspace = true
 serde_norway.workspace = true
+insta.workspace = true
 tokio.workspace = true
 
 [lints]
