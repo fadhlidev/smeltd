@@ -45,6 +45,15 @@ impl NodeSpec for Repeat {
     type Config = RepeatConfig;
 }
 
+/// Node with two named output ports.
+pub struct Branch;
+
+impl NodeSpec for Branch {
+    const TYPE: &'static str = "branch";
+    type Config = EchoConfig;
+    const OUTPUTS: &'static [&'static str] = &["yes", "no"];
+}
+
 /// Task with a numeric key.
 pub struct Wait;
 
@@ -61,10 +70,11 @@ impl TaskSpec for Wait {
     type Config = WaitConfig;
 }
 
-/// Registry with [`Echo`], [`Repeat`] and [`Wait`].
+/// Registry with [`Echo`], [`Branch`], [`Repeat`] and [`Wait`].
 pub fn registry() -> Registry {
     let mut r = Registry::default();
     r.register_node::<Echo>()
+        .register_node::<Branch>()
         .register_node::<Repeat>()
         .register_task::<Wait>();
     r

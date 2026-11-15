@@ -113,6 +113,26 @@ expression: registry().json_schema()
           "if": {
             "properties": {
               "type": {
+                "const": "branch"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/EchoConfig",
+            "properties": {
+              "id": true,
+              "type": true
+            },
+            "unevaluatedProperties": false
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
                 "const": "echo"
               }
             },
@@ -159,6 +179,7 @@ expression: registry().json_schema()
         "type": {
           "description": "Registry id of the node implementation (e.g. `generate_records`).",
           "enum": [
+            "branch",
             "echo",
             "repeat"
           ],

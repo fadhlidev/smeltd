@@ -124,10 +124,10 @@ mod tests {
     fn wires_each_type() {
         let s = registry().json_schema();
         let node = &s["$defs"]["Node"];
-        assert_eq!(node["allOf"].as_array().map(Vec::len), Some(2));
+        assert_eq!(node["allOf"].as_array().map(Vec::len), Some(3));
         assert_eq!(
             node["properties"]["type"]["enum"],
-            json!(["echo", "repeat"])
+            json!(["branch", "echo", "repeat"])
         );
         assert_eq!(
             s["$defs"]["Task"]["allOf"][0]["if"]["properties"]["type"]["const"],
@@ -146,11 +146,11 @@ mod tests {
                 .is_none()
         );
         assert_eq!(
-            s["$defs"]["Node"]["allOf"][1]["then"]["unevaluatedProperties"],
+            s["$defs"]["Node"]["allOf"][2]["then"]["unevaluatedProperties"],
             false
         );
         assert_eq!(
-            s["$defs"]["Node"]["allOf"][1]["then"]["$ref"],
+            s["$defs"]["Node"]["allOf"][2]["then"]["$ref"],
             "#/$defs/RepeatConfig"
         );
     }

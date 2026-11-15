@@ -17,6 +17,10 @@ pub trait NodeSpec {
     const TYPE: &'static str;
     /// Typed node config: every YAML key of the node except `id` and `type`.
     type Config: DeserializeOwned + JsonSchema;
+    /// Named output ports (e.g. `["true", "false"]`). Empty means one unnamed
+    /// output, and links from the node must not set `port`. Non-empty means every
+    /// main link from the node must pick one of these.
+    const OUTPUTS: &'static [&'static str] = &[];
 }
 
 /// A workflow task type (`type:` of an entry under `tasks:`). Same rules as [`NodeSpec`].

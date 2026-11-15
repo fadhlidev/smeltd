@@ -1,14 +1,16 @@
 //! Structural validation that serde can't express: api version, parameter
-//! declarations, unique ids, and connections that point to real steps.
+//! declarations, unique ids, connections that point to real steps, then the
+//! graph shape ([`crate::graph`]).
 //!
-//! Per-node config validation (JSON Schema) is out of scope here. It runs in the
-//! engine, where the node registry is available.
+//! Per-node checks (known types, config, ports) are out of scope here. They run
+//! in the engine, where the node registry is available.
 
 use std::collections::BTreeSet;
 
 use smeltd_core::{Error, Result};
 
 use crate::API_VERSION;
+use crate::graph::check_graph;
 use crate::model::Definition;
 use crate::params::check_params;
 
@@ -19,13 +21,14 @@ impl Definition {
     /// # Errors
     /// [`Error::InvalidDefinition`] for an unsupported `apiVersion`, a bad
     /// parameter declaration, duplicate step ids, or a link/edge that references
-    /// an unknown id.
+    /// an unknown id, or a graph-shape violation (see [`crate::graph`]).
     pub fn validate(&self) -> Result<()> {
         let (api, ids, refs) = self.graph_view();
         check_api_version(api)?;
         check_params(self.params())?;
         let known = unique_ids(&ids)?;
-        check_references(&known, &refs)
+        check_references(&known, &refs)?;
+        check_graph(self)
     }
 
     /// Flattens both kinds into the same shape (api version, step ids, connections),
@@ -146,15 +149,14 @@ mod tests {
         assert!(invalid_msg(&WORKFLOW.replace("to: load", "to: x")).contains("`x`"));
     }
 
-    /// Steps without connections, and self-loops, pass structural validation.
-    /// Graph-shape rules (cycles, reachability) belong to the engine.
+    /// Graph rules run last, after references are known to be valid.
     #[test]
-    fn allows_unlinked_steps_and_self_loops() {
+    fn runs_graph_rules() {
         let src =
             "apiVersion: smeltd/v1\nkind: Pipeline\nname: x\nnodes:\n  - { id: a, type: t }\n";
         raw(src).validate().expect("no links");
         let looped = format!("{src}links:\n  - {{ from: a, to: a }}\n");
-        raw(&looped).validate().expect("self loop");
+        assert!(invalid_msg(&looped).contains("cycle"));
     }
 
     /// The helpers behave correctly on empty input.

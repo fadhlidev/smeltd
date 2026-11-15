@@ -6,8 +6,10 @@
 //! - the JSON Schema of the whole file format ([`Registry::json_schema`]), used by
 //!   `smeltd schema`, editors, and Studio's config forms.
 //!
-//! Sub-modules: [`spec`] has the traits, [`schema`] composes the JSON Schema.
+//! Sub-modules: [`spec`] has the traits, [`schema`] composes the JSON Schema,
+//! [`check`] validates a whole definition against the registry.
 
+mod check;
 mod schema;
 mod spec;
 
@@ -30,14 +32,17 @@ struct Entry {
     check: fn(&ConfigMap) -> std::result::Result<(), String>,
     /// Adds the config's schema to the generator and returns a reference to it.
     schema: fn(&mut SchemaGenerator) -> schemars::Schema,
+    /// Named output ports (nodes only, see [`NodeSpec::OUTPUTS`]).
+    outputs: &'static [&'static str],
 }
 
 impl Entry {
-    /// Builds the entry for config type `C`.
-    fn of<C: DeserializeOwned + JsonSchema>() -> Self {
+    /// Builds the entry for config type `C` with the given output ports.
+    fn of<C: DeserializeOwned + JsonSchema>(outputs: &'static [&'static str]) -> Self {
         Self {
             check: check_config::<C>,
             schema: |g| g.subschema_for::<C>(),
+            outputs,
         }
     }
 }
@@ -64,7 +69,12 @@ impl Registry {
     /// If a node with the same [`NodeSpec::TYPE`] is already registered. That is a
     /// programming error that the registry tests catch, not a runtime condition.
     pub fn register_node<N: NodeSpec>(&mut self) -> &mut Self {
-        insert_unique(&mut self.nodes, "node", N::TYPE, Entry::of::<N::Config>());
+        insert_unique(
+            &mut self.nodes,
+            "node",
+            N::TYPE,
+            Entry::of::<N::Config>(N::OUTPUTS),
+        );
         self
     }
 
@@ -73,7 +83,12 @@ impl Registry {
     /// # Panics
     /// If a task with the same [`TaskSpec::TYPE`] is already registered.
     pub fn register_task<T: TaskSpec>(&mut self) -> &mut Self {
-        insert_unique(&mut self.tasks, "task", T::TYPE, Entry::of::<T::Config>());
+        insert_unique(
+            &mut self.tasks,
+            "task",
+            T::TYPE,
+            Entry::of::<T::Config>(&[]),
+        );
         self
     }
 
@@ -174,7 +189,10 @@ mod tests {
     #[test]
     fn lists_registered_types() {
         let r = registry();
-        assert_eq!(r.node_types().collect::<Vec<_>>(), ["echo", "repeat"]);
+        assert_eq!(
+            r.node_types().collect::<Vec<_>>(),
+            ["branch", "echo", "repeat"]
+        );
         assert_eq!(r.task_types().collect::<Vec<_>>(), ["wait"]);
     }
 

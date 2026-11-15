@@ -5,9 +5,10 @@
 //! - `Workflow` (`*.workflow.yaml`): control flow of tasks joined by edges.
 //!
 //! Modules: [`model`] holds the serde types, [`params`] the run parameter
-//! declarations, [`load`] parses files and strings, and [`validate`] runs
-//! structural checks.
+//! declarations, [`load`] parses files and strings, [`validate`] runs
+//! structural checks and `graph` the graph-shape rules it calls.
 
+mod graph;
 pub mod load;
 pub mod model;
 pub mod params;
