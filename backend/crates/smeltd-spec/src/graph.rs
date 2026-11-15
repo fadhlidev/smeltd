@@ -51,6 +51,7 @@ fn check_pipeline(p: &Pipeline) -> Vec<Diagnostic> {
     for l in &p.links {
         graph.add_edge(l.from.as_str(), l.to.as_str(), ());
     }
+    out.extend(unconnected(p, &graph));
     if let Err(cycle) = toposort(&graph, None) {
         let id = cycle.node_id();
         let at = p.nodes.iter().position(|n| n.id == id).unwrap_or_default();
@@ -64,6 +65,37 @@ fn check_pipeline(p: &Pipeline) -> Vec<Diagnostic> {
         );
     }
     out
+}
+
+/// Warns about nodes with no link in or out. They still run, but on their own,
+/// which in a pipeline of several nodes is usually a forgotten link.
+fn unconnected(p: &Pipeline, graph: &DiGraphMap<&str, ()>) -> Vec<Diagnostic> {
+    if p.nodes.len() < 2 {
+        return Vec::new();
+    }
+    p.nodes
+        .iter()
+        .enumerate()
+        .filter(|(_, n)| {
+            graph
+                .neighbors_directed(&n.id, Direction::Incoming)
+                .next()
+                .is_none()
+                && graph
+                    .neighbors_directed(&n.id, Direction::Outgoing)
+                    .next()
+                    .is_none()
+        })
+        .map(|(i, n)| {
+            Diagnostic::warning(format!(
+                "Node \"{}\" isn't linked to anything, so its records go nowhere.",
+                n.id
+            ))
+            .with_detail(format!("node `{}` has no incoming or outgoing link", n.id))
+            .at_step(&n.id)
+            .at_path(item("nodes", i))
+        })
+        .collect()
 }
 
 /// Requires one start task (no incoming edge from another task), with every
@@ -156,11 +188,17 @@ mod tests {
     use super::*;
     use crate::fixtures::{PIPELINE, WORKFLOW};
 
-    /// Parses and runs only the graph rules; returns `(summary, detail, path)` per problem.
+    /// Parses and runs only the graph rules; returns `(summary, detail, path)` per error.
     fn graph_errs(src: &str) -> Vec<(String, String, String)> {
+        problems(src, true)
+    }
+
+    /// `(summary, detail, path)` of every error, or of every warning.
+    fn problems(src: &str, errors: bool) -> Vec<(String, String, String)> {
         let def = Definition::parse(src).expect("fixture parses");
         check_graph(&def)
             .into_iter()
+            .filter(|d| d.is_error() == errors)
             .map(|d| {
                 (
                     d.summary,
@@ -197,6 +235,29 @@ mod tests {
             .is_empty()
         );
         assert!(graph_errs(&pipeline("")).is_empty(), "unlinked nodes");
+    }
+
+    /// Nodes with no link at all are a warning, unless the pipeline has only one node.
+    #[test]
+    fn warns_about_unlinked_nodes() {
+        let ws = problems(&pipeline("{from: a, to: b}"), false);
+        let paths: Vec<&str> = ws.iter().map(|w| w.2.as_str()).collect();
+        assert_eq!(paths, ["nodes[2]", "nodes[3]"]);
+        assert_eq!(
+            ws[0].0,
+            "Node \"c\" isn't linked to anything, so its records go nowhere."
+        );
+        assert!(ws[0].1.contains("no incoming or outgoing link"));
+        assert!(problems(PIPELINE, false).is_empty());
+        let one = "apiVersion: smeltd/v1\nkind: Pipeline\nname: p\nnodes: [{id: a, type: t}]\n";
+        assert!(
+            problems(one, false).is_empty(),
+            "a lone node is a whole pipeline"
+        );
+        assert!(
+            problems(&workflow(""), false).is_empty(),
+            "workflows use reachability"
+        );
     }
 
     /// Cycles and self-loops in pipelines are rejected and name a node on the cycle.

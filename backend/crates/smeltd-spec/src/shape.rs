@@ -21,6 +21,60 @@ pub fn deserialize<T: DeserializeOwned>(value: Value) -> Result<T, Diagnostic> {
         .map_err(describe)
 }
 
+/// Most unknown keys reported for one document before giving up.
+const MAX_UNKNOWN: usize = 50;
+
+/// Like [`deserialize`], but an unknown key doesn't stop the read: it is
+/// reported, dropped from `value`, and the read retried. Every typo shows up
+/// at once and the rest of the document can still be checked.
+///
+/// Returns the value when it fits once unknown keys are removed, plus every
+/// problem found. Any other mismatch ends the read with no value.
+pub fn deserialize_all<T: DeserializeOwned>(mut value: Value) -> (Option<T>, Vec<Diagnostic>) {
+    let mut found = Vec::new();
+    loop {
+        // The clone keeps a copy to retry on; it is cheap next to parsing.
+        let attempt = ValueDeserializer::<DeserializerError>::new(value.clone());
+        let err = match serde_path_to_error::deserialize(attempt) {
+            Ok(v) => return (Some(v), found),
+            Err(err) => err,
+        };
+        let unknown = matches!(err.inner(), DeserializerError::UnknownField(..));
+        let d = describe(err);
+        let dropped = unknown
+            && found.len() < MAX_UNKNOWN
+            && d.location
+                .path
+                .as_ref()
+                .is_some_and(|p| remove_at(&mut value, p.segments()));
+        found.push(d);
+        if !dropped {
+            return (None, found);
+        }
+    }
+}
+
+/// Removes the mapping entry at `path`. `false` if the path doesn't lead to one.
+fn remove_at(value: &mut Value, path: &[PathSegment]) -> bool {
+    let Some((PathSegment::Key(last), parents)) = path.split_last() else {
+        return false;
+    };
+    let mut cur = value;
+    for seg in parents {
+        let next = match (seg, cur) {
+            (PathSegment::Key(k), Value::Map(m)) => m.get_mut(&Value::String(k.clone())),
+            (PathSegment::Index(i), Value::Seq(s)) => s.get_mut(*i),
+            _ => None,
+        };
+        let Some(next) = next else { return false };
+        cur = next;
+    }
+    match cur {
+        Value::Map(m) => m.remove(&Value::String(last.clone())).is_some(),
+        _ => false,
+    }
+}
+
 /// Same as [`deserialize`], for configs already held as JSON (e.g. node configs).
 ///
 /// # Errors
@@ -329,6 +383,56 @@ mod tests {
             ("Missing \"from\" in links[0].".into(), "links[0]".into())
         );
         assert_eq!(said("{}").0, "Missing \"links\".");
+    }
+
+    /// Unknown keys are all reported and dropped; the rest still loads.
+    #[test]
+    fn collects_every_unknown_key() {
+        let v: Value =
+            crate::fixtures::yaml("links: [{ from: a, prt: x }, { from: b, nn: 1 }]\nzzz: 1");
+        let (doc, found) = deserialize_all::<Doc>(v);
+        assert_eq!(doc.map(|d| d.links.len()), Some(2));
+        let paths: Vec<String> = found
+            .iter()
+            .filter_map(|d| d.location.path.as_ref().map(ToString::to_string))
+            .collect();
+        assert_eq!(paths, ["links[0].prt", "links[1].nn", "zzz"]);
+
+        // Any other mismatch still ends the read, keeping what was found so far.
+        let v: Value = crate::fixtures::yaml("links: [{ from: a, prt: x }, { n: 1 }]");
+        let (doc, found) = deserialize_all::<Doc>(v);
+        assert!(doc.is_none());
+        assert_eq!(found.len(), 2);
+        assert!(
+            found[1].summary.starts_with("Missing \"from\""),
+            "{found:?}"
+        );
+
+        let v: Value = crate::fixtures::yaml("links: []");
+        assert!(deserialize_all::<Doc>(v).1.is_empty());
+    }
+
+    /// `remove_at` only removes mapping entries that exist.
+    #[test]
+    fn removes_only_existing_keys() {
+        let mut v: Value = crate::fixtures::yaml("a: [{ b: 1 }]");
+        let key = |k: &str| PathSegment::Key(k.into());
+        assert!(!remove_at(&mut v, &[]));
+        assert!(!remove_at(&mut v, &[key("a"), PathSegment::Index(0)]));
+        assert!(!remove_at(&mut v, &[key("x"), key("b")]));
+        assert!(!remove_at(
+            &mut v,
+            &[key("a"), PathSegment::Index(3), key("b")]
+        ));
+        assert!(!remove_at(&mut v, &[key("a"), key("b")]));
+        assert!(remove_at(
+            &mut v,
+            &[key("a"), PathSegment::Index(0), key("b")]
+        ));
+        assert!(!remove_at(
+            &mut v,
+            &[key("a"), PathSegment::Index(0), key("b")]
+        ));
     }
 
     /// The raw library message stays available as detail.

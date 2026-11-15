@@ -137,12 +137,14 @@ mod tests {
         )
     }
 
-    /// `(summary, path)` of every problem the full check finds.
+    /// `(summary, path)` of every error the full check finds. Warnings (e.g.
+    /// unlinked nodes in these small fixtures) are left out.
     fn check(src: &str) -> Vec<(String, String)> {
         let def = Definition::parse(src).expect("fixture parses");
         registry()
             .diagnose(&def)
             .into_iter()
+            .filter(Diagnostic::is_error)
             .map(|d| {
                 (
                     d.summary,

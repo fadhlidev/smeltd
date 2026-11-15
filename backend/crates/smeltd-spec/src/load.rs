@@ -30,30 +30,40 @@ impl Definition {
     /// # Errors
     /// The first syntax or shape problem, with its line and column when known.
     pub fn parse(src: &str) -> std::result::Result<Self, Diagnostics> {
-        let value = serde_saphyr::from_str_with_options::<Value>(src, yaml_options())
-            .map_err(|e| Diagnostics::from(syntax(&e)))?;
-        from_value(value).map_err(|d| {
-            let mut ds = Diagnostics::from(d);
-            source::fill_locations(src, &mut ds);
-            ds
-        })
+        match Self::read(src) {
+            Ok((def, found)) if found.is_empty() => Ok(def),
+            Ok((_, mut ds)) | Err(mut ds) => {
+                source::fill_locations(src, &mut ds);
+                Err(ds)
+            }
+        }
     }
 
     /// Parses `src` and runs every structural check.
     ///
     /// Returns the definition when it parsed, plus every problem found
-    /// (errors and warnings), each with a line and column when known.
+    /// (errors and warnings), each with a line and column when known. Unknown
+    /// keys don't stop the checks: they are reported and the rest is checked.
     /// Callers that add their own checks (e.g. the engine's node registry) can
     /// fill positions on those with [`source::fill_locations`].
     pub fn check_source(src: &str) -> (Option<Self>, Diagnostics) {
-        match Self::parse(src) {
-            Ok(def) => {
-                let mut ds = def.diagnose();
-                source::fill_locations(src, &mut ds);
+        let (def, mut ds) = match Self::read(src) {
+            Ok((def, mut ds)) => {
+                ds.extend(def.diagnose());
                 (Some(def), ds)
             }
             Err(ds) => (None, ds),
-        }
+        };
+        source::fill_locations(src, &mut ds);
+        (def, ds)
+    }
+
+    /// Reads YAML into the model. Unknown keys are dropped and returned as
+    /// problems next to the definition; anything else that doesn't fit fails.
+    fn read(src: &str) -> std::result::Result<(Self, Diagnostics), Diagnostics> {
+        let value = serde_saphyr::from_str_with_options::<Value>(src, yaml_options())
+            .map_err(|e| Diagnostics::from(syntax(&e)))?;
+        from_value(value)
     }
 
     /// Parses one YAML document and validates it.
@@ -123,37 +133,51 @@ fn strip_position(msg: &str) -> &str {
         .trim_end_matches('.')
 }
 
-/// Shapes a parsed YAML value into a [`Definition`].
-fn from_value(value: Value) -> std::result::Result<Definition, Diagnostic> {
-    let mut map = match value {
-        Value::Map(map) => map,
-        Value::Unit | Value::Option(None) => {
-            return Err(Diagnostic::error(
+/// Shapes a parsed YAML value into a [`Definition`], with any unknown keys
+/// that were dropped on the way.
+fn from_value(value: Value) -> std::result::Result<(Definition, Diagnostics), Diagnostics> {
+    let mut map =
+        match value {
+            Value::Map(map) => map,
+            Value::Unit | Value::Option(None) => {
+                return Err(Diagnostics::from(Diagnostic::error(
                 "The file is empty. Start with apiVersion, kind, name and nodes (or tasks).",
             )
-            .with_detail("empty document"));
-        }
-        other => {
-            return Err(Diagnostic::error(format!(
-                "The file must be a mapping (key: value), but it is {}.",
-                shape::value_kind(&other)
-            ))
-            .with_detail("document root is not a mapping")
-            .at_path(KeyPath::root()));
-        }
-    };
+            .with_detail("empty document")));
+            }
+            other => {
+                return Err(Diagnostics::from(
+                    Diagnostic::error(format!(
+                        "The file must be a mapping (key: value), but it is {}.",
+                        shape::value_kind(&other)
+                    ))
+                    .with_detail("document root is not a mapping")
+                    .at_path(KeyPath::root()),
+                ));
+            }
+        };
     let kind = take_kind(&mut map)?;
     let params = take_params(&mut map)?;
     let rest = Value::Map(map);
-    let mut def = match kind {
-        Kind::Pipeline => Definition::Pipeline(shape::deserialize(rest)?),
-        Kind::Workflow => Definition::Workflow(shape::deserialize(rest)?),
+    let (def, found) = match kind {
+        Kind::Pipeline => {
+            let (p, found) = shape::deserialize_all(rest);
+            (p.map(Definition::Pipeline), found)
+        }
+        Kind::Workflow => {
+            let (w, found) = shape::deserialize_all(rest);
+            (w.map(Definition::Workflow), found)
+        }
+    };
+    let found: Diagnostics = found.into_iter().collect();
+    let Some(mut def) = def else {
+        return Err(found);
     };
     match &mut def {
         Definition::Pipeline(p) => p.params = params,
         Definition::Workflow(w) => w.params = params,
     }
-    Ok(def)
+    Ok((def, found))
 }
 
 /// The two document kinds.
@@ -359,6 +383,35 @@ mod tests {
             said("apiVersion: smeltd/v1\nkind: Pipeline\nname: x\n").0,
             "Missing \"nodes\"."
         );
+    }
+
+    /// An unknown key doesn't hide other problems: all are reported, in place.
+    #[test]
+    fn check_source_reports_past_unknown_keys() {
+        let src = "apiVersion: smeltd/v1\nkind: Pipeline\nname: p\nnodes:\n  \
+                   - { id: a, type: t }\n  - { id: a, type: t }\nlinks:\n  \
+                   - { from: a, to: lgo, prt: x }\n";
+        let (def, ds) = Definition::check_source(src);
+        assert!(def.is_some(), "unknown keys are dropped, the rest loads");
+        let found: Vec<(String, Option<u32>)> = ds
+            .iter()
+            .map(|d| {
+                (
+                    d.location
+                        .path
+                        .as_ref()
+                        .map(ToString::to_string)
+                        .unwrap_or_default(),
+                    d.location.line,
+                )
+            })
+            .collect();
+        assert_eq!(ds.error_count(), 3, "{ds:?}");
+        assert_eq!(found[0], ("links[0].prt".into(), Some(8)));
+        assert!(ds.iter().any(|d| d.summary.contains("twice")), "{ds:?}");
+        assert!(ds.iter().any(|d| d.summary.contains("\"lgo\"")), "{ds:?}");
+        // `parse` still refuses a file with unknown keys.
+        assert_eq!(Definition::parse(src).expect_err("unknown key").len(), 1);
     }
 
     /// Parameter problems keep their full path below `params`.
