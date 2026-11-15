@@ -7,11 +7,17 @@
 //! Modules: [`model`] holds the serde types, [`params`] the run parameter
 //! declarations, [`load`] parses files and strings, [`validate`] runs
 //! structural checks and `graph` the graph-shape rules it calls.
+//! Problems are reported as [`smeltd_core::Diagnostic`]s: [`shape`] words serde
+//! errors for humans, [`suggest`] adds "did you mean" hints and [`source`]
+//! maps key paths back to lines and columns.
 
 mod graph;
 pub mod load;
 pub mod model;
 pub mod params;
+pub mod shape;
+pub mod source;
+pub mod suggest;
 pub mod validate;
 
 pub use model::{Definition, Edge, EdgeCondition, Link, LinkKind, Node, Pipeline, Task, Workflow};
@@ -23,6 +29,13 @@ pub const API_VERSION: &str = "smeltd/v1";
 /// Shared fixtures for unit tests across the crate's modules.
 #[cfg(test)]
 pub(crate) mod fixtures {
+    use serde::de::DeserializeOwned;
+
+    /// Reads YAML with the same settings as the loader (strict booleans).
+    pub fn yaml<T: DeserializeOwned>(src: &str) -> T {
+        serde_saphyr::from_str_with_options(src, crate::load::yaml_options()).expect("yaml")
+    }
+
     /// Minimal valid pipeline: two nodes and one link.
     pub const PIPELINE: &str = r#"
 apiVersion: smeltd/v1

@@ -2,91 +2,173 @@
 //! declarations, unique ids, connections that point to real steps, then the
 //! graph shape ([`crate::graph`]).
 //!
+//! Every rule reports every problem it finds, so a user fixes a file in one
+//! pass instead of one error per run. Each problem carries a key path; the
+//! loader turns it into a line and column.
+//!
 //! Per-node checks (known types, config, ports) are out of scope here. They run
 //! in the engine, where the node registry is available.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
-use smeltd_core::{Error, Result};
+use smeltd_core::{Diagnostic, Diagnostics, KeyPath, Result};
 
 use crate::API_VERSION;
 use crate::graph::check_graph;
 use crate::model::Definition;
 use crate::params::check_params;
+use crate::suggest;
+
+/// The words a kind uses for its parts, so messages read naturally for both.
+struct Terms {
+    /// List key of the steps (`nodes` / `tasks`).
+    steps: &'static str,
+    /// One step, capitalised (`Node` / `Task`).
+    step: &'static str,
+    /// List key of the connections (`links` / `edges`).
+    conns: &'static str,
+    /// One connection (`link` / `edge`).
+    conn: &'static str,
+}
+
+/// Both kinds flattened into the same shape: api version, step ids, connections.
+struct View<'a> {
+    /// `apiVersion` value.
+    api: &'a str,
+    /// Step ids in file order.
+    ids: Vec<&'a str>,
+    /// `(from, to)` per connection, in file order.
+    refs: Vec<(&'a str, &'a str)>,
+    /// Wording for this kind.
+    terms: Terms,
+}
 
 impl Definition {
-    /// Checks structural rules and fails on the first violation.
-    /// It reports only that one so the message stays short and actionable.
-    ///
-    /// # Errors
-    /// [`Error::InvalidDefinition`] for an unsupported `apiVersion`, a bad
-    /// parameter declaration, duplicate step ids, or a link/edge that references
-    /// an unknown id, or a graph-shape violation (see [`crate::graph`]).
-    pub fn validate(&self) -> Result<()> {
-        let (api, ids, refs) = self.graph_view();
-        check_api_version(api)?;
-        check_params(self.params())?;
-        let known = unique_ids(&ids)?;
-        check_references(&known, &refs)?;
-        check_graph(self)
+    /// Runs every structural rule and returns all problems found (errors and
+    /// warnings). Graph rules only run when ids and references are sound,
+    /// because a dangling reference would make their results misleading.
+    pub fn diagnose(&self) -> Diagnostics {
+        let v = self.view();
+        let mut out = Diagnostics::new();
+        out.extend(check_api_version(v.api));
+        out.extend(check_params(self.params()));
+        let ids = unique_ids(&v);
+        let refs = check_references(&v);
+        let sound = ids.is_empty() && refs.is_empty();
+        out.extend(ids);
+        out.extend(refs);
+        if sound {
+            out.extend(check_graph(self));
+        }
+        out
     }
 
-    /// Flattens both kinds into the same shape (api version, step ids, connections),
-    /// so the rules below are written once.
-    fn graph_view(&self) -> (&str, Vec<&str>, Vec<(&str, &str)>) {
+    /// Runs [`Definition::diagnose`] and fails if any problem is an error.
+    ///
+    /// # Errors
+    /// [`smeltd_core::Error::InvalidDefinition`] carrying every problem found.
+    pub fn validate(&self) -> Result<Diagnostics> {
+        self.diagnose().into_result()
+    }
+
+    /// Flattens both kinds into a [`View`], so the rules below are written once.
+    fn view(&self) -> View<'_> {
         match self {
-            Self::Pipeline(p) => (
-                &p.api_version,
-                p.nodes.iter().map(|n| n.id.as_str()).collect(),
-                p.links
+            Self::Pipeline(p) => View {
+                api: &p.api_version,
+                ids: p.nodes.iter().map(|n| n.id.as_str()).collect(),
+                refs: p
+                    .links
                     .iter()
                     .map(|l| (l.from.as_str(), l.to.as_str()))
                     .collect(),
-            ),
-            Self::Workflow(w) => (
-                &w.api_version,
-                w.tasks.iter().map(|t| t.id.as_str()).collect(),
-                w.edges
+                terms: Terms {
+                    steps: "nodes",
+                    step: "Node",
+                    conns: "links",
+                    conn: "link",
+                },
+            },
+            Self::Workflow(w) => View {
+                api: &w.api_version,
+                ids: w.tasks.iter().map(|t| t.id.as_str()).collect(),
+                refs: w
+                    .edges
                     .iter()
                     .map(|e| (e.from.as_str(), e.to.as_str()))
                     .collect(),
-            ),
+                terms: Terms {
+                    steps: "tasks",
+                    step: "Task",
+                    conns: "edges",
+                    conn: "edge",
+                },
+            },
         }
     }
 }
 
 /// Rejects any `apiVersion` other than [`API_VERSION`].
-fn check_api_version(api: &str) -> Result<()> {
-    if api == API_VERSION {
-        Ok(())
-    } else {
-        Err(Error::InvalidDefinition(format!(
+fn check_api_version(api: &str) -> Option<Diagnostic> {
+    (api != API_VERSION).then(|| {
+        Diagnostic::error(format!(
+            "This file uses apiVersion \"{api}\", which this version of smeltd can't read. Use \"{API_VERSION}\"."
+        ))
+        .with_detail(format!(
             "unsupported apiVersion `{api}`, expected `{API_VERSION}`"
-        )))
-    }
+        ))
+        .at_path(KeyPath::root().key("apiVersion"))
+    })
 }
 
-/// Collects step ids into a set and fails on the first duplicate.
-fn unique_ids<'a>(ids: &[&'a str]) -> Result<BTreeSet<&'a str>> {
-    let mut seen = BTreeSet::new();
-    for id in ids {
-        if !seen.insert(*id) {
-            return Err(Error::InvalidDefinition(format!("duplicate id `{id}`")));
+/// Reports every repeated step id, pointing at each repeat (not the first use).
+fn unique_ids(v: &View<'_>) -> Vec<Diagnostic> {
+    let mut first: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut out = Vec::new();
+    for (i, id) in v.ids.iter().enumerate() {
+        if let Some(&was) = first.get(id) {
+            out.push(
+                Diagnostic::error(format!(
+                    "{} id \"{id}\" is used twice. Give each {} its own id.",
+                    v.terms.step,
+                    v.terms.step.to_lowercase()
+                ))
+                .with_detail(format!(
+                    "duplicate id `{id}` at {steps}[{was}] and {steps}[{i}]",
+                    steps = v.terms.steps
+                ))
+                .at_step(*id)
+                .at_path(KeyPath::root().key(v.terms.steps).index(i).key("id")),
+            );
+        } else {
+            first.insert(id, i);
         }
     }
-    Ok(seen)
+    out
 }
 
-/// Ensures both ends of every connection exist in `known`.
-fn check_references(known: &BTreeSet<&str>, refs: &[(&str, &str)]) -> Result<()> {
-    for end in refs.iter().flat_map(|(from, to)| [from, to]) {
-        if !known.contains(end) {
-            return Err(Error::InvalidDefinition(format!(
-                "unknown id `{end}` in connection"
-            )));
+/// Reports every connection end that names an unknown step, suggesting the
+/// closest existing id.
+fn check_references(v: &View<'_>) -> Vec<Diagnostic> {
+    let mut out = Vec::new();
+    for (i, (from, to)) in v.refs.iter().enumerate() {
+        for (end, id) in [("from", from), ("to", to)] {
+            if v.ids.contains(id) {
+                continue;
+            }
+            out.push(
+                Diagnostic::error(format!(
+                    "This {} points to \"{id}\", but there is no {} with that id.{}",
+                    v.terms.conn,
+                    v.terms.step.to_lowercase(),
+                    suggest::hint(id, v.ids.iter().copied())
+                ))
+                .with_detail(format!("unknown id `{id}` in {}[{i}].{end}", v.terms.conns))
+                .at_path(KeyPath::root().key(v.terms.conns).index(i).key(end)),
+            );
         }
     }
-    Ok(())
+    out
 }
 
 #[cfg(test)]
@@ -96,74 +178,117 @@ mod tests {
 
     /// Parses without validating, so each test can check one rule on its own.
     fn raw(src: &str) -> Definition {
-        serde_norway::from_str(src).expect("fixture parses")
+        Definition::parse(src).expect("fixture parses")
     }
 
-    /// Returns the `InvalidDefinition` message, or panics on any other outcome.
-    fn invalid_msg(src: &str) -> String {
-        match raw(src).validate() {
-            Err(Error::InvalidDefinition(msg)) => msg,
-            other => panic!("expected InvalidDefinition, got {other:?}"),
-        }
+    /// `(summary, detail, path)` of every problem.
+    fn problems(src: &str) -> Vec<(String, String, String)> {
+        raw(src)
+            .diagnose()
+            .into_iter()
+            .map(|d| {
+                (
+                    d.summary,
+                    d.detail.unwrap_or_default(),
+                    d.location.path.map(|p| p.to_string()).unwrap_or_default(),
+                )
+            })
+            .collect()
     }
 
-    /// Both fixtures are valid.
+    /// Both fixtures are valid, and `validate` agrees with `diagnose`.
     #[test]
     fn valid_fixtures_pass() {
-        raw(PIPELINE).validate().expect("pipeline");
-        raw(WORKFLOW).validate().expect("workflow");
+        assert!(raw(PIPELINE).validate().expect("pipeline").is_empty());
+        assert!(raw(WORKFLOW).validate().expect("workflow").is_empty());
+        let bad = raw(&PIPELINE.replace("to: log", "to: nope"));
+        assert!(bad.validate().is_err());
     }
 
     /// A wrong apiVersion is rejected, and the message names both versions.
     #[test]
     fn rejects_wrong_api_version() {
-        let msg = invalid_msg(&PIPELINE.replace("smeltd/v1", "smeltd/v2"));
+        let ps = problems(&PIPELINE.replace("smeltd/v1", "smeltd/v2"));
         assert!(
-            msg.contains("smeltd/v2") && msg.contains(API_VERSION),
-            "{msg}"
+            ps[0].0.contains("smeltd/v2") && ps[0].0.contains(API_VERSION),
+            "{ps:?}"
         );
+        assert_eq!(ps[0].2, "apiVersion");
     }
 
     /// Parameter rules run as part of validation, on both kinds.
     #[test]
     fn rejects_bad_params() {
         let bad = "params:\n  1X: y\n";
-        assert!(invalid_msg(&format!("{PIPELINE}{bad}")).contains("param `1X`"));
-        assert!(invalid_msg(&format!("{WORKFLOW}{bad}")).contains("param `1X`"));
+        for base in [PIPELINE, WORKFLOW] {
+            let ps = problems(&format!("{base}{bad}"));
+            assert_eq!(ps[0].2, "params.1X", "{ps:?}");
+        }
     }
 
-    /// Duplicate ids are rejected in pipelines and workflows alike.
+    /// Every duplicate id is reported at the repeat, with both positions in the detail.
     #[test]
     fn rejects_duplicate_ids() {
-        assert!(
-            invalid_msg(&PIPELINE.replace("id: log", "id: gen")).contains("duplicate id `gen`")
+        let ps = problems(&PIPELINE.replace("id: log", "id: gen"));
+        assert_eq!(
+            ps[0],
+            (
+                "Node id \"gen\" is used twice. Give each node its own id.".into(),
+                "duplicate id `gen` at nodes[0] and nodes[1]".into(),
+                "nodes[1].id".into()
+            )
         );
-        assert!(invalid_msg(&WORKFLOW.replace("id: load", "id: start")).contains("duplicate id"));
+        let ps = problems(&WORKFLOW.replace("id: load", "id: start"));
+        assert!(
+            ps[0].0.starts_with("Task id \"start\" is used twice"),
+            "{ps:?}"
+        );
     }
 
-    /// Unknown ids on either end of a connection are rejected.
+    /// Unknown ids on either end are reported, each with a suggestion when close.
     #[test]
     fn rejects_dangling_connections() {
-        assert!(invalid_msg(&PIPELINE.replace("to: log", "to: nope")).contains("`nope`"));
-        assert!(invalid_msg(&PIPELINE.replace("from: gen", "from: ghost")).contains("`ghost`"));
-        assert!(invalid_msg(&WORKFLOW.replace("to: load", "to: x")).contains("`x`"));
+        let ps = problems(&PIPELINE.replace("to: log", "to: logg"));
+        assert_eq!(
+            ps[0],
+            (
+                "This link points to \"logg\", but there is no node with that id. Did you mean \"log\"?".into(),
+                "unknown id `logg` in links[0].to".into(),
+                "links[0].to".into()
+            )
+        );
+        let both = problems(&PIPELINE.replace("from: gen, to: log", "from: ghost, to: zzz"));
+        assert_eq!(both.len(), 2, "{both:?}");
+        assert_eq!(both[0].2, "links[0].from");
+        let ps = problems(&WORKFLOW.replace("to: load", "to: x"));
+        assert!(
+            ps[0]
+                .0
+                .starts_with("This edge points to \"x\", but there is no task"),
+            "{ps:?}"
+        );
     }
 
-    /// Graph rules run last, after references are known to be valid.
+    /// Graph rules run only when ids and references are sound.
     #[test]
-    fn runs_graph_rules() {
+    fn runs_graph_rules_only_on_sound_graphs() {
         let src =
             "apiVersion: smeltd/v1\nkind: Pipeline\nname: x\nnodes:\n  - { id: a, type: t }\n";
-        raw(src).validate().expect("no links");
+        assert!(raw(src).diagnose().is_empty(), "no links");
         let looped = format!("{src}links:\n  - {{ from: a, to: a }}\n");
-        assert!(invalid_msg(&looped).contains("cycle"));
+        assert!(problems(&looped)[0].1.contains("cycle"));
+        let dangling = format!("{src}links:\n  - {{ from: a, to: a }}\n  - {{ from: a, to: b }}\n");
+        let ps = problems(&dangling);
+        assert_eq!(ps.len(), 1, "graph rules skipped: {ps:?}");
     }
 
-    /// The helpers behave correctly on empty input.
+    /// Problems from several rules are all collected in one pass.
     #[test]
-    fn helpers_handle_empty_input() {
-        assert!(unique_ids(&[]).expect("empty").is_empty());
-        check_references(&BTreeSet::new(), &[]).expect("no refs");
-        assert!(check_references(&BTreeSet::new(), &[("a", "b")]).is_err());
+    fn collects_everything_at_once() {
+        let src = PIPELINE
+            .replace("smeltd/v1", "v0")
+            .replace("id: log", "id: gen")
+            .replace("to: log", "to: nope");
+        assert_eq!(raw(&src).diagnose().error_count(), 3);
     }
 }

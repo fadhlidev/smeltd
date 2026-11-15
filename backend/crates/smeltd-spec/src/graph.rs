@@ -5,41 +5,43 @@
 //! Workflows may loop (e.g. retry edges), so cycles are allowed there.
 //! Graph algorithms come from `petgraph`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use petgraph::Direction;
 use petgraph::algo::toposort;
 use petgraph::graphmap::DiGraphMap;
 use petgraph::visit::Dfs;
-use smeltd_core::{Error, Result};
+use smeltd_core::{Diagnostic, KeyPath};
 
 use crate::model::{Definition, Pipeline, Workflow};
 
-/// Runs the graph rules for either kind.
-///
-/// # Errors
-/// [`Error::InvalidDefinition`] describing the first broken rule.
-pub(crate) fn check_graph(def: &Definition) -> Result<()> {
+/// Runs the graph rules for either kind and returns every problem found.
+pub(crate) fn check_graph(def: &Definition) -> Vec<Diagnostic> {
     match def {
         Definition::Pipeline(p) => check_pipeline(p),
         Definition::Workflow(w) => check_workflow(w),
     }
 }
 
-/// Shorthand for an [`Error::InvalidDefinition`].
-fn invalid(msg: String) -> Error {
-    Error::InvalidDefinition(msg)
+/// Path of the `i`-th entry of a top-level list, e.g. `nodes[2]`.
+fn item(list: &str, i: usize) -> KeyPath {
+    KeyPath::root().key(list).index(i)
 }
 
 /// Rejects duplicate links and cycles (self-loops included).
-fn check_pipeline(p: &Pipeline) -> Result<()> {
+fn check_pipeline(p: &Pipeline) -> Vec<Diagnostic> {
+    let mut out = Vec::new();
     let mut seen = BTreeSet::new();
-    for l in &p.links {
+    for (i, l) in p.links.iter().enumerate() {
         if !seen.insert((&l.from, &l.to, &l.port, l.kind)) {
-            return Err(invalid(format!(
-                "duplicate link `{}` -> `{}`",
-                l.from, l.to
-            )));
+            out.push(
+                Diagnostic::error(format!(
+                    "The link from \"{}\" to \"{}\" is listed twice. Remove one of them.",
+                    l.from, l.to
+                ))
+                .with_detail(format!("duplicate link `{}` -> `{}`", l.from, l.to))
+                .at_path(item("links", i)),
+            );
         }
     }
     let mut graph = DiGraphMap::<&str, ()>::new();
@@ -49,20 +51,33 @@ fn check_pipeline(p: &Pipeline) -> Result<()> {
     for l in &p.links {
         graph.add_edge(l.from.as_str(), l.to.as_str(), ());
     }
-    toposort(&graph, None).map(drop).map_err(|cycle| {
-        invalid(format!(
-            "links form a cycle through node `{}`",
-            cycle.node_id()
-        ))
-    })
+    if let Err(cycle) = toposort(&graph, None) {
+        let id = cycle.node_id();
+        let at = p.nodes.iter().position(|n| n.id == id).unwrap_or_default();
+        out.push(
+            Diagnostic::error(format!(
+                "Links go in a circle through \"{id}\". Records can't flow in a loop, so remove one of those links."
+            ))
+            .with_detail(format!("links form a cycle through node `{id}`"))
+            .at_step(id)
+            .at_path(item("nodes", at)),
+        );
+    }
+    out
 }
 
 /// Requires one start task (no incoming edge from another task), with every
 /// task reachable from it. An empty workflow is left to the engine's "no steps" check.
-fn check_workflow(w: &Workflow) -> Result<()> {
+fn check_workflow(w: &Workflow) -> Vec<Diagnostic> {
     if w.tasks.is_empty() {
-        return Ok(());
+        return Vec::new();
     }
+    let index: BTreeMap<&str, usize> = w
+        .tasks
+        .iter()
+        .enumerate()
+        .map(|(i, t)| (t.id.as_str(), i))
+        .collect();
     let mut graph = DiGraphMap::<&str, ()>::new();
     for t in &w.tasks {
         graph.add_node(t.id.as_str());
@@ -84,15 +99,32 @@ fn check_workflow(w: &Workflow) -> Result<()> {
     let start = match starts.as_slice() {
         [one] => *one,
         [] => {
-            return Err(invalid(
-                "no start task: every task has an incoming edge".into(),
-            ));
+            return vec![
+                Diagnostic::error(
+                    "Every task has an edge coming into it, so there is no task to start from. Remove the edge into the first task.",
+                )
+                .with_detail("no start task: every task has an incoming edge")
+                .at_path(KeyPath::root().key("edges")),
+            ];
         }
-        many => {
-            return Err(invalid(format!(
-                "several start tasks: `{}`; connect them so only one has no incoming edge",
-                many.join("`, `")
-            )));
+        [first, rest @ ..] => {
+            let list = starts
+                .iter()
+                .map(|s| format!("\"{s}\""))
+                .collect::<Vec<_>>();
+            return vec![
+                Diagnostic::error(format!(
+                    "Only one task can start the workflow, but {} have no edge coming in. Connect {} after another task.",
+                    list.join(", "),
+                    if rest.len() == 1 { "the extra one" } else { "the extra ones" }
+                ))
+                .with_detail(format!(
+                    "several start tasks: `{}`; first is `{first}`",
+                    starts.join("`, `")
+                ))
+                .at_step(rest[0])
+                .at_path(item("tasks", index[rest[0]])),
+            ];
         }
     };
     let mut reached = BTreeSet::new();
@@ -100,13 +132,23 @@ fn check_workflow(w: &Workflow) -> Result<()> {
     while let Some(id) = dfs.next(&graph) {
         reached.insert(id);
     }
-    match w.tasks.iter().find(|t| !reached.contains(t.id.as_str())) {
-        Some(t) => Err(invalid(format!(
-            "task `{}` is unreachable from start task `{start}`",
-            t.id
-        ))),
-        None => Ok(()),
-    }
+    w.tasks
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| !reached.contains(t.id.as_str()))
+        .map(|(i, t)| {
+            Diagnostic::error(format!(
+                "Task \"{}\" never runs: no path leads to it from the start task \"{start}\".",
+                t.id
+            ))
+            .with_detail(format!(
+                "task `{}` is unreachable from start task `{start}`",
+                t.id
+            ))
+            .at_step(&t.id)
+            .at_path(item("tasks", i))
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -114,10 +156,19 @@ mod tests {
     use super::*;
     use crate::fixtures::{PIPELINE, WORKFLOW};
 
-    /// Parses and runs only the graph rules.
-    fn graph_err(src: &str) -> Option<String> {
-        let def: Definition = serde_norway::from_str(src).expect("fixture parses");
-        check_graph(&def).err().map(|e| e.to_string())
+    /// Parses and runs only the graph rules; returns `(summary, detail, path)` per problem.
+    fn graph_errs(src: &str) -> Vec<(String, String, String)> {
+        let def = Definition::parse(src).expect("fixture parses");
+        check_graph(&def)
+            .into_iter()
+            .map(|d| {
+                (
+                    d.summary,
+                    d.detail.unwrap_or_default(),
+                    d.location.path.map(|p| p.to_string()).unwrap_or_default(),
+                )
+            })
+            .collect()
     }
 
     /// Pipeline with nodes a..d and the given links.
@@ -137,97 +188,119 @@ mod tests {
     /// Fixtures, fan-out/fan-in and unlinked nodes are all fine.
     #[test]
     fn accepts_valid_graphs() {
-        assert_eq!(graph_err(PIPELINE), None);
-        assert_eq!(graph_err(WORKFLOW), None);
-        assert_eq!(
-            graph_err(&pipeline(
+        assert!(graph_errs(PIPELINE).is_empty());
+        assert!(graph_errs(WORKFLOW).is_empty());
+        assert!(
+            graph_errs(&pipeline(
                 "{from: a, to: b}, {from: a, to: c}, {from: b, to: d}, {from: c, to: d}"
-            )),
-            None
+            ))
+            .is_empty()
         );
-        assert_eq!(graph_err(&pipeline("")), None, "unlinked nodes");
+        assert!(graph_errs(&pipeline("")).is_empty(), "unlinked nodes");
     }
 
     /// Cycles and self-loops in pipelines are rejected and name a node on the cycle.
     #[test]
     fn rejects_pipeline_cycles() {
-        let msg = graph_err(&pipeline(
+        let es = graph_errs(&pipeline(
             "{from: a, to: b}, {from: b, to: c}, {from: c, to: a}",
-        ))
-        .expect("cycle");
-        assert!(msg.contains("cycle through node"), "{msg}");
+        ));
         assert!(
-            graph_err(&pipeline("{from: d, to: d}"))
-                .expect("self")
-                .contains("`d`")
+            es[0].0.starts_with("Links go in a circle through"),
+            "{es:?}"
         );
+        assert!(es[0].1.contains("cycle through node"));
+        let es = graph_errs(&pipeline("{from: d, to: d}"));
+        assert_eq!(es[0].2, "nodes[3]");
+        assert!(es[0].0.contains("\"d\""));
     }
 
     /// Same link twice is an error, but different ports or kinds are distinct links.
     #[test]
     fn rejects_duplicate_links_only() {
-        let msg = graph_err(&pipeline("{from: a, to: b}, {from: a, to: b}")).expect("dup");
-        assert!(msg.contains("duplicate link `a` -> `b`"), "{msg}");
+        let es = graph_errs(&pipeline("{from: a, to: b}, {from: a, to: b}"));
         assert_eq!(
-            graph_err(&pipeline(
-                "{from: a, to: b, port: x}, {from: a, to: b, port: y}"
-            )),
-            None
+            es,
+            [(
+                "The link from \"a\" to \"b\" is listed twice. Remove one of them.".into(),
+                "duplicate link `a` -> `b`".into(),
+                "links[1]".into()
+            )]
         );
-        assert_eq!(
-            graph_err(&pipeline("{from: a, to: b}, {from: a, to: b, kind: error}")),
-            None
+        assert!(
+            graph_errs(&pipeline(
+                "{from: a, to: b, port: x}, {from: a, to: b, port: y}"
+            ))
+            .is_empty()
+        );
+        assert!(
+            graph_errs(&pipeline("{from: a, to: b}, {from: a, to: b, kind: error}")).is_empty()
         );
     }
 
     /// One start, everything reachable, loops allowed (including self-loops on the start).
     #[test]
     fn accepts_workflows_with_loops() {
-        assert_eq!(
-            graph_err(&workflow(
+        assert!(
+            graph_errs(&workflow(
                 "{from: a, to: b}, {from: b, to: c}, {from: c, to: b}, {from: b, to: d}"
-            )),
-            None
+            ))
+            .is_empty()
         );
-        assert_eq!(
-            graph_err(&workflow(
+        assert!(
+            graph_errs(&workflow(
                 "{from: a, to: a}, {from: a, to: b}, {from: a, to: c}, {from: a, to: d}"
-            )),
-            None
+            ))
+            .is_empty()
         );
-        assert_eq!(
-            graph_err("apiVersion: smeltd/v1\nkind: Workflow\nname: w\ntasks: []\n"),
-            None
+        assert!(
+            graph_errs("apiVersion: smeltd/v1\nkind: Workflow\nname: w\ntasks: []\n").is_empty()
         );
     }
 
-    /// Several start tasks are listed in file order.
+    /// Several start tasks are listed in file order; the first extra one is pointed at.
     #[test]
     fn rejects_several_starts() {
-        let msg = graph_err(&workflow("{from: a, to: b}")).expect("starts");
-        assert!(msg.contains("several start tasks: `a`, `c`, `d`"), "{msg}");
+        let es = graph_errs(&workflow("{from: a, to: b}"));
+        assert_eq!(es.len(), 1);
+        assert!(
+            es[0]
+                .0
+                .contains("\"a\", \"c\", \"d\" have no edge coming in"),
+            "{es:?}"
+        );
+        assert!(es[0].0.ends_with("the extra ones after another task."));
+        assert!(es[0].1.contains("several start tasks: `a`, `c`, `d`"));
+        assert_eq!(es[0].2, "tasks[2]");
+        let two = graph_errs(&workflow("{from: a, to: b}, {from: b, to: c}"));
+        assert!(two[0].0.contains("Connect the extra one after"), "{two:?}");
     }
 
     /// A workflow where everything has an incoming edge has no start.
     #[test]
     fn rejects_missing_start() {
-        let msg = graph_err(&workflow(
+        let es = graph_errs(&workflow(
             "{from: a, to: b}, {from: b, to: c}, {from: c, to: d}, {from: d, to: a}",
-        ))
-        .expect("no start");
-        assert!(msg.contains("no start task"), "{msg}");
+        ));
+        assert!(es[0].0.contains("no task to start from"), "{es:?}");
+        assert_eq!(es[0].2, "edges");
     }
 
-    /// An island loop with no way in is unreachable even though there is one start.
+    /// Every task on an island loop is reported, not just the first.
     #[test]
     fn rejects_unreachable_tasks() {
-        let msg = graph_err(&workflow(
+        let es = graph_errs(&workflow(
             "{from: a, to: b}, {from: c, to: d}, {from: d, to: c}",
-        ))
-        .expect("island");
-        assert!(
-            msg.contains("task `c` is unreachable from start task `a`"),
-            "{msg}"
+        ));
+        assert_eq!(es.len(), 2, "{es:?}");
+        assert_eq!(
+            es[0].0,
+            "Task \"c\" never runs: no path leads to it from the start task \"a\"."
+        );
+        assert_eq!(es[0].1, "task `c` is unreachable from start task `a`");
+        assert_eq!(
+            (es[0].2.as_str(), es[1].2.as_str()),
+            ("tasks[2]", "tasks[3]")
         );
     }
 }

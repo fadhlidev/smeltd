@@ -8,7 +8,7 @@
 pub mod registry;
 pub mod report;
 
-use smeltd_core::{Error, Result};
+use smeltd_core::{Diagnostic, Error, Result};
 use smeltd_spec::Definition;
 
 pub use registry::{NodeSpec, Registry, TaskSpec};
@@ -25,7 +25,13 @@ pub async fn run(def: &Definition) -> Result<RunReport> {
     let (kind, steps) = (def.kind(), def.step_count());
     tracing::info!(name = def.name(), kind, steps, "run requested");
     if steps == 0 {
-        return Err(Error::InvalidDefinition("definition has no steps".into()));
+        let what = if kind == "pipeline" { "nodes" } else { "tasks" };
+        return Err(Error::from(
+            Diagnostic::error(format!(
+                "There is nothing to run. Add at least one step under \"{what}\"."
+            ))
+            .with_detail("definition has no steps"),
+        ));
     }
     Ok(RunReport {
         name: def.name().to_owned(),
@@ -46,7 +52,7 @@ mod tests {
 
     /// Parses YAML without validation, so tests can hand invalid graphs to `run`.
     fn raw(src: &str) -> Definition {
-        serde_norway::from_str(src).expect("fixture parses")
+        Definition::parse(src).expect("fixture parses")
     }
 
     /// A valid pipeline succeeds and reports its step count.
@@ -74,7 +80,10 @@ mod tests {
     #[tokio::test]
     async fn rejects_empty_definition() {
         let err = run(&raw(&pipeline("[]"))).await.expect_err("empty");
-        assert!(err.to_string().contains("no steps"));
+        assert!(
+            err.to_string().starts_with("There is nothing to run"),
+            "{err}"
+        );
     }
 
     /// `run` validates even if the caller skipped `from_yaml`.

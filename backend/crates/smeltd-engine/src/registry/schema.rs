@@ -174,7 +174,7 @@ mod tests {
     fn schema_accepts(yaml: &str) -> bool {
         let schema = registry().json_schema();
         let validator = jsonschema::validator_for(&schema).expect("schema compiles");
-        let doc: Value = serde_norway::from_str(yaml).expect("yaml");
+        let doc: Value = serde_saphyr::from_str(yaml).expect("yaml");
         validator.is_valid(&doc)
     }
 

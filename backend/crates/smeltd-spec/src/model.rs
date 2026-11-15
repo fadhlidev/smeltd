@@ -22,7 +22,7 @@ pub enum Definition {
 
 /// Dataflow graph: records stream from node to node along links.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Pipeline {
     /// Format version, must equal [`crate::API_VERSION`].
     pub api_version: String,
@@ -62,6 +62,7 @@ pub struct Node {
 
 /// Directed record channel between two nodes.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct Link {
     /// Source node id.
     pub from: String,
@@ -90,7 +91,7 @@ pub enum LinkKind {
 
 /// Control-flow graph: tasks run one after another along edges.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Workflow {
     /// Format version, must equal [`crate::API_VERSION`].
     pub api_version: String,
@@ -130,6 +131,7 @@ pub struct Task {
 
 /// Directed transition between two tasks.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct Edge {
     /// Source task id.
     pub from: String,
@@ -194,7 +196,7 @@ mod tests {
 
     /// Parses a fixture without validation. These tests focus on the serde shape.
     fn raw(src: &str) -> Definition {
-        serde_norway::from_str(src).expect("fixture parses")
+        Definition::parse(src).expect("fixture parses")
     }
 
     /// Accessors report the right name, kind and step count for both kinds.
@@ -234,7 +236,7 @@ mod tests {
         assert!(p.params.is_empty() && p.layout.is_empty() && p.tags.is_empty());
         assert!(p.description.is_none());
 
-        let edge: Edge = serde_norway::from_str("{ from: a, to: b }").expect("edge");
+        let edge: Edge = serde_saphyr::from_str("{ from: a, to: b }").expect("edge");
         assert_eq!(edge.when, EdgeCondition::Always);
     }
 
@@ -242,24 +244,24 @@ mod tests {
     #[test]
     fn enums_parse_snake_case() {
         let link: Link =
-            serde_norway::from_str("{ from: a, to: b, kind: error, port: x }").expect("link");
+            serde_saphyr::from_str("{ from: a, to: b, kind: error, port: x }").expect("link");
         assert_eq!(link.kind, LinkKind::Error);
         assert_eq!(link.port.as_deref(), Some("x"));
         let Definition::Workflow(w) = raw(WORKFLOW) else {
             panic!("expected workflow")
         };
         assert_eq!(w.edges[0].when, EdgeCondition::OnSuccess);
-        assert!(serde_norway::from_str::<Edge>("{ from: a, to: b, when: sometimes }").is_err());
+        assert!(serde_saphyr::from_str::<Edge>("{ from: a, to: b, when: sometimes }").is_err());
     }
 
-    /// An unknown `kind` or a missing `nodes` list is a parse error.
+    /// An unknown `kind`, a missing `nodes` list or an unknown key is a parse error.
     #[test]
     fn rejects_unknown_kind_and_missing_steps() {
-        assert!(
-            serde_norway::from_str::<Definition>(&PIPELINE.replace("Pipeline", "Job")).is_err()
-        );
+        assert!(Definition::parse(&PIPELINE.replace("Pipeline", "Job")).is_err());
         let no_nodes = "apiVersion: smeltd/v1\nkind: Pipeline\nname: x\n";
-        assert!(serde_norway::from_str::<Definition>(no_nodes).is_err());
+        assert!(Definition::parse(no_nodes).is_err());
+        assert!(serde_saphyr::from_str::<Link>("{ from: a, to: b, prot: x }").is_err());
+        assert!(serde_saphyr::from_str::<Edge>("{ from: a, to: b, wen: always }").is_err());
     }
 
     /// Metadata keys and params parse on both kinds and are exposed via `params()`.

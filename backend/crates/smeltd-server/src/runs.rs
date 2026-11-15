@@ -35,7 +35,20 @@ mod tests {
         assert_eq!(body["steps"], 1);
     }
 
-    /// Engine rejections (here: zero steps) come back as 422.
+    /// Invalid files are rejected before running, with every issue listed.
+    #[tokio::test]
+    async fn invalid_definition_is_422() {
+        let (status, body) = call(Method::POST, "/api/v1/runs", "kind: Pipeline").await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(body["error"]["code"], "invalid_definition");
+        assert!(
+            body["error"]["issues"]
+                .as_array()
+                .is_some_and(|a| !a.is_empty())
+        );
+    }
+
+    /// Engine rejections (here: zero steps) come back as 422 with the issues.
     #[tokio::test]
     async fn engine_errors_become_422() {
         let empty = "apiVersion: smeltd/v1\nkind: Pipeline\nname: e\nnodes: []\n";
@@ -45,7 +58,12 @@ mod tests {
             body["error"]["message"]
                 .as_str()
                 .unwrap_or_default()
-                .contains("no steps")
+                .starts_with("There is nothing to run"),
+            "{body}"
+        );
+        assert_eq!(
+            body["error"]["issues"][0]["detail"],
+            "definition has no steps"
         );
     }
 }

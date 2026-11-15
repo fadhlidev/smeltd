@@ -1,79 +1,128 @@
 //! Whole-definition checks that need the registry: every step type is known,
 //! every config parses, and every link uses a port its source node really has.
 //!
-//! Structural and graph rules run first, in [`Definition::validate`].
+//! Structural and graph rules run first, in [`Definition::diagnose`]. Every
+//! problem is collected, each with its full key path (`nodes[2].times`).
 
-use smeltd_core::{Error, Result};
-use smeltd_spec::{Definition, LinkKind, Pipeline};
+use smeltd_core::{Diagnostic, Diagnostics, KeyPath, Result};
+use smeltd_spec::{Definition, LinkKind, Pipeline, suggest};
 
 use super::Registry;
 
 impl Registry {
-    /// Validates `def` completely: structure and graph first, then step types,
-    /// configs and ports. Stops at the first problem.
-    ///
-    /// # Errors
-    /// [`Error::InvalidDefinition`] or [`Error::UnknownNodeType`].
-    pub fn check_definition(&self, def: &Definition) -> Result<()> {
-        def.validate()?;
+    /// Every problem in `def`: structure and graph first, then step types,
+    /// configs and ports. Step checks are skipped when the structure is broken,
+    /// since ids and links can't be trusted then.
+    pub fn diagnose(&self, def: &Definition) -> Diagnostics {
+        let mut out = def.diagnose();
+        if out.has_errors() {
+            return out;
+        }
         match def {
             Definition::Pipeline(p) => {
-                for n in &p.nodes {
-                    self.check_node_config(&n.id, &n.node_type, &n.config)?;
+                for (i, n) in p.nodes.iter().enumerate() {
+                    let at = KeyPath::root().key("nodes").index(i);
+                    if let Err(d) = self.check_node_config(&n.id, &n.node_type, &n.config) {
+                        out.push(d.under(&at));
+                    }
                 }
-                self.check_ports(p)
+                out.extend(self.check_ports(p));
             }
-            Definition::Workflow(w) => w
-                .tasks
-                .iter()
-                .try_for_each(|t| self.check_task_config(&t.id, &t.task_type, &t.config)),
+            Definition::Workflow(w) => {
+                for (i, t) in w.tasks.iter().enumerate() {
+                    let at = KeyPath::root().key("tasks").index(i);
+                    if let Err(d) = self.check_task_config(&t.id, &t.task_type, &t.config) {
+                        out.push(d.under(&at));
+                    }
+                }
+            }
         }
+        out
+    }
+
+    /// Runs [`Registry::diagnose`] and fails if any problem is an error.
+    ///
+    /// # Errors
+    /// [`smeltd_core::Error::InvalidDefinition`] carrying every problem found.
+    pub fn check_definition(&self, def: &Definition) -> Result<Diagnostics> {
+        self.diagnose(def).into_result()
     }
 
     /// Checks each link's `port` against its source node's declared outputs.
-    /// Error links carry rejected records and never take a port.
-    /// Assumes node types were already checked.
-    fn check_ports(&self, p: &Pipeline) -> Result<()> {
-        for l in &p.links {
-            let Some(node) = p.nodes.iter().find(|n| n.id == l.from) else {
-                continue; // unreachable after `validate`; dangling ids are reported there
-            };
-            let outputs = self
+    /// Error links carry rejected records and never take a port. Links from
+    /// unknown node types are skipped: the type problem is already reported.
+    fn check_ports(&self, p: &Pipeline) -> Vec<Diagnostic> {
+        let mut out = Vec::new();
+        for (i, l) in p.links.iter().enumerate() {
+            let Some(entry) = p
                 .nodes
-                .get(node.node_type.as_str())
-                .map_or(&[][..], |e| e.outputs);
+                .iter()
+                .find(|n| n.id == l.from)
+                .and_then(|n| self.nodes.get(n.node_type.as_str()))
+            else {
+                continue;
+            };
+            let outputs = entry.outputs;
+            let at = KeyPath::root().key("links").index(i);
             let link = format!("link `{}` -> `{}`", l.from, l.to);
-            match (l.kind, l.port.as_deref()) {
-                (LinkKind::Error, Some(_)) => {
-                    return Err(invalid(format!("{link}: error links take no port")));
-                }
-                (LinkKind::Error, None) => {}
-                (LinkKind::Main, None) if !outputs.is_empty() => {
-                    return Err(invalid(format!(
-                        "{link}: pick a port, one of `{}`",
+            let list = outputs.join("\", \"");
+            let problem = match (l.kind, l.port.as_deref()) {
+                (LinkKind::Error, Some(_)) => Some((
+                    "An error link can't use a port. Remove \"port\".".to_owned(),
+                    format!("{link}: error links take no port"),
+                    at.clone().key("port"),
+                )),
+                (LinkKind::Main, None) if !outputs.is_empty() => Some((
+                    format!(
+                        "Node \"{}\" has several outputs. Pick one with \"port\": \"{list}\".",
+                        l.from
+                    ),
+                    format!(
+                        "{link}: missing port, expected one of `{}`",
                         outputs.join("`, `")
-                    )));
-                }
+                    ),
+                    at.clone(),
+                )),
                 (LinkKind::Main, Some(port)) if !outputs.contains(&port) => {
-                    return Err(invalid(if outputs.is_empty() {
-                        format!("{link}: node `{}` has no named ports", l.from)
-                    } else {
-                        format!(
-                            "{link}: unknown port `{port}`, expected one of `{}`",
-                            outputs.join("`, `")
+                    Some(if outputs.is_empty() {
+                        (
+                            format!("Node \"{}\" has a single output. Remove \"port\".", l.from),
+                            format!("{link}: node `{}` has no named ports", l.from),
+                            at.clone().key("port"),
                         )
-                    }));
+                    } else {
+                        (
+                            format!(
+                                "Node \"{}\" has no output \"{port}\".{}",
+                                l.from,
+                                port_hint(port, outputs)
+                            ),
+                            format!(
+                                "{link}: unknown port `{port}`, expected one of `{}`",
+                                outputs.join("`, `")
+                            ),
+                            at.clone().key("port"),
+                        )
+                    })
                 }
-                (LinkKind::Main, _) => {}
+                _ => None,
+            };
+            if let Some((summary, detail, path)) = problem {
+                out.push(Diagnostic::error(summary).with_detail(detail).at_path(path));
             }
         }
-        Ok(())
+        out
     }
 }
 
-/// Shorthand for an [`Error::InvalidDefinition`].
-fn invalid(msg: String) -> Error {
-    Error::InvalidDefinition(msg)
+/// " Did you mean ..." for a near miss, otherwise the full list of ports.
+fn port_hint(port: &str, outputs: &[&str]) -> String {
+    let hint = suggest::hint(port, outputs.iter().copied());
+    if hint.is_empty() {
+        format!(" Use one of: \"{}\".", outputs.join("\", \""))
+    } else {
+        hint
+    }
 }
 
 #[cfg(test)]
@@ -88,81 +137,114 @@ mod tests {
         )
     }
 
-    /// Parses YAML and returns the full check's error message, if any.
-    fn check(src: &str) -> Option<String> {
-        let def: Definition = serde_norway::from_str(src).expect("fixture parses");
+    /// `(summary, path)` of every problem the full check finds.
+    fn check(src: &str) -> Vec<(String, String)> {
+        let def = Definition::parse(src).expect("fixture parses");
         registry()
-            .check_definition(&def)
-            .err()
-            .map(|e| e.to_string())
+            .diagnose(&def)
+            .into_iter()
+            .map(|d| {
+                (
+                    d.summary,
+                    d.location.path.map(|p| p.to_string()).unwrap_or_default(),
+                )
+            })
+            .collect()
     }
 
     /// Correct ports, error links and plain links pass.
     #[test]
     fn accepts_valid_links() {
-        assert_eq!(
-            check(&pipeline(
-                "{from: e, to: r}, {from: b, to: r, port: yes}, {from: b, to: r, port: no}, {from: e, to: r, kind: error}"
-            )),
-            None
+        let src = pipeline(
+            "{from: e, to: r}, {from: b, to: r, port: yes}, {from: b, to: r, port: no}, {from: e, to: r, kind: error}",
         );
+        assert_eq!(check(&src), []);
+        let def = Definition::parse(&src).expect("parses");
+        assert!(registry().check_definition(&def).expect("valid").is_empty());
     }
 
-    /// Structural rules still run first.
+    /// Structural rules run first, and step checks are skipped when they fail.
     #[test]
     fn runs_structural_rules_first() {
-        assert!(
-            check(&pipeline("{from: e, to: r}, {from: r, to: e}"))
-                .expect("cycle")
-                .contains("cycle")
-        );
+        let src =
+            pipeline("{from: e, to: r}, {from: r, to: e}").replace("type: echo", "type: nope");
+        let ps = check(&src);
+        assert_eq!(ps.len(), 1, "{ps:?}");
+        let def = Definition::parse(&src).expect("parses");
+        assert!(registry().check_definition(&def).is_err());
     }
 
-    /// Unknown node types and bad configs are reported.
+    /// Unknown node types and bad configs are all reported, with full paths.
     #[test]
     fn checks_node_types_and_configs() {
-        let unknown = pipeline("").replace("type: echo", "type: nope");
-        assert_eq!(check(&unknown).as_deref(), Some("unknown node type `nope`"));
-        let bad = pipeline("").replace("times: 1", "times: -1");
-        assert!(
-            check(&bad)
-                .expect("bad")
-                .contains("node `r` (repeat): times")
+        let src = pipeline("")
+            .replace("type: echo", "type: nope")
+            .replace("times: 1", "times: -1");
+        let ps = check(&src);
+        assert_eq!(
+            ps[0],
+            (
+                "Node \"e\" has an unknown type \"nope\".".into(),
+                "nodes[0].type".into()
+            )
         );
+        assert!(
+            ps[1].0.starts_with("Node \"r\": \"times\" must be"),
+            "{ps:?}"
+        );
+        assert_eq!(ps[1].1, "nodes[2].times");
     }
 
     /// Port rules: named-port nodes need a port, others can't take one, names must match.
     #[test]
     fn checks_ports() {
-        let msg = check(&pipeline("{from: b, to: r}")).expect("missing");
-        assert!(
-            msg.contains("link `b` -> `r`: pick a port, one of `yes`, `no`"),
-            "{msg}"
-        );
-        let msg = check(&pipeline("{from: b, to: r, port: maybe}")).expect("unknown");
-        assert!(
-            msg.contains("unknown port `maybe`, expected one of `yes`, `no`"),
-            "{msg}"
-        );
-        let msg = check(&pipeline("{from: e, to: r, port: yes}")).expect("unnamed");
-        assert!(msg.contains("node `e` has no named ports"), "{msg}");
-        let msg = check(&pipeline("{from: b, to: r, port: yes, kind: error}")).expect("error port");
-        assert!(msg.contains("error links take no port"), "{msg}");
+        let ps = check(&pipeline(
+            "{from: b, to: r}, {from: b, to: r, port: maybe}, {from: b, to: r, port: yess}, {from: e, to: r, port: yes}, {from: b, to: r, port: yes, kind: error}",
+        ));
+        let want: [(&str, &str); 5] = [
+            (
+                "Node \"b\" has several outputs. Pick one with \"port\": \"yes\", \"no\".",
+                "links[0]",
+            ),
+            (
+                "Node \"b\" has no output \"maybe\". Use one of: \"yes\", \"no\".",
+                "links[1].port",
+            ),
+            (
+                "Node \"b\" has no output \"yess\". Did you mean \"yes\"?",
+                "links[2].port",
+            ),
+            (
+                "Node \"e\" has a single output. Remove \"port\".",
+                "links[3].port",
+            ),
+            (
+                "An error link can't use a port. Remove \"port\".",
+                "links[4].port",
+            ),
+        ];
+        let got: Vec<(&str, &str)> = ps.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+        assert_eq!(got, want);
     }
 
     /// Workflow tasks are checked against the task namespace.
     #[test]
     fn checks_workflow_tasks() {
         let wf = "apiVersion: smeltd/v1\nkind: Workflow\nname: w\ntasks: [{ id: t, type: wait, seconds: 1 }]\n";
-        assert_eq!(check(wf), None);
+        assert_eq!(check(wf), []);
+        let ps = check(&wf.replace("seconds", "secs"));
         assert!(
-            check(&wf.replace("seconds", "secs"))
-                .expect("bad")
-                .contains("task `t` (wait)")
+            ps[0].0.starts_with("Task \"t\": Unknown key \"secs\""),
+            "{ps:?}"
         );
+        assert_eq!(ps[0].1, "tasks[0].secs");
+        let ps = check(&wf.replace("type: wait", "type: echo"));
         assert_eq!(
-            check(&wf.replace("type: wait", "type: echo")).as_deref(),
-            Some("unknown node type `echo`")
+            ps[0],
+            (
+                "Task \"t\" has an unknown type \"echo\".".into(),
+                "tasks[0].type".into()
+            )
         );
     }
 }

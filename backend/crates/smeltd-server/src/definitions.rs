@@ -5,12 +5,16 @@ use axum::{Json, Router};
 use serde_json::json;
 use smeltd_spec::Definition;
 
-use crate::error::ApiError;
-
-/// Parses and validates the YAML body, and returns its name on success.
-async fn validate(body: String) -> Result<Json<serde_json::Value>, ApiError> {
-    let def = Definition::from_yaml(&body)?;
-    Ok(Json(json!({ "valid": true, "name": def.name() })))
+/// Checks the YAML body and lists every problem, each with summary, detail
+/// and location. Always 200: a broken file is the expected input here, and
+/// `valid` says whether it can run (warnings don't block).
+async fn validate(body: String) -> Json<serde_json::Value> {
+    let (def, issues) = Definition::check_source(&body);
+    Json(json!({
+        "valid": !issues.has_errors(),
+        "name": def.as_ref().map(Definition::name),
+        "issues": issues,
+    }))
 }
 
 /// Returns the JSON Schema of the file format. Studio builds node config forms from it.
@@ -32,12 +36,12 @@ mod tests {
 
     use crate::test_util::{PIPELINE, call};
 
-    /// A valid document returns `valid: true` and its name.
+    /// A valid document returns `valid: true`, its name and no issues.
     #[tokio::test]
     async fn accepts_valid_definition() {
         let (status, body) = call(Method::POST, "/api/v1/validate", PIPELINE).await;
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(body, json!({ "valid": true, "name": "demo" }));
+        assert_eq!(body, json!({ "valid": true, "name": "demo", "issues": [] }));
     }
 
     /// The schema endpoint serves the same document as `smeltd schema`.
@@ -48,13 +52,45 @@ mod tests {
         assert_eq!(body, smeltd_engine::Registry::builtin().json_schema());
     }
 
-    /// Invalid or empty bodies return 422 with the error envelope.
+    /// Broken documents list their issues with a position in the file.
     #[tokio::test]
-    async fn rejects_invalid_definition() {
-        for bad in ["", "kind: Nope", &PIPELINE.replace("smeltd/v1", "v0")] {
-            let (status, body) = call(Method::POST, "/api/v1/validate", bad).await;
-            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{bad}");
-            assert_eq!(body["error"]["code"], "invalid_definition");
+    async fn lists_issues() {
+        let bad = format!(
+            "{}  - {{ id: a, type: t }}\n",
+            PIPELINE.replace("smeltd/v1", "v0")
+        );
+        let (status, body) = call(Method::POST, "/api/v1/validate", &bad).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["valid"], false);
+        assert_eq!(body["name"], "demo", "still parses");
+        let issues = body["issues"].as_array().expect("issues");
+        assert_eq!(issues.len(), 2, "{issues:?}");
+        // An issue right in the YAML (a key set twice) is a syntax error with a position.
+        let (_, syntax) = call(Method::POST, "/api/v1/validate", "a: 1\na: 2\n").await;
+        assert_eq!(syntax["issues"][0]["location"]["line"], 2, "{syntax}");
+        let dup = issues
+            .iter()
+            .find(|i| i["summary"].as_str().is_some_and(|s| s.contains("twice")))
+            .expect("duplicate id issue");
+        assert_eq!(dup["severity"], "error");
+        assert_eq!(dup["location"]["path"], "nodes[1].id");
+        assert!(dup["location"]["line"].is_u64(), "{dup}");
+
+        let (_, body) = call(
+            Method::POST,
+            "/api/v1/validate",
+            &PIPELINE.replace("smeltd/v1", "v0"),
+        )
+        .await;
+        assert_eq!(
+            (body["valid"].clone(), body["name"].clone()),
+            (json!(false), json!("demo"))
+        );
+        assert_eq!(body["issues"][0]["location"]["path"], "apiVersion");
+
+        for empty in ["", "kind: Nope"] {
+            let (_, body) = call(Method::POST, "/api/v1/validate", empty).await;
+            assert_eq!(body["valid"], false, "{empty}");
         }
     }
 }

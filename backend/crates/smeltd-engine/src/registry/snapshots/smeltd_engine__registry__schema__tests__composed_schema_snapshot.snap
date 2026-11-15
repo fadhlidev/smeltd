@@ -1,5 +1,6 @@
 ---
 source: crates/smeltd-engine/src/registry/schema.rs
+assertion_line: 119
 expression: registry().json_schema()
 ---
 {
@@ -19,6 +20,7 @@ expression: registry().json_schema()
       "type": "object"
     },
     "Edge": {
+      "additionalProperties": false,
       "description": "Directed transition between two tasks.",
       "properties": {
         "from": {
@@ -62,6 +64,7 @@ expression: registry().json_schema()
       ]
     },
     "Link": {
+      "additionalProperties": false,
       "description": "Directed record channel between two nodes.",
       "properties": {
         "from": {
@@ -240,74 +243,6 @@ expression: registry().json_schema()
       },
       "type": "object"
     },
-    "Pipeline": {
-      "description": "Dataflow graph: records stream from node to node along links.",
-      "properties": {
-        "apiVersion": {
-          "description": "Format version, must equal [`crate::API_VERSION`].",
-          "type": "string"
-        },
-        "description": {
-          "description": "One-line summary shown under the name in Studio lists.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "layout": {
-          "additionalProperties": {
-            "items": {
-              "format": "double",
-              "type": "number"
-            },
-            "maxItems": 2,
-            "minItems": 2,
-            "type": "array"
-          },
-          "description": "Canvas positions by node id. Kept separate so logic diffs stay clean.",
-          "type": "object"
-        },
-        "links": {
-          "default": [],
-          "description": "Record channels between nodes.",
-          "items": {
-            "$ref": "#/$defs/Link"
-          },
-          "type": "array"
-        },
-        "name": {
-          "description": "Human name shown in Studio and run history.",
-          "type": "string"
-        },
-        "nodes": {
-          "description": "Processing steps. Ids must be unique.",
-          "items": {
-            "$ref": "#/$defs/Node"
-          },
-          "type": "array"
-        },
-        "params": {
-          "additionalProperties": {
-            "$ref": "#/$defs/Param"
-          },
-          "description": "Named parameters, overridable per run. See [`crate::params`].",
-          "type": "object"
-        },
-        "tags": {
-          "description": "Free-form labels for search and filtering in Studio.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "apiVersion",
-        "name",
-        "nodes"
-      ],
-      "type": "object"
-    },
     "RepeatConfig": {
       "description": "Config of [`Repeat`].",
       "properties": {
@@ -438,9 +373,88 @@ expression: registry().json_schema()
         "seconds"
       ],
       "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A parsed definition file. The YAML `kind` key selects the variant.",
+  "oneOf": [
+    {
+      "additionalProperties": false,
+      "description": "Streaming dataflow (`*.pipeline.yaml`).",
+      "properties": {
+        "apiVersion": {
+          "description": "Format version, must equal [`crate::API_VERSION`].",
+          "type": "string"
+        },
+        "description": {
+          "description": "One-line summary shown under the name in Studio lists.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "const": "Pipeline",
+          "type": "string"
+        },
+        "layout": {
+          "additionalProperties": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "description": "Canvas positions by node id. Kept separate so logic diffs stay clean.",
+          "type": "object"
+        },
+        "links": {
+          "default": [],
+          "description": "Record channels between nodes.",
+          "items": {
+            "$ref": "#/$defs/Link"
+          },
+          "type": "array"
+        },
+        "name": {
+          "description": "Human name shown in Studio and run history.",
+          "type": "string"
+        },
+        "nodes": {
+          "description": "Processing steps. Ids must be unique.",
+          "items": {
+            "$ref": "#/$defs/Node"
+          },
+          "type": "array"
+        },
+        "params": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Param"
+          },
+          "description": "Named parameters, overridable per run. See [`crate::params`].",
+          "type": "object"
+        },
+        "tags": {
+          "description": "Free-form labels for search and filtering in Studio.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "kind",
+        "apiVersion",
+        "name",
+        "nodes"
+      ],
+      "type": "object"
     },
-    "Workflow": {
-      "description": "Control-flow graph: tasks run one after another along edges.",
+    {
+      "additionalProperties": false,
+      "description": "Control flow orchestration (`*.workflow.yaml`).",
       "properties": {
         "apiVersion": {
           "description": "Format version, must equal [`crate::API_VERSION`].",
@@ -460,6 +474,10 @@ expression: registry().json_schema()
             "$ref": "#/$defs/Edge"
           },
           "type": "array"
+        },
+        "kind": {
+          "const": "Workflow",
+          "type": "string"
         },
         "layout": {
           "additionalProperties": {
@@ -501,41 +519,10 @@ expression: registry().json_schema()
         }
       },
       "required": [
+        "kind",
         "apiVersion",
         "name",
         "tasks"
-      ],
-      "type": "object"
-    }
-  },
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "A parsed definition file. The YAML `kind` key selects the variant.",
-  "oneOf": [
-    {
-      "$ref": "#/$defs/Pipeline",
-      "description": "Streaming dataflow (`*.pipeline.yaml`).",
-      "properties": {
-        "kind": {
-          "const": "Pipeline",
-          "type": "string"
-        }
-      },
-      "required": [
-        "kind"
-      ],
-      "type": "object"
-    },
-    {
-      "$ref": "#/$defs/Workflow",
-      "description": "Control flow orchestration (`*.workflow.yaml`).",
-      "properties": {
-        "kind": {
-          "const": "Workflow",
-          "type": "string"
-        }
-      },
-      "required": [
-        "kind"
       ],
       "type": "object"
     }

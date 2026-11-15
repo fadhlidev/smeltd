@@ -2,7 +2,8 @@
 //!
 //! Each step type declares a typed config ([`NodeSpec`] / [`TaskSpec`]). From
 //! that one declaration the registry derives:
-//! - config checking with a precise error path ([`Registry::check_node_config`]),
+//! - config checking with a plain message and a precise key path
+//!   ([`Registry::check_node_config`]),
 //! - the JSON Schema of the whole file format ([`Registry::json_schema`]), used by
 //!   `smeltd schema`, editors, and Studio's config forms.
 //!
@@ -17,7 +18,8 @@ use std::collections::BTreeMap;
 
 use schemars::{JsonSchema, SchemaGenerator};
 use serde::de::DeserializeOwned;
-use smeltd_core::{Error, Result};
+use smeltd_core::{Diagnostic, KeyPath};
+use smeltd_spec::{shape, suggest};
 
 pub use spec::{NodeSpec, TaskSpec};
 
@@ -28,8 +30,8 @@ pub type ConfigMap = BTreeMap<String, serde_json::Value>;
 /// `Copy` and allocation-free; the generic work happens at registration time.
 #[derive(Clone, Copy)]
 struct Entry {
-    /// Deserialises a config map into the step's `Config` type and reports the first error.
-    check: fn(&ConfigMap) -> std::result::Result<(), String>,
+    /// Deserialises a config map into the step's `Config` type and reports the first problem.
+    check: fn(&ConfigMap) -> Result<(), Diagnostic>,
     /// Adds the config's schema to the generator and returns a reference to it.
     schema: fn(&mut SchemaGenerator) -> schemars::Schema,
     /// Named output ports (nodes only, see [`NodeSpec::OUTPUTS`]).
@@ -103,20 +105,31 @@ impl Registry {
     }
 
     /// Checks that `node_type` exists and that `config` deserialises into its config type.
+    /// The problem's key path is relative to the node (`type`, `times`, `fields[0].name`).
     ///
     /// # Errors
-    /// [`Error::UnknownNodeType`] for an unregistered type, or
-    /// [`Error::InvalidDefinition`] naming the offending key path.
-    pub fn check_node_config(&self, id: &str, node_type: &str, config: &ConfigMap) -> Result<()> {
-        check_in(&self.nodes, "node", id, node_type, config)
+    /// A [`Diagnostic`] for an unregistered type (with a "did you mean" hint) or
+    /// the first config key that doesn't fit.
+    pub fn check_node_config(
+        &self,
+        id: &str,
+        node_type: &str,
+        config: &ConfigMap,
+    ) -> Result<(), Diagnostic> {
+        check_in(&self.nodes, "Node", id, node_type, config)
     }
 
     /// Same as [`Registry::check_node_config`], for workflow tasks.
     ///
     /// # Errors
-    /// [`Error::UnknownNodeType`] or [`Error::InvalidDefinition`].
-    pub fn check_task_config(&self, id: &str, task_type: &str, config: &ConfigMap) -> Result<()> {
-        check_in(&self.tasks, "task", id, task_type, config)
+    /// Same as [`Registry::check_node_config`].
+    pub fn check_task_config(
+        &self,
+        id: &str,
+        task_type: &str,
+        config: &ConfigMap,
+    ) -> Result<(), Diagnostic> {
+        check_in(&self.tasks, "Task", id, task_type, config)
     }
 
     /// JSON Schema (draft 2020-12) of the whole file format, with every registered
@@ -137,29 +150,40 @@ fn insert_unique(
     assert!(previous.is_none(), "{what} type `{id}` registered twice");
 }
 
-/// Shared body of the two `check_*_config` methods.
+/// Shared body of the two `check_*_config` methods. `what` is `Node` or `Task`.
 fn check_in(
     map: &BTreeMap<&'static str, Entry>,
     what: &str,
     id: &str,
     ty: &str,
     config: &ConfigMap,
-) -> Result<()> {
-    let entry = map
-        .get(ty)
-        .ok_or_else(|| Error::UnknownNodeType(ty.to_owned()))?;
-    (entry.check)(config)
-        .map_err(|msg| Error::InvalidDefinition(format!("{what} `{id}` ({ty}): {msg}")))
+) -> Result<(), Diagnostic> {
+    let Some(entry) = map.get(ty) else {
+        return Err(Diagnostic::error(format!(
+            "{what} \"{id}\" has an unknown type \"{ty}\".{}",
+            suggest::hint(ty, map.keys().copied())
+        ))
+        .with_detail(format!("unknown {} type `{ty}`", what.to_lowercase()))
+        .at_step(id)
+        .at_path(KeyPath::root().key("type")));
+    };
+    (entry.check)(config).map_err(|d| {
+        let detail = d.detail.clone().unwrap_or_default();
+        Diagnostic {
+            summary: format!("{what} \"{id}\": {}", d.summary),
+            detail: Some(format!("{} `{id}` ({ty}): {detail}", what.to_lowercase())),
+            ..d
+        }
+        .at_step(id)
+    })
 }
 
-/// Deserialises `config` as `C`. On failure, returns the message prefixed with the
-/// key path (e.g. `fields[0].type: unknown variant ...`) so users find the bad key.
-fn check_config<C: DeserializeOwned>(config: &ConfigMap) -> std::result::Result<(), String> {
+/// Deserialises `config` as `C`, describing the first mismatch in plain words
+/// with its key path relative to the step (e.g. `fields[0].type`).
+fn check_config<C: DeserializeOwned>(config: &ConfigMap) -> Result<(), Diagnostic> {
     // Validation runs once per definition load, not per record, so the clone is fine.
     let value = serde_json::Value::Object(config.clone().into_iter().collect());
-    serde_path_to_error::deserialize::<_, C>(value)
-        .map(drop)
-        .map_err(|e| e.to_string())
+    shape::from_json::<C>(value).map(drop)
 }
 
 #[cfg(test)]
@@ -208,51 +232,75 @@ mod tests {
             .expect("wait");
     }
 
-    /// A bad value is reported with the step id, type and key path.
+    /// A bad value is reported in plain words, with the step id and the key path.
     #[test]
     fn reports_key_path_on_bad_config() {
-        let err = registry()
+        let d = registry()
             .check_node_config("gen", "repeat", &cfg(json!({ "times": "many" })))
             .expect_err("bad");
-        let msg = err.to_string();
+        assert_eq!(
+            d.summary,
+            "Node \"gen\": \"times\" must be a whole number of 0 or more, but it is the text \"many\"."
+        );
         assert!(
-            msg.starts_with("invalid definition: node `gen` (repeat): times: "),
-            "{msg}"
+            d.detail
+                .as_deref()
+                .is_some_and(|s| s.starts_with("node `gen` (repeat): times: ")),
+            "{d:?}"
+        );
+        assert_eq!(d.location.step.as_deref(), Some("gen"));
+        assert_eq!(
+            d.location.path.map(|p| p.to_string()).as_deref(),
+            Some("times")
         );
     }
 
-    /// Typos are caught: configs reject unknown keys.
+    /// Typos are caught: configs reject unknown keys and suggest the right one.
     #[test]
     fn rejects_unknown_keys() {
-        let msg = registry()
+        let d = registry()
             .check_node_config("e", "echo", &cfg(json!({ "prefx": "x" })))
-            .expect_err("typo")
-            .to_string();
-        assert!(msg.contains("unknown field `prefx`"), "{msg}");
+            .expect_err("typo");
+        assert_eq!(
+            d.summary,
+            "Node \"e\": Unknown key \"prefx\". Did you mean \"prefix\"?"
+        );
+        assert!(
+            d.detail.as_deref().is_some_and(|s| s.contains("prefx")),
+            "{d:?}"
+        );
     }
 
     /// Missing required keys are reported.
     #[test]
     fn rejects_missing_required_keys() {
-        let msg = registry()
+        let d = registry()
             .check_node_config("r", "repeat", &ConfigMap::new())
-            .expect_err("missing")
-            .to_string();
-        assert!(msg.contains("missing field `times`"), "{msg}");
+            .expect_err("missing");
+        assert_eq!(d.summary, "Node \"r\": Missing \"times\".");
     }
 
-    /// Unknown types fail, and node and task namespaces don't leak into each other.
+    /// Unknown types fail with a hint, and node and task namespaces don't leak into each other.
     #[test]
     fn unknown_types_are_rejected_per_namespace() {
         let r = registry();
-        assert!(matches!(
-            r.check_node_config("x", "wait", &ConfigMap::new()),
-            Err(Error::UnknownNodeType(t)) if t == "wait"
-        ));
-        assert!(matches!(
-            r.check_task_config("x", "echo", &ConfigMap::new()),
-            Err(Error::UnknownNodeType(_))
-        ));
+        let d = r
+            .check_node_config("x", "wait", &ConfigMap::new())
+            .expect_err("task type");
+        assert_eq!(d.summary, "Node \"x\" has an unknown type \"wait\".");
+        assert_eq!(d.detail.as_deref(), Some("unknown node type `wait`"));
+        assert_eq!(
+            d.location.path.map(|p| p.to_string()).as_deref(),
+            Some("type")
+        );
+        let d = r
+            .check_task_config("x", "echo", &ConfigMap::new())
+            .expect_err("node type");
+        assert!(d.summary.starts_with("Task \"x\" has an unknown type"));
+        let d = r
+            .check_node_config("x", "repaet", &ConfigMap::new())
+            .expect_err("typo");
+        assert!(d.summary.ends_with("Did you mean \"repeat\"?"), "{d:?}");
     }
 
     /// Registering the same id twice is a bug and panics loudly.

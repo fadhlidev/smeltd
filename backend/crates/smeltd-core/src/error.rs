@@ -5,19 +5,18 @@
 
 use thiserror::Error;
 
+use crate::diagnostic::{Diagnostic, Diagnostics};
+
 /// Every failure a library crate can report. Variants are coarse on purpose:
 /// callers branch on the *kind* of failure (bad input, missing feature, I/O),
-/// and the message carries the detail for humans.
+/// and the payload carries the detail for humans.
 #[derive(Debug, Error)]
 pub enum Error {
-    /// The definition is malformed or breaks a structural rule
-    /// (bad YAML, wrong `apiVersion`, duplicate ids, dangling links).
-    #[error("invalid definition: {0}")]
-    InvalidDefinition(String),
-
-    /// A node or task `type` is not in the registry.
-    #[error("unknown node type `{0}`")]
-    UnknownNodeType(String),
+    /// The definition can't run: bad YAML, wrong shape, broken rules or unknown
+    /// step types. Carries every problem found (warnings included), so users
+    /// can fix them all in one pass. Display shows the first error's summary.
+    #[error("{0}")]
+    InvalidDefinition(Diagnostics),
 
     /// The spec has this feature, but the code doesn't implement it yet.
     #[error("not implemented yet: {0}")]
@@ -26,6 +25,13 @@ pub enum Error {
     /// Filesystem or other OS-level I/O failure.
     #[error(transparent)]
     Io(#[from] std::io::Error),
+}
+
+impl From<Diagnostic> for Error {
+    /// A single problem as an [`Error::InvalidDefinition`].
+    fn from(d: Diagnostic) -> Self {
+        Self::InvalidDefinition(d.into())
+    }
 }
 
 /// Shorthand `Result` with [`Error`] as the default error type.
@@ -39,12 +45,8 @@ mod tests {
     #[test]
     fn display_messages_are_stable() {
         assert_eq!(
-            Error::InvalidDefinition("x".into()).to_string(),
-            "invalid definition: x"
-        );
-        assert_eq!(
-            Error::UnknownNodeType("foo".into()).to_string(),
-            "unknown node type `foo`"
+            Error::from(Diagnostic::error("Node \"a\" is missing")).to_string(),
+            "Node \"a\" is missing"
         );
         assert_eq!(
             Error::NotImplemented("preview").to_string(),

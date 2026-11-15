@@ -11,18 +11,29 @@
 //!     description: Business date to load
 //! ```
 //!
-//! Both forms deserialise into [`Param`]. Checking rules lives in
-//! [`check_params`], which `Definition::validate` calls.
+//! A mapping counts as the full form as soon as one of its keys is (or looks
+//! like a typo of) `type`, `default`, `required` or `description`. Any other
+//! mapping is an object default. Deciding up front, instead of "try full form,
+//! fall back to shorthand", means a typo like `type: intt` is reported instead
+//! of silently becoming a default value.
+//!
+//! Checking rules live in [`check_params`], which `Definition::diagnose` calls.
 
 use std::collections::BTreeMap;
 
 use schemars::JsonSchema;
+use serde::de::{self, Deserializer};
 use serde::{Deserialize, Serialize};
-use smeltd_core::{Error, Result, ValueType};
+use smeltd_core::{Diagnostic, KeyPath, ValueType};
+
+use crate::{shape, suggest};
+
+/// Keys of the full form. Any of them (or a close typo) selects the full form.
+const FULL_KEYS: [&str; 4] = ["type", "default", "required", "description"];
 
 /// A declared run parameter, referenced in configs as `${NAME}`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(from = "ParamDecl")]
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
+#[schemars(from = "ParamDecl")]
 pub struct Param {
     /// Logical type the value must have. Defaults to [`ValueType::String`].
     #[serde(rename = "type")]
@@ -38,12 +49,11 @@ pub struct Param {
     pub description: Option<String>,
 }
 
-/// Wire shape of a parameter: the full mapping, or any other value as the default.
-///
-/// `Full` comes first and denies unknown keys, so an object default like
-/// `{ host: x }` falls through to `Short` instead of being misread.
-#[derive(Deserialize, JsonSchema)]
-#[serde(untagged)]
+/// Wire shape of a parameter, for the JSON Schema only: the full mapping, or
+/// any other value as the default. Deserialising goes through [`from_value`].
+#[derive(JsonSchema)]
+#[schemars(untagged)]
+#[allow(dead_code)] // never constructed: it only describes the schema
 enum ParamDecl {
     /// `{ type, default, required, description }`, every key optional.
     Full(ParamFull),
@@ -69,55 +79,96 @@ struct ParamFull {
     description: Option<String>,
 }
 
-impl From<ParamDecl> for Param {
-    /// Normalises both wire forms. An omitted type is `string`.
-    fn from(decl: ParamDecl) -> Self {
-        match decl {
-            ParamDecl::Full(f) => Self {
-                ty: f.ty.unwrap_or(ValueType::String),
-                default: f.default,
-                required: f.required,
-                description: f.description,
-            },
-            ParamDecl::Short(v) => Self {
-                ty: ValueType::String,
-                default: Some(v),
-                required: false,
-                description: None,
-            },
+impl From<ParamFull> for Param {
+    /// An omitted type is `string`.
+    fn from(f: ParamFull) -> Self {
+        Self {
+            ty: f.ty.unwrap_or(ValueType::String),
+            default: f.default,
+            required: f.required,
+            description: f.description,
         }
     }
 }
 
-/// Checks every parameter and fails on the first problem.
+impl<'de> Deserialize<'de> for Param {
+    /// Same rules as [`from_value`]. Problems become plain serde errors here;
+    /// `Definition::from_yaml` calls [`from_value`] directly to keep their paths.
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let v = serde_value::Value::deserialize(d)?;
+        from_value(v).map_err(|e| de::Error::custom(e.summary))
+    }
+}
+
+/// Reads one parameter declaration. Problem paths are relative to the parameter.
 ///
 /// # Errors
-/// [`Error::InvalidDefinition`] if a name isn't a valid `${NAME}` identifier, a
-/// parameter is both required and defaulted, or a default has the wrong JSON shape
-/// for its type.
-pub(crate) fn check_params(params: &BTreeMap<String, Param>) -> Result<()> {
+/// The first place where a full-form declaration has the wrong shape.
+pub(crate) fn from_value(v: serde_value::Value) -> Result<Param, Diagnostic> {
+    if is_full_form(&v) {
+        shape::deserialize::<ParamFull>(v).map(Param::from)
+    } else {
+        Ok(Param {
+            ty: ValueType::String,
+            default: Some(shape::deserialize(v)?),
+            required: false,
+            description: None,
+        })
+    }
+}
+
+/// True for a mapping with at least one full-form key, or a close typo of one.
+fn is_full_form(v: &serde_value::Value) -> bool {
+    let serde_value::Value::Map(map) = v else {
+        return false;
+    };
+    map.keys().any(|k| match k {
+        serde_value::Value::String(k) => {
+            FULL_KEYS.contains(&k.as_str()) || suggest::did_you_mean(k, FULL_KEYS).is_some()
+        }
+        _ => false,
+    })
+}
+
+/// Checks every parameter and returns every problem found.
+/// Paths point at `params.NAME` or the offending key below it.
+pub(crate) fn check_params(params: &BTreeMap<String, Param>) -> Vec<Diagnostic> {
+    let mut out = Vec::new();
     for (name, p) in params {
+        let at = KeyPath::root().key("params").key(name);
         if !is_identifier(name) {
-            return Err(invalid(format!(
-                "param `{name}`: name must match [A-Za-z_][A-Za-z0-9_]*"
-            )));
+            out.push(
+                Diagnostic::error(format!(
+                    "\"{name}\" can't be used as a parameter name. Use letters, digits and \"_\", and don't start with a digit."
+                ))
+                .with_detail(format!("param `{name}`: name must match [A-Za-z_][A-Za-z0-9_]*"))
+                .at_path(at.clone()),
+            );
         }
         match (&p.default, p.required) {
-            (Some(_), true) => {
-                return Err(invalid(format!(
-                    "param `{name}`: `required` and `default` can't both be set"
-                )));
-            }
-            (Some(v), false) if !default_fits(p.ty, v) => {
-                return Err(invalid(format!(
+            (Some(_), true) => out.push(
+                Diagnostic::error(format!(
+                    "Parameter \"{name}\" is required, so it can't also have a default. Remove one of them."
+                ))
+                .with_detail(format!("param `{name}`: `required` and `default` are both set"))
+                .at_path(at.key("required")),
+            ),
+            (Some(v), false) if !default_fits(p.ty, v) => out.push(
+                Diagnostic::error(format!(
+                    "The default of \"{name}\" must be {}, but it is {}.",
+                    type_wording(p.ty),
+                    json_wording(v)
+                ))
+                .with_detail(format!(
                     "param `{name}`: default `{v}` is not a valid {}",
                     type_name(p.ty)
-                )));
-            }
+                ))
+                .at_path(at.key("default")),
+            ),
             _ => {}
         }
     }
-    Ok(())
+    out
 }
 
 /// True for names usable in `${NAME}`: an ASCII letter or `_`, then letters, digits or `_`.
@@ -149,7 +200,35 @@ fn default_fits(ty: ValueType, v: &serde_json::Value) -> bool {
     }
 }
 
-/// The type's YAML spelling, for error messages.
+/// What a value of `ty` looks like, in plain words.
+fn type_wording(ty: ValueType) -> &'static str {
+    match ty {
+        ValueType::String => "text",
+        ValueType::Integer => "a whole number",
+        ValueType::Number => "a number",
+        ValueType::BigNumber => "a number (or a number written as text)",
+        ValueType::Boolean => "true or false",
+        ValueType::Date => "a date written as text, like 2026-01-31",
+        ValueType::Timestamp => "a timestamp written as text, like 2026-01-31T08:00:00Z",
+        ValueType::Binary => "base64 text",
+        ValueType::Json => "any value",
+    }
+}
+
+/// What a JSON value is, in plain words.
+fn json_wording(v: &serde_json::Value) -> String {
+    use serde_json::Value as J;
+    match v {
+        J::Null => "empty".to_owned(),
+        J::Bool(b) => b.to_string(),
+        J::Number(n) => format!("the number {n}"),
+        J::String(s) => format!("the text \"{s}\""),
+        J::Array(_) => "a list".to_owned(),
+        J::Object(_) => "a mapping".to_owned(),
+    }
+}
+
+/// The type's YAML spelling, for technical details.
 fn type_name(ty: ValueType) -> String {
     serde_json::to_value(ty)
         .ok()
@@ -157,27 +236,30 @@ fn type_name(ty: ValueType) -> String {
         .unwrap_or_else(|| format!("{ty:?}"))
 }
 
-/// Shorthand for an [`Error::InvalidDefinition`].
-fn invalid(msg: String) -> Error {
-    Error::InvalidDefinition(msg)
-}
-
 #[cfg(test)]
 mod tests {
-    use super::*;
     use serde_json::json;
 
-    /// Parses a `params:` mapping from YAML.
+    use super::*;
+    use crate::fixtures::yaml;
+
+    /// Parses a `params:` mapping from YAML through the serde impl.
     fn parse(src: &str) -> BTreeMap<String, Param> {
-        serde_norway::from_str(src).expect("params parse")
+        yaml(src)
     }
 
-    /// Returns the `InvalidDefinition` message for `src`, or panics.
-    fn err(src: &str) -> String {
-        match check_params(&parse(src)) {
-            Err(Error::InvalidDefinition(m)) => m,
-            other => panic!("expected InvalidDefinition, got {other:?}"),
-        }
+    /// Reads one declaration the way `from_yaml` does and returns its problem.
+    fn decl_err(src: &str) -> Diagnostic {
+        let v: serde_value::Value = yaml(src);
+        from_value(v).expect_err("should fail")
+    }
+
+    /// Summaries of every problem in `src`.
+    fn errs(src: &str) -> Vec<String> {
+        check_params(&parse(src))
+            .into_iter()
+            .map(|d| d.summary)
+            .collect()
     }
 
     /// A bare value becomes an optional string param with that default.
@@ -203,8 +285,41 @@ mod tests {
     /// A mapping with non-param keys is a JSON default, not a typo'd full form.
     #[test]
     fn object_default_falls_back_to_shorthand() {
-        let p = &parse("CONN: { host: db, port: 5432 }")["CONN"];
-        assert_eq!(p.default, Some(json!({ "host": "db", "port": 5432 })));
+        let p = &parse("CONN: { host: db, port: 5432, user: x, name: y }")["CONN"];
+        assert_eq!(
+            p.default,
+            Some(json!({ "host": "db", "port": 5432, "user": "x", "name": "y" }))
+        );
+    }
+
+    /// Typos inside the full form are reported, never turned into a default.
+    #[test]
+    fn full_form_typos_are_errors() {
+        let d = decl_err("{ type: intt }");
+        assert_eq!(
+            d.summary,
+            "\"intt\" is not a valid value for \"type\". Did you mean \"integer\"?"
+        );
+        assert_eq!(
+            d.location.path.map(|p| p.to_string()).as_deref(),
+            Some("type")
+        );
+        assert_eq!(
+            decl_err("{ typ: integer }").summary,
+            "Unknown key \"typ\". Did you mean \"type\"?"
+        );
+        assert_eq!(
+            decl_err("{ type: integer, desc: x }").summary,
+            "Unknown key \"desc\". Did you mean \"description\"?"
+        );
+        let opts = crate::load::yaml_options();
+        assert!(
+            serde_saphyr::from_str_with_options::<BTreeMap<String, Param>>(
+                "N: { type: intt }",
+                opts
+            )
+            .is_err()
+        );
     }
 
     /// Serialising skips empty optional keys, so files round-trip cleanly.
@@ -229,50 +344,79 @@ BN2: { type: big_number, default: 7 }\nD: { type: date, default: '2026-01-01' }
 T: { type: timestamp, default: '2026-01-01T00:00:00Z' }\nJ: { type: json, default: [1] }
 BIN: { type: binary, default: aGk= }\nNUL: { type: integer, default: null }
 R: { type: integer, required: true }\n_x1: y";
-        check_params(&parse(src)).expect("valid");
+        assert!(check_params(&parse(src)).is_empty());
     }
 
-    /// A default with the wrong shape names the param and the expected type.
+    /// A default with the wrong shape names the param, the expected and actual value.
     #[test]
     fn rejects_mismatched_defaults() {
+        let ds = check_params(&parse("N: { type: integer, default: 1.5 }"));
         assert_eq!(
-            err("N: { type: integer, default: 1.5 }"),
-            "param `N`: default `1.5` is not a valid integer"
+            ds[0].summary,
+            "The default of \"N\" must be a whole number, but it is the number 1.5."
         );
-        assert!(err("B: { type: boolean, default: 'yes' }").contains("boolean"));
-        assert!(err("D: { type: date, default: 3 }").contains("date"));
-        assert!(err("F: { type: number, default: '1' }").contains("number"));
-        assert!(err("S: { type: string, default: 1 }").contains("string"));
-        assert!(err("K: { type: big_number, default: true }").contains("big_number"));
+        assert_eq!(
+            ds[0].detail.as_deref(),
+            Some("param `N`: default `1.5` is not a valid integer")
+        );
+        assert_eq!(
+            ds[0]
+                .location
+                .path
+                .as_ref()
+                .map(ToString::to_string)
+                .as_deref(),
+            Some("params.N.default")
+        );
+        assert_eq!(
+            errs("B: { type: boolean, default: 'yes' }"),
+            ["The default of \"B\" must be true or false, but it is the text \"yes\"."]
+        );
+        assert!(errs("D: { type: date, default: 3 }")[0].contains("a date"));
+        assert!(errs("F: { type: number, default: '1' }")[0].contains("a number"));
+        assert!(errs("S: { type: string, default: [1] }")[0].ends_with("but it is a list."));
+        assert!(errs("K: { type: big_number, default: true }")[0].ends_with("but it is true."));
+        assert!(errs("O: { type: binary, default: {} }")[0].contains("base64 text"));
+        assert!(errs("P: { type: timestamp, default: 1 }")[0].contains("timestamp"));
     }
 
     /// Required + default is contradictory.
     #[test]
     fn rejects_required_with_default() {
-        assert!(err("A: { required: true, default: x }").contains("can't both be set"));
+        assert!(errs("A: { required: true, default: x }")[0].contains("can't also have a default"));
     }
 
-    /// Names must be usable inside `${...}`.
+    /// Names must be usable inside `${...}`; every bad name is reported.
     #[test]
     fn rejects_bad_names() {
         for name in ["1A", "A-B", "A B", "é", "\"\""] {
+            let es = errs(&format!("{name}: x"));
             assert!(
-                err(&format!("{name}: x")).contains("name must match"),
+                es[0].contains("can't be used as a parameter name"),
                 "{name}"
             );
         }
+        assert_eq!(errs("1A: x\n2B: y").len(), 2);
     }
 
     /// An empty map is fine.
     #[test]
     fn empty_params_pass() {
-        check_params(&BTreeMap::new()).expect("empty");
+        assert!(check_params(&BTreeMap::new()).is_empty());
     }
 
-    /// The error-message helper uses the YAML spelling of each type.
+    /// Wording helpers cover every type and value kind.
     #[test]
-    fn type_names_are_snake_case() {
+    fn wording_helpers() {
         assert_eq!(type_name(ValueType::BigNumber), "big_number");
-        assert_eq!(type_name(ValueType::Json), "json");
+        assert_eq!(type_wording(ValueType::Json), "any value");
+        assert_eq!(type_wording(ValueType::String), "text");
+        assert_eq!(json_wording(&json!(null)), "empty");
+        assert_eq!(json_wording(&json!({})), "a mapping");
+        assert!(!is_full_form(&serde_value::Value::U8(1)));
+        let numeric_key = serde_value::Value::Map(
+            [(serde_value::Value::U8(1), serde_value::Value::U8(1))].into(),
+        );
+        assert!(!is_full_form(&numeric_key));
     }
 }

@@ -1,22 +1,29 @@
-//! Subcommand implementations. Each one writes its user-facing output to `out`,
-//! so tests can capture it instead of reading process stdout.
+//! Subcommand implementations. Each one writes its user-facing output to
+//! `out` and problem reports to `err`, so tests can capture both instead of
+//! reading process stdout/stderr.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use anyhow::Context;
+use smeltd_core::Error;
 use smeltd_spec::Definition;
 
 use crate::cli::Command;
+use crate::render;
 
 /// Runs one parsed subcommand.
 ///
 /// # Errors
 /// Propagates load, validation, run and server errors with file context attached.
-pub async fn dispatch(command: Command, out: &mut impl Write) -> anyhow::Result<()> {
+pub async fn dispatch(
+    command: Command,
+    out: &mut impl Write,
+    err: &mut impl Write,
+) -> anyhow::Result<()> {
     match command {
-        Command::Run { file } => run(&file, out).await,
-        Command::Validate { files } => validate(&files, out),
+        Command::Run { file } => run(&file, out, err).await,
+        Command::Validate { files } => validate(&files, out, err),
         Command::Schema => schema(out),
         Command::Serve { bind } => {
             Ok(smeltd_server::serve(smeltd_server::ServerConfig { bind }).await?)
@@ -24,12 +31,24 @@ pub async fn dispatch(command: Command, out: &mut impl Write) -> anyhow::Result<
     }
 }
 
-/// Loads `file`, runs it, and prints the report as pretty JSON.
-async fn run(file: &Path, out: &mut impl Write) -> anyhow::Result<()> {
-    let def = Definition::from_path(file).with_context(|| format!("loading {}", file.display()))?;
-    let report = smeltd_engine::run(&def).await?;
-    writeln!(out, "{}", serde_json::to_string_pretty(&report)?)?;
-    Ok(())
+/// Loads `file`, runs it, and prints the report as pretty JSON. If the file
+/// has problems, every one is written to `err` before failing.
+async fn run(file: &Path, out: &mut impl Write, err: &mut impl Write) -> anyhow::Result<()> {
+    let result = match Definition::from_path(file) {
+        Ok(def) => smeltd_engine::run(&def).await,
+        Err(e) => Err(e),
+    };
+    match result {
+        Ok(report) => {
+            writeln!(out, "{}", serde_json::to_string_pretty(&report)?)?;
+            Ok(())
+        }
+        Err(Error::InvalidDefinition(ds)) => {
+            render::issues(file, &ds, err)?;
+            anyhow::bail!("{} can't run: {}", file.display(), render::counts(&ds))
+        }
+        Err(e) => Err(e).with_context(|| format!("Can't run {}", file.display())),
+    }
 }
 
 /// Prints the JSON Schema of the file format, built from the node/task registry.
@@ -39,14 +58,42 @@ fn schema(out: &mut impl Write) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Validates each file in order and prints `ok  <path>` for each.
-/// Stops at the first invalid file so the error points at a single cause.
-fn validate(files: &[PathBuf], out: &mut impl Write) -> anyhow::Result<()> {
-    anyhow::ensure!(!files.is_empty(), "no files given");
+/// Checks every file and reports all problems, not just the first. Prints
+/// `ok  <path>` for each file without errors (warnings are shown but don't
+/// fail), and fails at the end if any file has errors or can't be read.
+fn validate(files: &[PathBuf], out: &mut impl Write, err: &mut impl Write) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        !files.is_empty(),
+        "No files given. Pass one or more definition files."
+    );
+    let mut failed = 0;
     for file in files {
-        Definition::from_path(file).with_context(|| format!("invalid {}", file.display()))?;
-        writeln!(out, "ok  {}", file.display())?;
+        let src = match std::fs::read_to_string(file) {
+            Ok(src) => src,
+            Err(e) => {
+                writeln!(
+                    err,
+                    "error: Can't read this file.\n  --> {}\n  cause: {e}",
+                    file.display()
+                )?;
+                failed += 1;
+                continue;
+            }
+        };
+        let (_, issues) = Definition::check_source(&src);
+        render::issues(file, &issues, err)?;
+        if issues.has_errors() {
+            failed += 1;
+        } else {
+            writeln!(out, "ok  {}", file.display())?;
+        }
     }
+    anyhow::ensure!(
+        failed == 0,
+        "{failed} of {} file{} can't be used. See the problems above.",
+        files.len(),
+        if files.len() == 1 { "" } else { "s" }
+    );
     Ok(())
 }
 
@@ -61,34 +108,65 @@ mod tests {
             .join(name)
     }
 
-    /// Runs `dispatch` and returns its captured output as a string.
-    async fn capture(command: Command) -> anyhow::Result<String> {
-        let mut out = Vec::new();
-        dispatch(command, &mut out).await?;
-        Ok(String::from_utf8(out)?)
+    /// Writes `src` to a fresh temp file and returns its path.
+    fn temp(name: &str, src: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("smeltd-cli-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let path = dir.join(name);
+        std::fs::write(&path, src).expect("write");
+        path
+    }
+
+    /// Runs `dispatch` and returns its result plus captured stdout and stderr.
+    async fn capture(command: Command) -> (anyhow::Result<()>, String, String) {
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let result = dispatch(command, &mut out, &mut err).await;
+        let text = |b: Vec<u8>| String::from_utf8(b).expect("utf8");
+        (result, text(out), text(err))
     }
 
     /// `run` prints a JSON report with status `succeeded`.
     #[tokio::test]
     async fn run_prints_report() {
-        let text = capture(Command::Run {
+        let (result, out, _) = capture(Command::Run {
             file: example("hello.pipeline.yaml"),
         })
-        .await
-        .expect("run");
-        let json: serde_json::Value = serde_json::from_str(&text).expect("json");
+        .await;
+        result.expect("run");
+        let json: serde_json::Value = serde_json::from_str(&out).expect("json");
         assert_eq!(json["status"], "succeeded");
     }
 
     /// `run` on a missing file names the file in the error chain.
     #[tokio::test]
     async fn run_missing_file_has_context() {
-        let err = capture(Command::Run {
+        let (result, _, _) = capture(Command::Run {
             file: "nope.yaml".into(),
         })
-        .await
-        .expect_err("missing");
-        assert!(format!("{err:#}").contains("loading nope.yaml"));
+        .await;
+        assert!(format!("{:#}", result.expect_err("missing")).contains("Can't run nope.yaml"));
+    }
+
+    /// `run` on a broken file lists every problem with its place, then fails.
+    #[tokio::test]
+    async fn run_reports_every_issue() {
+        let file = temp(
+            "bad.pipeline.yaml",
+            "apiVersion: v0\nkind: Pipeline\nname: p\nnodes: []\n",
+        );
+        let (result, out, err) = capture(Command::Run { file: file.clone() }).await;
+        let msg = result.expect_err("bad").to_string();
+        assert!(msg.ends_with("can't run: 1 error"), "{msg}");
+        assert!(out.is_empty());
+        assert!(
+            err.starts_with("error: This file uses apiVersion \"v0\""),
+            "{err}"
+        );
+        assert!(
+            err.contains(&format!("{}:1:1 (apiVersion)", file.display())),
+            "{err}"
+        );
+        assert!(err.contains("  cause: unsupported apiVersion"), "{err}");
     }
 
     /// `validate` prints one `ok` line per valid file.
@@ -98,43 +176,51 @@ mod tests {
             example("hello.pipeline.yaml"),
             example("hello.workflow.yaml"),
         ];
-        let text = capture(Command::Validate { files })
-            .await
-            .expect("validate");
-        assert_eq!(text.lines().filter(|l| l.starts_with("ok  ")).count(), 2);
+        let (result, out, err) = capture(Command::Validate { files }).await;
+        result.expect("validate");
+        assert_eq!(out.lines().filter(|l| l.starts_with("ok  ")).count(), 2);
+        assert_eq!(err, "");
     }
 
-    /// `validate` stops at the first bad file and reports which one it was.
+    /// `validate` checks every file, reports each problem, and fails at the end.
     #[tokio::test]
-    async fn validate_stops_at_first_error() {
+    async fn validate_checks_all_files() {
         let files = vec![
             example("hello.pipeline.yaml"),
             "bad.yaml".into(),
+            temp(
+                "typo.pipeline.yaml",
+                "apiVersion: smeltd/v1\nkind: Pipline\n",
+            ),
             example("hello.workflow.yaml"),
         ];
-        let mut out = Vec::new();
-        let err = dispatch(Command::Validate { files }, &mut out)
-            .await
-            .expect_err("bad");
-        assert!(format!("{err:#}").contains("invalid bad.yaml"));
-        assert_eq!(String::from_utf8(out).expect("utf8").lines().count(), 1);
+        let (result, out, err) = capture(Command::Validate { files }).await;
+        let msg = result.expect_err("bad").to_string();
+        assert_eq!(msg, "2 of 4 files can't be used. See the problems above.");
+        assert_eq!(out.lines().count(), 2, "{out}");
+        assert!(
+            err.contains("error: Can't read this file.\n  --> bad.yaml\n  cause: "),
+            "{err}"
+        );
+        assert!(err.contains("Did you mean \"Pipeline\"?"), "{err}");
     }
 
     /// `schema` prints a draft 2020-12 JSON Schema covering both kinds.
     #[tokio::test]
     async fn schema_prints_json_schema() {
-        let text = capture(Command::Schema).await.expect("schema");
-        let json: serde_json::Value = serde_json::from_str(&text).expect("json");
+        let (result, out, _) = capture(Command::Schema).await;
+        result.expect("schema");
+        let json: serde_json::Value = serde_json::from_str(&out).expect("json");
         assert_eq!(
             json["$schema"],
             "https://json-schema.org/draft/2020-12/schema"
         );
-        assert!(json["$defs"]["Pipeline"].is_object() && json["$defs"]["Workflow"].is_object());
+        assert_eq!(json["oneOf"].as_array().map(Vec::len), Some(2));
     }
 
     /// An empty file list is an error. Clap forbids it too; this guards direct callers.
     #[test]
     fn validate_requires_files() {
-        assert!(validate(&[], &mut Vec::new()).is_err());
+        assert!(validate(&[], &mut Vec::new(), &mut Vec::new()).is_err());
     }
 }
