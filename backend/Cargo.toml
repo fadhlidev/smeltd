@@ -1,0 +1,52 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "Apache-2.0"
+
+[workspace.dependencies]
+smeltd-core = { path = "crates/smeltd-core" }
+smeltd-spec = { path = "crates/smeltd-spec" }
+smeltd-engine = { path = "crates/smeltd-engine" }
+smeltd-server = { path = "crates/smeltd-server" }
+
+anyhow = "1"
+axum = "0.8"
+clap = { version = "4.6", features = ["derive", "env"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_norway = "0.9"
+thiserror = "2"
+tokio = { version = "1.54", features = ["macros", "rt-multi-thread", "signal", "net"] }
+tower-http = { version = "0.7", features = ["cors", "trace"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+
+# test-only
+http-body-util = "0.1"
+tower = { version = "0.5", features = ["util"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+missing_docs_in_private_items = "warn"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# `cargo build --profile profiling`: release speed with symbols, for samply / flamegraph.
+[profile.profiling]
+inherits = "release"
+debug = true
+strip = false

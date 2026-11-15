@@ -1,0 +1,17 @@
+.env
+.env.*
+!.env.example
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+frontend/coverage/
+
+# Build output
+target/
+.next/
+node_modules/
+*.tsbuildinfo
+
+# Local-only roadmap and research notes
+plan/

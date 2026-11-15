@@ -1,0 +1,12 @@
+apiVersion: smeltd/v1
+kind: Workflow
+name: hello_workflow
+tasks:
+  - { id: start, type: start }
+  - { id: hello, type: run_pipeline, pipeline: hello.pipeline.yaml }
+  - { id: done, type: success }
+  - { id: failed, type: abort, message: "hello pipeline failed" }
+edges:
+  - { from: start, to: hello }
+  - { from: hello, to: done, when: on_success }
+  - { from: hello, to: failed, when: on_failure }

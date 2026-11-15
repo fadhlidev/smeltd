@@ -1,0 +1,247 @@
+//! Serde types that mirror the YAML file format one-to-one.
+//!
+//! Keep this module free of behaviour beyond trivial accessors. Parsing lives in
+//! [`crate::load`] and rules live in [`crate::validate`].
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+/// A parsed definition file. The YAML `kind` key selects the variant.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind")]
+pub enum Definition {
+    /// Streaming dataflow (`*.pipeline.yaml`).
+    Pipeline(Pipeline),
+    /// Control flow orchestration (`*.workflow.yaml`).
+    Workflow(Workflow),
+}
+
+/// Dataflow graph: records stream from node to node along links.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Pipeline {
+    /// Format version, must equal [`crate::API_VERSION`].
+    pub api_version: String,
+    /// Human name shown in Studio and run history.
+    pub name: String,
+    /// Named parameters with default values, overridable per run.
+    #[serde(default)]
+    pub params: BTreeMap<String, serde_json::Value>,
+    /// Processing steps. Ids must be unique.
+    pub nodes: Vec<Node>,
+    /// Record channels between nodes.
+    #[serde(default)]
+    pub links: Vec<Link>,
+    /// Canvas positions by node id. Kept separate so logic diffs stay clean.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub layout: BTreeMap<String, [f64; 2]>,
+}
+
+/// One processing step inside a pipeline.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Node {
+    /// Unique id within the pipeline. Links refer to it.
+    pub id: String,
+    /// Registry id of the node implementation (e.g. `generate_records`).
+    #[serde(rename = "type")]
+    pub node_type: String,
+    /// Node-specific config, validated against the node's JSON Schema.
+    #[serde(flatten)]
+    pub config: BTreeMap<String, serde_json::Value>,
+}
+
+/// Directed record channel between two nodes.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Link {
+    /// Source node id.
+    pub from: String,
+    /// Target node id.
+    pub to: String,
+    /// Named output port, for nodes with several outputs (e.g. `true` / `false`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port: Option<String>,
+    /// Whether the link carries normal records or rejected ones.
+    #[serde(default)]
+    pub kind: LinkKind,
+}
+
+/// Which records travel on a [`Link`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LinkKind {
+    /// Normal output records.
+    #[default]
+    Main,
+    /// Records the source node rejected (error handling).
+    Error,
+}
+
+/// Control-flow graph: tasks run one after another along edges.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Workflow {
+    /// Format version, must equal [`crate::API_VERSION`].
+    pub api_version: String,
+    /// Human name shown in Studio and run history.
+    pub name: String,
+    /// Named parameters with default values, overridable per run.
+    #[serde(default)]
+    pub params: BTreeMap<String, serde_json::Value>,
+    /// Units of work. Ids must be unique.
+    pub tasks: Vec<Task>,
+    /// Ordering and conditions between tasks.
+    #[serde(default)]
+    pub edges: Vec<Edge>,
+    /// Canvas positions by task id.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub layout: BTreeMap<String, [f64; 2]>,
+}
+
+/// One unit of work inside a workflow.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Task {
+    /// Unique id within the workflow. Edges refer to it.
+    pub id: String,
+    /// Registry id of the task implementation (e.g. `run_pipeline`).
+    #[serde(rename = "type")]
+    pub task_type: String,
+    /// Task-specific config, validated against the task's JSON Schema.
+    #[serde(flatten)]
+    pub config: BTreeMap<String, serde_json::Value>,
+}
+
+/// Directed transition between two tasks.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Edge {
+    /// Source task id.
+    pub from: String,
+    /// Target task id.
+    pub to: String,
+    /// When the transition fires, based on the source task's outcome.
+    #[serde(default)]
+    pub when: EdgeCondition,
+}
+
+/// Condition on an [`Edge`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EdgeCondition {
+    /// Fires whatever the outcome.
+    #[default]
+    Always,
+    /// Fires only if the source task succeeded.
+    OnSuccess,
+    /// Fires only if the source task failed.
+    OnFailure,
+}
+
+impl Definition {
+    /// Display name of the pipeline or workflow.
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Pipeline(p) => &p.name,
+            Self::Workflow(w) => &w.name,
+        }
+    }
+
+    /// Lowercase kind (`"pipeline"` / `"workflow"`), used in reports and logs.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Pipeline(_) => "pipeline",
+            Self::Workflow(_) => "workflow",
+        }
+    }
+
+    /// Number of executable steps (nodes or tasks).
+    pub fn step_count(&self) -> usize {
+        match self {
+            Self::Pipeline(p) => p.nodes.len(),
+            Self::Workflow(w) => w.tasks.len(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fixtures::{PIPELINE, WORKFLOW};
+
+    /// Parses a fixture without validation. These tests focus on the serde shape.
+    fn raw(src: &str) -> Definition {
+        serde_norway::from_str(src).expect("fixture parses")
+    }
+
+    /// Accessors report the right name, kind and step count for both kinds.
+    #[test]
+    fn accessors_cover_both_kinds() {
+        let p = raw(PIPELINE);
+        assert_eq!(
+            (p.name(), p.kind(), p.step_count()),
+            ("demo", "pipeline", 2)
+        );
+        let w = raw(WORKFLOW);
+        assert_eq!(
+            (w.name(), w.kind(), w.step_count()),
+            ("nightly", "workflow", 2)
+        );
+    }
+
+    /// Unknown keys on a node end up in `config` instead of being dropped.
+    #[test]
+    fn node_config_is_flattened() {
+        let Definition::Pipeline(p) = raw(PIPELINE) else {
+            panic!("expected pipeline")
+        };
+        assert_eq!(p.nodes[0].node_type, "generate_records");
+        assert_eq!(p.nodes[0].config.get("limit"), Some(&serde_json::json!(3)));
+        assert!(p.nodes[1].config.is_empty());
+    }
+
+    /// Omitted optional keys take their documented defaults.
+    #[test]
+    fn defaults_apply() {
+        let Definition::Pipeline(p) = raw(PIPELINE) else {
+            panic!("expected pipeline")
+        };
+        assert_eq!(p.links[0].kind, LinkKind::Main);
+        assert!(p.links[0].port.is_none());
+        assert!(p.params.is_empty() && p.layout.is_empty());
+
+        let edge: Edge = serde_norway::from_str("{ from: a, to: b }").expect("edge");
+        assert_eq!(edge.when, EdgeCondition::Always);
+    }
+
+    /// Explicit enum values parse from snake_case.
+    #[test]
+    fn enums_parse_snake_case() {
+        let link: Link =
+            serde_norway::from_str("{ from: a, to: b, kind: error, port: x }").expect("link");
+        assert_eq!(link.kind, LinkKind::Error);
+        assert_eq!(link.port.as_deref(), Some("x"));
+        let Definition::Workflow(w) = raw(WORKFLOW) else {
+            panic!("expected workflow")
+        };
+        assert_eq!(w.edges[0].when, EdgeCondition::OnSuccess);
+        assert!(serde_norway::from_str::<Edge>("{ from: a, to: b, when: sometimes }").is_err());
+    }
+
+    /// An unknown `kind` or a missing `nodes` list is a parse error.
+    #[test]
+    fn rejects_unknown_kind_and_missing_steps() {
+        assert!(
+            serde_norway::from_str::<Definition>(&PIPELINE.replace("Pipeline", "Job")).is_err()
+        );
+        let no_nodes = "apiVersion: smeltd/v1\nkind: Pipeline\nname: x\n";
+        assert!(serde_norway::from_str::<Definition>(no_nodes).is_err());
+    }
+
+    /// Serialising omits an empty layout and keeps camelCase `apiVersion`.
+    #[test]
+    fn serialises_camel_case_and_skips_empty_layout() {
+        let json = serde_json::to_value(raw(PIPELINE)).expect("serialise");
+        assert_eq!(json["kind"], "Pipeline");
+        assert_eq!(json["apiVersion"], "smeltd/v1");
+        assert!(json.get("layout").is_none());
+    }
+}

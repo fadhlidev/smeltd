@@ -1,0 +1,51 @@
+//! Run execution endpoint. It delegates to [`smeltd_engine::run`] so API runs
+//! and CLI runs behave identically.
+
+use axum::routing::post;
+use axum::{Json, Router};
+use smeltd_engine::RunReport;
+use smeltd_spec::Definition;
+
+use crate::error::ApiError;
+
+/// Parses the YAML body, runs it, and returns the report.
+async fn create_run(body: String) -> Result<Json<RunReport>, ApiError> {
+    let def = Definition::from_yaml(&body)?;
+    Ok(Json(smeltd_engine::run(&def).await?))
+}
+
+/// Routes mounted under `/api/v1`.
+pub fn routes() -> Router {
+    Router::new().route("/runs", post(create_run))
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::{Method, StatusCode};
+
+    use crate::test_util::{PIPELINE, call};
+
+    /// A valid pipeline runs and reports `succeeded`.
+    #[tokio::test]
+    async fn runs_valid_pipeline() {
+        let (status, body) = call(Method::POST, "/api/v1/runs", PIPELINE).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["status"], "succeeded");
+        assert_eq!(body["kind"], "pipeline");
+        assert_eq!(body["steps"], 1);
+    }
+
+    /// Engine rejections (here: zero steps) come back as 422.
+    #[tokio::test]
+    async fn engine_errors_become_422() {
+        let empty = "apiVersion: smeltd/v1\nkind: Pipeline\nname: e\nnodes: []\n";
+        let (status, body) = call(Method::POST, "/api/v1/runs", empty).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert!(
+            body["error"]["message"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("no steps")
+        );
+    }
+}

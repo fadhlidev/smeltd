@@ -1,0 +1,18 @@
+apiVersion: smeltd/v1
+kind: Pipeline
+name: hello
+params:
+  GREETING: hello smeltd
+nodes:
+  - id: gen
+    type: generate_records
+    limit: 3
+    fields:
+      - { name: message, type: string, value: "${GREETING}" }
+  - id: log
+    type: write_to_log
+links:
+  - { from: gen, to: log }
+layout:
+  gen: [80, 120]
+  log: [300, 120]

@@ -1,0 +1,71 @@
+import "server-only";
+
+import { smeltdApiUrl } from "@/lib/env";
+
+/** Request headers passed through to the backend. Others (cookies, host) stay in Studio. */
+export const FORWARDED_HEADERS = ["content-type", "accept", "authorization"] as const;
+
+/** Upper bound for one proxied request; long runs report progress via WebSocket instead. */
+const PROXY_TIMEOUT_MS = 30_000;
+
+/**
+ * True if any segment is `.` or `..`. `encodeURIComponent` leaves those unchanged and
+ * URL parsing would collapse them, letting a request escape the `/api/v1` prefix.
+ */
+export function hasDotSegment(path: readonly string[]): boolean {
+  return path.some((segment) => segment === "." || segment === "..");
+}
+
+/** Builds the backend URL for a proxied path, encoding each segment and keeping the query string. */
+export function buildTargetUrl(base: string, path: readonly string[], search: string): URL {
+  const target = new URL(`${base}/api/v1/${path.map(encodeURIComponent).join("/")}`);
+  target.search = search;
+  return target;
+}
+
+/** Copies only the allow-listed headers from the incoming request. */
+export function pickForwardHeaders(source: Headers): Headers {
+  const headers = new Headers();
+  for (const name of FORWARDED_HEADERS) {
+    const value = source.get(name);
+    if (value) headers.set(name, value);
+  }
+  return headers;
+}
+
+/** Error envelope returned when the backend can't be reached (same shape as backend errors). */
+export function unreachableResponse(): Response {
+  return Response.json(
+    { error: { code: "backend_unreachable", message: "smeltd API is not reachable" } },
+    { status: 502 },
+  );
+}
+
+/**
+ * Forwards `req` to `SMELTD_API_URL/api/v1/<path>` and streams the response back.
+ * Never throws: dot segments get a 400, and network failures and timeouts get a 502 envelope.
+ */
+export async function proxyToBackend(req: Request, path: readonly string[]): Promise<Response> {
+  if (hasDotSegment(path)) {
+    return Response.json(
+      { error: { code: "invalid_path", message: "path segments `.` and `..` are not allowed" } },
+      { status: 400 },
+    );
+  }
+  const target = buildTargetUrl(smeltdApiUrl(), path, new URL(req.url).search);
+  const hasBody = req.method !== "GET" && req.method !== "HEAD";
+  try {
+    const res = await fetch(target, {
+      method: req.method,
+      headers: pickForwardHeaders(req.headers),
+      body: hasBody ? await req.arrayBuffer() : undefined,
+      signal: AbortSignal.timeout(PROXY_TIMEOUT_MS),
+    });
+    return new Response(res.body, {
+      status: res.status,
+      headers: { "content-type": res.headers.get("content-type") ?? "application/json" },
+    });
+  } catch {
+    return unreachableResponse();
+  }
+}

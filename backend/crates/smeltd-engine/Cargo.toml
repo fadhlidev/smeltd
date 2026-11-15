@@ -1,0 +1,21 @@
+[package]
+name = "smeltd-engine"
+description = "Pipeline (dataflow) and workflow (control flow) executors"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+smeltd-core.workspace = true
+smeltd-spec.workspace = true
+serde.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+serde_norway.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true
