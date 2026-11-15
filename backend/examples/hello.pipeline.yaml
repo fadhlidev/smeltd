@@ -1,8 +1,13 @@
 apiVersion: smeltd/v1
 kind: Pipeline
 name: hello
+description: Logs three greetings
+tags: [example]
 params:
   GREETING: hello smeltd
+  COUNT:
+    type: integer
+    default: 3
 nodes:
   - id: gen
     type: generate_records

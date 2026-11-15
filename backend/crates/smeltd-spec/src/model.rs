@@ -7,6 +7,8 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::params::Param;
+
 /// A parsed definition file. The YAML `kind` key selects the variant.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind")]
@@ -25,9 +27,15 @@ pub struct Pipeline {
     pub api_version: String,
     /// Human name shown in Studio and run history.
     pub name: String,
-    /// Named parameters with default values, overridable per run.
-    #[serde(default)]
-    pub params: BTreeMap<String, serde_json::Value>,
+    /// One-line summary shown under the name in Studio lists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// Free-form labels for search and filtering in Studio.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
+    /// Named parameters, overridable per run. See [`crate::params`].
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub params: BTreeMap<String, Param>,
     /// Processing steps. Ids must be unique.
     pub nodes: Vec<Node>,
     /// Record channels between nodes.
@@ -85,9 +93,15 @@ pub struct Workflow {
     pub api_version: String,
     /// Human name shown in Studio and run history.
     pub name: String,
-    /// Named parameters with default values, overridable per run.
-    #[serde(default)]
-    pub params: BTreeMap<String, serde_json::Value>,
+    /// One-line summary shown under the name in Studio lists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// Free-form labels for search and filtering in Studio.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
+    /// Named parameters, overridable per run. See [`crate::params`].
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub params: BTreeMap<String, Param>,
     /// Units of work. Ids must be unique.
     pub tasks: Vec<Task>,
     /// Ordering and conditions between tasks.
@@ -137,6 +151,14 @@ pub enum EdgeCondition {
 }
 
 impl Definition {
+    /// Declared run parameters of either kind.
+    pub fn params(&self) -> &BTreeMap<String, Param> {
+        match self {
+            Self::Pipeline(p) => &p.params,
+            Self::Workflow(w) => &w.params,
+        }
+    }
+
     /// Display name of the pipeline or workflow.
     pub fn name(&self) -> &str {
         match self {
@@ -206,7 +228,8 @@ mod tests {
         };
         assert_eq!(p.links[0].kind, LinkKind::Main);
         assert!(p.links[0].port.is_none());
-        assert!(p.params.is_empty() && p.layout.is_empty());
+        assert!(p.params.is_empty() && p.layout.is_empty() && p.tags.is_empty());
+        assert!(p.description.is_none());
 
         let edge: Edge = serde_norway::from_str("{ from: a, to: b }").expect("edge");
         assert_eq!(edge.when, EdgeCondition::Always);
@@ -236,12 +259,27 @@ mod tests {
         assert!(serde_norway::from_str::<Definition>(no_nodes).is_err());
     }
 
+    /// Metadata keys and params parse on both kinds and are exposed via `params()`.
+    #[test]
+    fn reads_metadata_and_params() {
+        let extra = "description: Daily load\ntags: [sales, daily]\nparams:\n  A: x\n";
+        let Definition::Pipeline(p) = raw(&format!("{PIPELINE}{extra}")) else {
+            panic!("expected pipeline")
+        };
+        assert_eq!(p.description.as_deref(), Some("Daily load"));
+        assert_eq!(p.tags, ["sales", "daily"]);
+        let w = raw(&format!("{WORKFLOW}{extra}"));
+        assert_eq!(w.params()["A"].default, Some(serde_json::json!("x")));
+    }
+
     /// Serialising omits an empty layout and keeps camelCase `apiVersion`.
     #[test]
     fn serialises_camel_case_and_skips_empty_layout() {
         let json = serde_json::to_value(raw(PIPELINE)).expect("serialise");
         assert_eq!(json["kind"], "Pipeline");
         assert_eq!(json["apiVersion"], "smeltd/v1");
-        assert!(json.get("layout").is_none());
+        for key in ["layout", "params", "tags", "description"] {
+            assert!(json.get(key).is_none(), "{key} should be skipped");
+        }
     }
 }

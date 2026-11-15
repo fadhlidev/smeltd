@@ -4,14 +4,17 @@
 //! - `Pipeline` (`*.pipeline.yaml`): streaming dataflow of nodes joined by links.
 //! - `Workflow` (`*.workflow.yaml`): control flow of tasks joined by edges.
 //!
-//! Modules: [`model`] holds the serde types, [`load`] parses files and strings,
-//! and [`validate`] runs structural checks.
+//! Modules: [`model`] holds the serde types, [`params`] the run parameter
+//! declarations, [`load`] parses files and strings, and [`validate`] runs
+//! structural checks.
 
 pub mod load;
 pub mod model;
+pub mod params;
 pub mod validate;
 
 pub use model::{Definition, Edge, EdgeCondition, Link, LinkKind, Node, Pipeline, Task, Workflow};
+pub use params::Param;
 
 /// Only accepted `apiVersion` today. Bump it and add a migration when the format changes.
 pub const API_VERSION: &str = "smeltd/v1";

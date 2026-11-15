@@ -1,5 +1,5 @@
-//! Structural validation that serde can't express: api version, unique ids,
-//! and connections that point to real steps.
+//! Structural validation that serde can't express: api version, parameter
+//! declarations, unique ids, and connections that point to real steps.
 //!
 //! Per-node config validation (JSON Schema) is out of scope here. It runs in the
 //! engine, where the node registry is available.
@@ -10,17 +10,20 @@ use smeltd_core::{Error, Result};
 
 use crate::API_VERSION;
 use crate::model::Definition;
+use crate::params::check_params;
 
 impl Definition {
     /// Checks structural rules and fails on the first violation.
     /// It reports only that one so the message stays short and actionable.
     ///
     /// # Errors
-    /// [`Error::InvalidDefinition`] for an unsupported `apiVersion`, duplicate
-    /// step ids, or a link/edge that references an unknown id.
+    /// [`Error::InvalidDefinition`] for an unsupported `apiVersion`, a bad
+    /// parameter declaration, duplicate step ids, or a link/edge that references
+    /// an unknown id.
     pub fn validate(&self) -> Result<()> {
         let (api, ids, refs) = self.graph_view();
         check_api_version(api)?;
+        check_params(self.params())?;
         let known = unique_ids(&ids)?;
         check_references(&known, &refs)
     }
@@ -116,6 +119,14 @@ mod tests {
             msg.contains("smeltd/v2") && msg.contains(API_VERSION),
             "{msg}"
         );
+    }
+
+    /// Parameter rules run as part of validation, on both kinds.
+    #[test]
+    fn rejects_bad_params() {
+        let bad = "params:\n  1X: y\n";
+        assert!(invalid_msg(&format!("{PIPELINE}{bad}")).contains("param `1X`"));
+        assert!(invalid_msg(&format!("{WORKFLOW}{bad}")).contains("param `1X`"));
     }
 
     /// Duplicate ids are rejected in pipelines and workflows alike.
