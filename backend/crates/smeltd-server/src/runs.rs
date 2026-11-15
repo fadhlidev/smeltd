@@ -3,15 +3,20 @@
 
 use axum::routing::post;
 use axum::{Json, Router};
-use smeltd_engine::RunReport;
-use smeltd_spec::Definition;
+use smeltd_engine::{Registry, RunReport};
+use tokio_util::sync::CancellationToken;
 
 use crate::error::ApiError;
 
-/// Parses the YAML body, runs it, and returns the report.
+/// Checks the YAML body like `/validate` does, runs it, and returns the report.
+/// If the client goes away the run's tasks are dropped with the request.
 async fn create_run(body: String) -> Result<Json<RunReport>, ApiError> {
-    let def = Definition::from_yaml(&body)?;
-    Ok(Json(smeltd_engine::run(&def).await?))
+    let registry = Registry::builtin();
+    let def = registry.load(&body)?;
+    let cancel = CancellationToken::new();
+    Ok(Json(
+        smeltd_engine::run_with(&registry, &def, &cancel).await?,
+    ))
 }
 
 /// Routes mounted under `/api/v1`.
@@ -32,7 +37,18 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["status"], "succeeded");
         assert_eq!(body["kind"], "pipeline");
-        assert_eq!(body["steps"], 1);
+        assert_eq!(body["steps"][1]["records_in"], 3, "{body}");
+    }
+
+    /// A node config problem is caught before running, with its place in the file.
+    #[tokio::test]
+    async fn bad_node_config_is_422() {
+        let bad = PIPELINE.replace("limit: 3", "limit: lots");
+        let (status, body) = call(Method::POST, "/api/v1/runs", &bad).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        let issue = &body["error"]["issues"][0];
+        assert_eq!(issue["location"]["path"], "nodes[0].limit", "{body}");
+        assert!(issue["location"]["line"].is_u64(), "{body}");
     }
 
     /// Invalid files are rejected before running, with every issue listed.

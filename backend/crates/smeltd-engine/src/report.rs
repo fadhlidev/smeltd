@@ -1,6 +1,7 @@
 //! Run outcome types returned by the engine and serialised by the API and CLI.
 
 use serde::Serialize;
+use smeltd_core::Diagnostic;
 
 /// Final state of a run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -10,6 +11,43 @@ pub enum RunStatus {
     Succeeded,
     /// At least one step failed and no error link handled it.
     Failed,
+    /// Stopped on request before it finished.
+    Cancelled,
+}
+
+/// Final state of one step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StepStatus {
+    /// Ran to the end.
+    Succeeded,
+    /// Stopped with an error (see [`StepReport::error`]).
+    Failed,
+    /// Stopped because the run was cancelled or another step failed.
+    Cancelled,
+    /// Not run (workflow tasks until the workflow executor exists).
+    Skipped,
+}
+
+/// What one node or task did.
+#[derive(Debug, Clone, Serialize)]
+pub struct StepReport {
+    /// Step id from the file.
+    pub id: String,
+    /// Step type from the file.
+    #[serde(rename = "type")]
+    pub step_type: String,
+    /// Final state.
+    pub status: StepStatus,
+    /// Records received.
+    pub records_in: u64,
+    /// Records sent.
+    pub records_out: u64,
+    /// Wall time from start to end of the step.
+    pub duration_ms: u64,
+    /// Why the step failed, worded for the user.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<Diagnostic>,
 }
 
 /// Summary of one run. This is the JSON body of `POST /api/v1/runs` and the
@@ -22,13 +60,48 @@ pub struct RunReport {
     pub kind: &'static str,
     /// Final state.
     pub status: RunStatus,
-    /// Number of nodes or tasks in the definition.
-    pub steps: usize,
+    /// Wall time of the whole run.
+    pub duration_ms: u64,
+    /// One entry per node or task, in file order.
+    pub steps: Vec<StepReport>,
+}
+
+impl RunReport {
+    /// The run's status from its steps: any failure fails the run, otherwise
+    /// any cancellation cancels it.
+    pub fn status_of(steps: &[StepReport]) -> RunStatus {
+        let any = |s| steps.iter().any(|r| r.status == s);
+        if any(StepStatus::Failed) {
+            RunStatus::Failed
+        } else if any(StepStatus::Cancelled) {
+            RunStatus::Cancelled
+        } else {
+            RunStatus::Succeeded
+        }
+    }
+
+    /// The first failed step's error, for one-line summaries.
+    pub fn first_error(&self) -> Option<&Diagnostic> {
+        self.steps.iter().find_map(|s| s.error.as_ref())
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Step with the given status and no records.
+    fn step(id: &str, status: StepStatus) -> StepReport {
+        StepReport {
+            id: id.into(),
+            step_type: "t".into(),
+            status,
+            records_in: 0,
+            records_out: 2,
+            duration_ms: 1,
+            error: (status == StepStatus::Failed).then(|| Diagnostic::error("boom")),
+        }
+    }
 
     /// Wire shape consumed by Studio. Changing it is a breaking API change.
     #[test]
@@ -37,15 +110,41 @@ mod tests {
             name: "demo".into(),
             kind: "pipeline",
             status: RunStatus::Failed,
-            steps: 3,
+            duration_ms: 3,
+            steps: vec![step("a", StepStatus::Failed)],
         };
         assert_eq!(
             serde_json::to_value(&report).expect("serialise"),
-            serde_json::json!({ "name": "demo", "kind": "pipeline", "status": "failed", "steps": 3 })
+            serde_json::json!({
+                "name": "demo", "kind": "pipeline", "status": "failed", "duration_ms": 3,
+                "steps": [{
+                    "id": "a", "type": "t", "status": "failed", "records_in": 0,
+                    "records_out": 2, "duration_ms": 1,
+                    "error": { "severity": "error", "summary": "boom" }
+                }]
+            })
         );
         assert_eq!(
-            serde_json::to_string(&RunStatus::Succeeded).expect("serialise"),
-            "\"succeeded\""
+            serde_json::to_string(&RunStatus::Cancelled).expect("serialise"),
+            "\"cancelled\""
         );
+        assert_eq!(
+            report.first_error().map(|d| d.summary.as_str()),
+            Some("boom")
+        );
+    }
+
+    /// Failure beats cancellation, which beats success.
+    #[test]
+    fn status_follows_steps() {
+        use StepStatus as S;
+        let of = |ss: &[S]| {
+            let steps: Vec<_> = ss.iter().map(|s| step("x", *s)).collect();
+            RunReport::status_of(&steps)
+        };
+        assert_eq!(of(&[S::Succeeded, S::Skipped]), RunStatus::Succeeded);
+        assert_eq!(of(&[S::Succeeded, S::Cancelled]), RunStatus::Cancelled);
+        assert_eq!(of(&[S::Cancelled, S::Failed]), RunStatus::Failed);
+        assert_eq!(of(&[]), RunStatus::Succeeded);
     }
 }

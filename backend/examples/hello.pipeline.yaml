@@ -3,17 +3,12 @@ kind: Pipeline
 name: hello
 description: Logs three greetings
 tags: [example]
-params:
-  GREETING: hello smeltd
-  COUNT:
-    type: integer
-    default: 3
 nodes:
   - id: gen
     type: generate_records
     limit: 3
     fields:
-      - { name: message, type: string, value: "${GREETING}" }
+      - { name: message, type: string, value: hello smeltd }
   - id: log
     type: write_to_log
 links:

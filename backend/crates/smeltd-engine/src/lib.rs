@@ -2,28 +2,53 @@
 //! (`POST /api/v1/runs`) so both paths always produce identical results.
 //!
 //! Module layout: [`registry`] lists the node and task types and their configs,
-//! [`report`] defines the run outcome types, and this file holds the entry point.
-//! Pipeline and workflow executors land as their own modules in Phase 1.
+//! [`nodes`] and [`tasks`] hold the built-in types, [`pipeline`] runs
+//! pipelines, [`report`] defines the run outcome types, and this file holds the
+//! entry point.
 
+pub mod nodes;
+pub mod pipeline;
 pub mod registry;
 pub mod report;
+pub mod tasks;
+
+use std::time::Instant;
 
 use smeltd_core::{Diagnostic, Error, Result};
 use smeltd_spec::Definition;
+use tokio_util::sync::CancellationToken;
 
 pub use registry::{NodeSpec, Registry, TaskSpec};
-pub use report::{RunReport, RunStatus};
+pub use report::{RunReport, RunStatus, StepReport, StepStatus};
 
-/// Executes a definition and returns a summary report.
-///
-/// Phase 0 only validates the graph and counts steps. Real executors come in Phase 1.
+/// Runs a definition to completion with the built-in step types.
 ///
 /// # Errors
-/// [`Error::InvalidDefinition`] if the definition fails validation or has no steps.
+/// See [`run_with`].
 pub async fn run(def: &Definition) -> Result<RunReport> {
-    def.validate()?;
+    run_with(&Registry::builtin(), def, &CancellationToken::new()).await
+}
+
+/// Runs a definition and returns what every step did. Cancelling `cancel`
+/// stops every step; the report then says `cancelled`.
+///
+/// A step that fails while running doesn't make this an error: the report has
+/// status `failed` and the step's problem.
+///
+/// # Errors
+/// [`Error::InvalidDefinition`] if the definition has problems or no steps,
+/// and [`Error::NotImplemented`] for workflows, which can't run yet.
+pub async fn run_with(
+    registry: &Registry,
+    def: &Definition,
+    cancel: &CancellationToken,
+) -> Result<RunReport> {
+    let mut problems = def.diagnose();
+    if !problems.has_errors() {
+        problems.extend(registry.check_steps(def));
+    }
+    problems.into_result()?;
     let (kind, steps) = (def.kind(), def.step_count());
-    tracing::info!(name = def.name(), kind, steps, "run requested");
     if steps == 0 {
         let what = if kind == "pipeline" { "nodes" } else { "tasks" };
         return Err(Error::from(
@@ -33,63 +58,27 @@ pub async fn run(def: &Definition) -> Result<RunReport> {
             .with_detail("definition has no steps"),
         ));
     }
-    Ok(RunReport {
+    let Definition::Pipeline(p) = def else {
+        return Err(Error::NotImplemented("running workflows"));
+    };
+    tracing::info!(name = def.name(), kind, steps, "run started");
+    let started = Instant::now();
+    let steps = pipeline::execute(registry, p, cancel).await?;
+    let report = RunReport {
         name: def.name().to_owned(),
         kind,
-        status: RunStatus::Succeeded,
+        status: RunReport::status_of(&steps),
+        duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
         steps,
-    })
+    };
+    tracing::info!(
+        name = def.name(),
+        status = ?report.status,
+        duration_ms = report.duration_ms,
+        "run finished"
+    );
+    Ok(report)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Builds a pipeline document with the given `nodes:` block.
-    fn pipeline(nodes: &str) -> String {
-        format!("apiVersion: smeltd/v1\nkind: Pipeline\nname: p\nnodes: {nodes}\n")
-    }
-
-    /// Parses YAML without validation, so tests can hand invalid graphs to `run`.
-    fn raw(src: &str) -> Definition {
-        Definition::parse(src).expect("fixture parses")
-    }
-
-    /// A valid pipeline succeeds and reports its step count.
-    #[tokio::test]
-    async fn runs_pipeline() {
-        let def = raw(&pipeline("[{ id: a, type: t }, { id: b, type: t }]"));
-        let report = run(&def).await.expect("run");
-        assert_eq!(report.name, "p");
-        assert_eq!(report.kind, "pipeline");
-        assert_eq!(report.status, RunStatus::Succeeded);
-        assert_eq!(report.steps, 2);
-    }
-
-    /// Workflows go through the same entry point.
-    #[tokio::test]
-    async fn runs_workflow() {
-        let def = raw(
-            "apiVersion: smeltd/v1\nkind: Workflow\nname: w\ntasks: [{ id: s, type: start }]\n",
-        );
-        let report = run(&def).await.expect("run");
-        assert_eq!((report.kind, report.steps), ("workflow", 1));
-    }
-
-    /// A definition with zero steps can't run.
-    #[tokio::test]
-    async fn rejects_empty_definition() {
-        let err = run(&raw(&pipeline("[]"))).await.expect_err("empty");
-        assert!(
-            err.to_string().starts_with("There is nothing to run"),
-            "{err}"
-        );
-    }
-
-    /// `run` validates even if the caller skipped `from_yaml`.
-    #[tokio::test]
-    async fn validates_before_running() {
-        let def = raw(&pipeline("[{ id: a, type: t }, { id: a, type: t }]"));
-        assert!(matches!(run(&def).await, Err(Error::InvalidDefinition(_))));
-    }
-}
+mod tests;

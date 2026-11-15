@@ -4,6 +4,7 @@
 //! that one declaration the registry derives:
 //! - config checking with a plain message and a precise key path
 //!   ([`Registry::check_node_config`]),
+//! - runnable nodes for the executor ([`Registry::build_node`]),
 //! - the JSON Schema of the whole file format ([`Registry::json_schema`]), used by
 //!   `smeltd schema`, editors, and Studio's config forms.
 //!
@@ -16,22 +17,30 @@ mod spec;
 
 use std::collections::BTreeMap;
 
-use schemars::{JsonSchema, SchemaGenerator};
+use schemars::SchemaGenerator;
 use serde::de::DeserializeOwned;
 use smeltd_core::{Diagnostic, KeyPath};
 use smeltd_spec::{shape, suggest};
 
 pub use spec::{NodeSpec, TaskSpec};
 
+use crate::pipeline::Node;
+
 /// Config map of a node or task, as parsed from YAML (every key except `id`/`type`).
 pub type ConfigMap = BTreeMap<String, serde_json::Value>;
+
+/// Builds a runnable node from its raw config (see [`NodeSpec::build`]).
+type BuildFn = fn(&ConfigMap) -> Result<Box<dyn Node>, Diagnostic>;
 
 /// Type-erased handle to one registered step type. Plain `fn` pointers keep it
 /// `Copy` and allocation-free; the generic work happens at registration time.
 #[derive(Clone, Copy)]
 struct Entry {
-    /// Deserialises a config map into the step's `Config` type and reports the first problem.
+    /// Reads a config map and reports the first problem. For nodes this is a
+    /// full [`NodeSpec::build`], so value checks run while a file is checked.
     check: fn(&ConfigMap) -> Result<(), Diagnostic>,
+    /// Builds the runnable node (nodes only).
+    build: Option<BuildFn>,
     /// Adds the config's schema to the generator and returns a reference to it.
     schema: fn(&mut SchemaGenerator) -> schemars::Schema,
     /// Named output ports (nodes only, see [`NodeSpec::OUTPUTS`]).
@@ -39,12 +48,23 @@ struct Entry {
 }
 
 impl Entry {
-    /// Builds the entry for config type `C` with the given output ports.
-    fn of<C: DeserializeOwned + JsonSchema>(outputs: &'static [&'static str]) -> Self {
+    /// Builds the entry for node type `N`.
+    fn node<N: NodeSpec>() -> Self {
         Self {
-            check: check_config::<C>,
-            schema: |g| g.subschema_for::<C>(),
-            outputs,
+            check: |config| build_node::<N>(config).map(drop),
+            build: Some(build_node::<N>),
+            schema: |g| g.subschema_for::<N::Config>(),
+            outputs: N::OUTPUTS,
+        }
+    }
+
+    /// Builds the entry for task type `T`.
+    fn task<T: TaskSpec>() -> Self {
+        Self {
+            check: check_config::<T::Config>,
+            build: None,
+            schema: |g| g.subschema_for::<T::Config>(),
+            outputs: &[],
         }
     }
 }
@@ -62,7 +82,10 @@ pub struct Registry {
 impl Registry {
     /// Every step type that ships with smeltd. Nodes register here as they land.
     pub fn builtin() -> Self {
-        Self::default()
+        let mut r = Self::default();
+        crate::nodes::register(&mut r);
+        crate::tasks::register(&mut r);
+        r
     }
 
     /// Adds node type `N`.
@@ -71,12 +94,7 @@ impl Registry {
     /// If a node with the same [`NodeSpec::TYPE`] is already registered. That is a
     /// programming error that the registry tests catch, not a runtime condition.
     pub fn register_node<N: NodeSpec>(&mut self) -> &mut Self {
-        insert_unique(
-            &mut self.nodes,
-            "node",
-            N::TYPE,
-            Entry::of::<N::Config>(N::OUTPUTS),
-        );
+        insert_unique(&mut self.nodes, "node", N::TYPE, Entry::node::<N>());
         self
     }
 
@@ -85,12 +103,7 @@ impl Registry {
     /// # Panics
     /// If a task with the same [`TaskSpec::TYPE`] is already registered.
     pub fn register_task<T: TaskSpec>(&mut self) -> &mut Self {
-        insert_unique(
-            &mut self.tasks,
-            "task",
-            T::TYPE,
-            Entry::of::<T::Config>(&[]),
-        );
+        insert_unique(&mut self.tasks, "task", T::TYPE, Entry::task::<T>());
         self
     }
 
@@ -117,6 +130,21 @@ impl Registry {
         config: &ConfigMap,
     ) -> Result<(), Diagnostic> {
         check_in(&self.nodes, "Node", id, node_type, config)
+    }
+
+    /// Builds the runnable node for `node_type` from its config.
+    ///
+    /// # Errors
+    /// Same as [`Registry::check_node_config`].
+    pub fn build_node(
+        &self,
+        id: &str,
+        node_type: &str,
+        config: &ConfigMap,
+    ) -> Result<Box<dyn Node>, Diagnostic> {
+        let entry = lookup(&self.nodes, "Node", id, node_type)?;
+        let build = entry.build.expect("node entries always have a build fn");
+        build(config).map_err(|d| in_step(d, "Node", id, node_type))
     }
 
     /// Same as [`Registry::check_node_config`], for workflow tasks.
@@ -158,32 +186,55 @@ fn check_in(
     ty: &str,
     config: &ConfigMap,
 ) -> Result<(), Diagnostic> {
-    let Some(entry) = map.get(ty) else {
-        return Err(Diagnostic::error(format!(
+    let entry = lookup(map, what, id, ty)?;
+    (entry.check)(config).map_err(|d| in_step(d, what, id, ty))
+}
+
+/// Finds `ty` in `map`, or explains that it doesn't exist with a "did you mean" hint.
+fn lookup<'m>(
+    map: &'m BTreeMap<&'static str, Entry>,
+    what: &str,
+    id: &str,
+    ty: &str,
+) -> Result<&'m Entry, Diagnostic> {
+    map.get(ty).ok_or_else(|| {
+        Diagnostic::error(format!(
             "{what} \"{id}\" has an unknown type \"{ty}\".{}",
             suggest::hint(ty, map.keys().copied())
         ))
         .with_detail(format!("unknown {} type `{ty}`", what.to_lowercase()))
         .at_step(id)
-        .at_path(KeyPath::root().key("type")));
-    };
-    (entry.check)(config).map_err(|d| {
-        let detail = d.detail.clone().unwrap_or_default();
-        Diagnostic {
-            summary: format!("{what} \"{id}\": {}", d.summary),
-            detail: Some(format!("{} `{id}` ({ty}): {detail}", what.to_lowercase())),
-            ..d
-        }
-        .at_step(id)
+        .at_path(KeyPath::root().key("type"))
     })
+}
+
+/// Prefixes a config problem with the step it belongs to, in summary and detail.
+fn in_step(d: Diagnostic, what: &str, id: &str, ty: &str) -> Diagnostic {
+    let detail = d.detail.clone().unwrap_or_default();
+    Diagnostic {
+        summary: format!("{what} \"{id}\": {}", d.summary),
+        detail: Some(format!("{} `{id}` ({ty}): {detail}", what.to_lowercase())),
+        ..d
+    }
+    .at_step(id)
+}
+
+/// Reads `config` as `N::Config` and builds the node from it.
+fn build_node<N: NodeSpec>(config: &ConfigMap) -> Result<Box<dyn Node>, Diagnostic> {
+    N::build(read_config::<N::Config>(config)?)
+}
+
+/// Checks that `config` reads as `C` (tasks, which have no build step yet).
+fn check_config<C: DeserializeOwned>(config: &ConfigMap) -> Result<(), Diagnostic> {
+    read_config::<C>(config).map(drop)
 }
 
 /// Deserialises `config` as `C`, describing the first mismatch in plain words
 /// with its key path relative to the step (e.g. `fields[0].type`).
-fn check_config<C: DeserializeOwned>(config: &ConfigMap) -> Result<(), Diagnostic> {
-    // Validation runs once per definition load, not per record, so the clone is fine.
+fn read_config<C: DeserializeOwned>(config: &ConfigMap) -> Result<C, Diagnostic> {
+    // Runs once per node per load, not per record, so the clone is fine.
     let value = serde_json::Value::Object(config.clone().into_iter().collect());
-    shape::from_json::<C>(value).map(drop)
+    shape::from_json::<C>(value)
 }
 
 #[cfg(test)]
@@ -201,12 +252,38 @@ mod tests {
         serde_json::from_value(v).expect("object")
     }
 
-    /// The built-in registry starts empty until the first nodes land.
+    /// The built-in registry lists every shipped node and task type.
     #[test]
     fn builtin_lists_types() {
         let r = Registry::builtin();
-        assert_eq!(r.node_types().count(), 0);
-        assert_eq!(r.task_types().count(), 0);
+        assert_eq!(
+            r.node_types().collect::<Vec<_>>(),
+            ["generate_records", "write_to_log"]
+        );
+        assert_eq!(
+            r.task_types().collect::<Vec<_>>(),
+            ["abort", "run_pipeline", "start", "success"]
+        );
+    }
+
+    /// Build checks run while checking, with the step prefix and relative path.
+    #[test]
+    fn checks_run_build() {
+        let r = registry();
+        let d = r
+            .check_node_config("r", "repeat", &cfg(json!({ "times": 0 })))
+            .expect_err("zero");
+        assert_eq!(d.summary, "Node \"r\": \"times\" must be at least 1.");
+        assert_eq!(
+            d.location.path.map(|p| p.to_string()).as_deref(),
+            Some("times")
+        );
+        assert!(r.build_node("e", "echo", &ConfigMap::new()).is_ok());
+        assert!(r.build_node("e", "nope", &ConfigMap::new()).is_err());
+        assert!(
+            r.build_node("r", "repeat", &cfg(json!({ "times": 0 })))
+                .is_err()
+        );
     }
 
     /// Registered types are listed sorted, per namespace.

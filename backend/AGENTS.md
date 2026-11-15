@@ -153,7 +153,7 @@ The CI perf job enforces these. Tighten them as the engine matures; never loosen
 
 ## Engine model (keep these invariants)
 
-- **Pipeline** = streaming dataflow. Each node runs as its own task; links are **bounded** channels (backpressure is mandatory, never unbounded). Data moves in small batches of records (~1k), schema travels with the batch.
+- **Pipeline** = streaming dataflow. Each node runs as its own task; links are **bounded** channels (backpressure is mandatory, never unbounded). Data moves as Apache Arrow `RecordBatch`es of up to `BATCH_ROWS` (8192) records; links hold `LINK_CAPACITY` (8) batches. The schema travels with the batch. Cancellation goes through one `CancellationToken` per run; the first failing node cancels the rest, and nodes that end after a cancel are reported `cancelled`.
 - **Error links** carry failed records plus error fields (`error_code`, `error_message`, `error_field`); a node without an error link fails the run.
 - **Workflow** = control flow. Each task returns a `TaskResult` (success flag, rows, files, counters); edges follow `always | on_success | on_failure`.
 - Variables `${NAME}` resolve from: run params → environment file → process env (`SMELTD_*` excluded) → defaults. Secrets via `${secret:NAME}` only, never stored in definition files.

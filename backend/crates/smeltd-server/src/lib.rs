@@ -85,8 +85,7 @@ pub(crate) mod test_util {
     }
 
     /// Minimal valid pipeline document.
-    pub const PIPELINE: &str =
-        "apiVersion: smeltd/v1\nkind: Pipeline\nname: demo\nnodes:\n  - { id: a, type: t }\n";
+    pub const PIPELINE: &str = "apiVersion: smeltd/v1\nkind: Pipeline\nname: demo\nnodes:\n  - { id: gen, type: generate_records, limit: 3 }\n  - { id: log, type: write_to_log }\nlinks:\n  - { from: gen, to: log }\n";
 }
 
 #[cfg(test)]

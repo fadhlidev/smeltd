@@ -5,7 +5,7 @@
 //! problem is collected, each with its full key path (`nodes[2].times`).
 
 use smeltd_core::{Diagnostic, Diagnostics, KeyPath, Result};
-use smeltd_spec::{Definition, LinkKind, Pipeline, suggest};
+use smeltd_spec::{Definition, LinkKind, Pipeline, source, suggest};
 
 use super::Registry;
 
@@ -15,9 +15,16 @@ impl Registry {
     /// since ids and links can't be trusted then.
     pub fn diagnose(&self, def: &Definition) -> Diagnostics {
         let mut out = def.diagnose();
-        if out.has_errors() {
-            return out;
+        if !out.has_errors() {
+            out.extend(self.check_steps(def));
         }
+        out
+    }
+
+    /// Step checks only: types, configs (including each node's build checks)
+    /// and ports. For callers that already ran [`Definition::diagnose`].
+    pub fn check_steps(&self, def: &Definition) -> Diagnostics {
+        let mut out = Diagnostics::new();
         match def {
             Definition::Pipeline(p) => {
                 for (i, n) in p.nodes.iter().enumerate() {
@@ -38,6 +45,31 @@ impl Registry {
             }
         }
         out
+    }
+
+    /// Every problem in a YAML document, each with a line and column when
+    /// known: syntax, shape, structure, then step checks. This is what
+    /// `smeltd validate`, `/validate` and every run use.
+    pub fn check_source(&self, src: &str) -> (Option<Definition>, Diagnostics) {
+        let (def, mut ds) = Definition::check_source(src);
+        if let Some(def) = def.as_ref().filter(|_| !ds.has_errors()) {
+            ds.extend(self.check_steps(def));
+            source::fill_locations(src, &mut ds);
+        }
+        (def, ds)
+    }
+
+    /// Reads a document that must be runnable.
+    ///
+    /// # Errors
+    /// [`smeltd_core::Error::InvalidDefinition`] with every problem found by
+    /// [`Registry::check_source`] if any of them is an error.
+    pub fn load(&self, src: &str) -> Result<Definition> {
+        let (def, ds) = self.check_source(src);
+        ds.into_result()?;
+        def.ok_or_else(|| {
+            Diagnostic::error("The file could not be read for an unknown reason.").into()
+        })
     }
 
     /// Runs [`Registry::diagnose`] and fails if any problem is an error.

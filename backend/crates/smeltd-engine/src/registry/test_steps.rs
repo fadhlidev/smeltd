@@ -2,12 +2,37 @@
 //! tested without depending on real nodes.
 //!
 //! Config fields are only read by serde and schemars, never by Rust code.
+//! Every fake node runs as a pass-through ([`PassThrough`]).
 #![allow(dead_code)]
 
 use schemars::JsonSchema;
 use serde::Deserialize;
+use smeltd_core::Diagnostic;
 
 use super::{NodeSpec, Registry, TaskSpec};
+use crate::pipeline::{Node, NodeFuture, NodeIo};
+
+/// Forwards every batch it receives.
+pub struct PassThrough;
+
+impl Node for PassThrough {
+    /// Copies input to output until either side ends.
+    fn run(self: Box<Self>, mut io: NodeIo) -> NodeFuture {
+        Box::pin(async move {
+            while let Some(b) = io.input.recv().await {
+                if !io.output.send(b).await {
+                    break;
+                }
+            }
+            Ok(())
+        })
+    }
+}
+
+/// Shared `build` of the fake nodes.
+fn pass<C>(_: C) -> Result<Box<dyn Node>, Diagnostic> {
+    Ok(Box::new(PassThrough))
+}
 
 /// Node with only optional keys.
 pub struct Echo;
@@ -24,6 +49,11 @@ pub struct EchoConfig {
 impl NodeSpec for Echo {
     const TYPE: &'static str = "echo";
     type Config = EchoConfig;
+
+    /// Runs as a pass-through.
+    fn build(c: Self::Config) -> Result<Box<dyn Node>, Diagnostic> {
+        pass(c)
+    }
 }
 
 /// Node with a required key.
@@ -43,6 +73,15 @@ pub struct RepeatConfig {
 impl NodeSpec for Repeat {
     const TYPE: &'static str = "repeat";
     type Config = RepeatConfig;
+
+    /// Runs as a pass-through; `times: 0` is refused, to test build checks.
+    fn build(c: Self::Config) -> Result<Box<dyn Node>, Diagnostic> {
+        if c.times == 0 {
+            return Err(Diagnostic::error("\"times\" must be at least 1.")
+                .at_path(smeltd_core::KeyPath::root().key("times")));
+        }
+        pass(c)
+    }
 }
 
 /// Node with two named output ports.
@@ -52,6 +91,11 @@ impl NodeSpec for Branch {
     const TYPE: &'static str = "branch";
     type Config = EchoConfig;
     const OUTPUTS: &'static [&'static str] = &["yes", "no"];
+
+    /// Runs as a pass-through on the single output (so nothing reaches the ports).
+    fn build(c: Self::Config) -> Result<Box<dyn Node>, Diagnostic> {
+        pass(c)
+    }
 }
 
 /// Task with a numeric key.
@@ -73,9 +117,43 @@ impl TaskSpec for Wait {
 /// Registry with [`Echo`], [`Branch`], [`Repeat`] and [`Wait`].
 pub fn registry() -> Registry {
     let mut r = Registry::default();
+    register(&mut r);
+    r
+}
+
+/// Adds the fake step types to `r`.
+pub fn register(r: &mut Registry) {
     r.register_node::<Echo>()
         .register_node::<Branch>()
         .register_node::<Repeat>()
         .register_task::<Wait>();
-    r
+}
+
+/// Node that fails as soon as it runs (not in [`registry`], to keep schema
+/// snapshots stable; tests add it themselves).
+pub struct Fail;
+
+/// Config of [`Fail`].
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FailConfig {}
+
+/// Runnable [`Fail`].
+struct Failing;
+
+impl Node for Failing {
+    /// Returns an error straight away.
+    fn run(self: Box<Self>, _: NodeIo) -> NodeFuture {
+        Box::pin(async { Err(Diagnostic::error("This node always fails.")) })
+    }
+}
+
+impl NodeSpec for Fail {
+    const TYPE: &'static str = "fail";
+    type Config = FailConfig;
+
+    /// Always builds; fails when run.
+    fn build(_: Self::Config) -> Result<Box<dyn Node>, Diagnostic> {
+        Ok(Box::new(Failing))
+    }
 }

@@ -1,0 +1,169 @@
+//! End-to-end tests of [`run_with`]: real executor, fake and built-in nodes.
+
+use std::time::Duration;
+
+use super::*;
+use crate::registry::test_steps;
+
+/// Parses YAML without checks, so tests can hand broken graphs to `run`.
+fn raw(src: &str) -> Definition {
+    Definition::parse(src).expect("fixture parses")
+}
+
+/// Pipeline document with the given `nodes:` and `links:` blocks.
+fn pipeline(nodes: &str, links: &str) -> Definition {
+    raw(&format!(
+        "apiVersion: smeltd/v1\nkind: Pipeline\nname: p\nnodes: {nodes}\nlinks: {links}\n"
+    ))
+}
+
+/// Built-in registry plus the fake test nodes.
+fn registry() -> Registry {
+    let mut r = Registry::builtin();
+    test_steps::register(&mut r);
+    r
+}
+
+/// Runs `def` with [`registry`] and a fresh cancel token.
+async fn go(def: &Definition) -> Result<RunReport> {
+    run_with(&registry(), def, &CancellationToken::new()).await
+}
+
+/// Records flow source to sink through a pass-through, and every step counts them.
+#[tokio::test]
+async fn moves_records_through_the_graph() {
+    let def = pipeline(
+        "[{ id: gen, type: generate_records, limit: 20000, fields: [{ name: x, value: hi }] },
+          { id: mid, type: echo },
+          { id: log, type: write_to_log, level: debug }]",
+        "[{ from: gen, to: mid }, { from: mid, to: log }]",
+    );
+    let report = go(&def).await.expect("run");
+    assert_eq!(report.status, RunStatus::Succeeded);
+    assert_eq!((report.name.as_str(), report.kind), ("p", "pipeline"));
+    let counts: Vec<_> = report
+        .steps
+        .iter()
+        .map(|s| (s.id.as_str(), s.status, s.records_in, s.records_out))
+        .collect();
+    assert_eq!(
+        counts,
+        [
+            ("gen", StepStatus::Succeeded, 0, 20000),
+            ("mid", StepStatus::Succeeded, 20000, 20000),
+            ("log", StepStatus::Succeeded, 20000, 0),
+        ]
+    );
+    assert!(report.first_error().is_none());
+}
+
+/// A node with two downstream links sends every batch to both.
+#[tokio::test]
+async fn fans_out() {
+    let def = pipeline(
+        "[{ id: gen, type: generate_records, limit: 5 }, { id: a, type: echo }, { id: b, type: echo }]",
+        "[{ from: gen, to: a }, { from: gen, to: b }]",
+    );
+    let report = go(&def).await.expect("run");
+    let ins: Vec<u64> = report.steps.iter().map(|s| s.records_in).collect();
+    assert_eq!(ins, [0, 5, 5]);
+    assert_eq!(report.steps[0].records_out, 5, "counted once per batch");
+}
+
+/// Two upstream nodes feed one input; it ends once both are done.
+#[tokio::test]
+async fn fans_in() {
+    let def = pipeline(
+        "[{ id: a, type: generate_records, limit: 3 }, { id: b, type: generate_records, limit: 4 },
+          { id: c, type: echo }]",
+        "[{ from: a, to: c }, { from: b, to: c }]",
+    );
+    let report = go(&def).await.expect("run");
+    assert_eq!(report.steps[2].records_in, 7);
+}
+
+/// A failing node fails the run, cancels the rest, and carries a located error.
+#[tokio::test]
+async fn failure_cancels_the_rest() {
+    let mut r = registry();
+    r.register_node::<test_steps::Fail>();
+    let def = pipeline(
+        "[{ id: gen, type: generate_records, limit: 18446744073709551615 },
+          { id: bad, type: fail }, { id: slow, type: echo }]",
+        "[{ from: gen, to: bad }, { from: gen, to: slow }]",
+    );
+    let report = run_with(&r, &def, &CancellationToken::new())
+        .await
+        .expect("run");
+    assert_eq!(report.status, RunStatus::Failed);
+    let bad = &report.steps[1];
+    assert_eq!(bad.status, StepStatus::Failed);
+    let err = report.first_error().expect("error");
+    assert_eq!(err.summary, "This node always fails.");
+    assert_eq!(err.location.step.as_deref(), Some("bad"));
+    assert_eq!(report.steps[0].status, StepStatus::Cancelled);
+}
+
+/// Cancelling from outside stops an endless run and reports `cancelled`.
+#[tokio::test]
+async fn cancels_on_request() {
+    let def = pipeline(
+        "[{ id: gen, type: generate_records, limit: 18446744073709551615 }, { id: e, type: echo }]",
+        "[{ from: gen, to: e }]",
+    );
+    let cancel = CancellationToken::new();
+    let stopper = cancel.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        stopper.cancel();
+    });
+    let report = run_with(&registry(), &def, &cancel).await.expect("run");
+    assert_eq!(report.status, RunStatus::Cancelled);
+    assert!(
+        report
+            .steps
+            .iter()
+            .all(|s| s.status == StepStatus::Cancelled)
+    );
+}
+
+/// The convenience entry point uses the built-in nodes.
+#[tokio::test]
+async fn runs_with_builtins() {
+    let def = pipeline(
+        "[{ id: g, type: generate_records, limit: 1 }, { id: l, type: write_to_log }]",
+        "[{ from: g, to: l }]",
+    );
+    assert_eq!(run(&def).await.expect("run").steps[1].records_in, 1);
+}
+
+/// Workflows are checked, then refused until their executor exists.
+#[tokio::test]
+async fn workflows_are_not_runnable_yet() {
+    let def =
+        raw("apiVersion: smeltd/v1\nkind: Workflow\nname: w\ntasks: [{ id: s, type: start }]\n");
+    assert!(matches!(go(&def).await, Err(Error::NotImplemented(_))));
+}
+
+/// A definition with zero steps can't run.
+#[tokio::test]
+async fn rejects_empty_definition() {
+    let err = go(&pipeline("[]", "[]")).await.expect_err("empty");
+    assert!(
+        err.to_string().starts_with("There is nothing to run"),
+        "{err}"
+    );
+}
+
+/// `run` checks structure and configs even if the caller skipped loading.
+#[tokio::test]
+async fn checks_before_running() {
+    let dup = pipeline("[{ id: a, type: echo }, { id: a, type: echo }]", "[]");
+    assert!(matches!(go(&dup).await, Err(Error::InvalidDefinition(_))));
+    let bad = pipeline("[{ id: a, type: generate_records }]", "[]");
+    let Err(Error::InvalidDefinition(ds)) = go(&bad).await else {
+        panic!("config error expected");
+    };
+    let d = ds.iter().next().expect("one problem");
+    assert_eq!(d.summary, "Node \"a\": Missing \"limit\".");
+}

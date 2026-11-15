@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Context;
 use smeltd_core::Error;
-use smeltd_spec::Definition;
+use smeltd_engine::Registry;
 
 use crate::cli::Command;
 use crate::render;
@@ -32,16 +32,37 @@ pub async fn dispatch(
 }
 
 /// Loads `file`, runs it, and prints the report as pretty JSON. If the file
-/// has problems, every one is written to `err` before failing.
+/// has problems, every one is written to `err` before failing. Ctrl-C cancels
+/// the run; the report then says `cancelled`. A failed run prints its report
+/// too, then fails with the first step error.
 async fn run(file: &Path, out: &mut impl Write, err: &mut impl Write) -> anyhow::Result<()> {
-    let result = match Definition::from_path(file) {
-        Ok(def) => smeltd_engine::run(&def).await,
-        Err(e) => Err(e),
+    let registry = Registry::builtin();
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let on_ctrl_c = cancel.clone();
+    let ctrl_c = tokio::spawn(async move {
+        if tokio::signal::ctrl_c().await.is_ok() {
+            on_ctrl_c.cancel();
+        }
+    });
+    let result = match std::fs::read_to_string(file) {
+        Ok(src) => match registry.load(&src) {
+            Ok(def) => smeltd_engine::run_with(&registry, &def, &cancel).await,
+            Err(e) => Err(e),
+        },
+        Err(e) => Err(e.into()),
     };
+    ctrl_c.abort();
     match result {
         Ok(report) => {
             writeln!(out, "{}", serde_json::to_string_pretty(&report)?)?;
-            Ok(())
+            match (report.status, report.first_error()) {
+                (smeltd_engine::RunStatus::Succeeded, _) => Ok(()),
+                (_, Some(d)) => {
+                    render::issues(file, &std::iter::once(d.clone()).collect(), err)?;
+                    anyhow::bail!("{} failed: {}", file.display(), d.summary)
+                }
+                (status, None) => anyhow::bail!("{} {status:?}", file.display()),
+            }
         }
         Err(Error::InvalidDefinition(ds)) => {
             render::issues(file, &ds, err)?;
@@ -80,7 +101,7 @@ fn validate(files: &[PathBuf], out: &mut impl Write, err: &mut impl Write) -> an
                 continue;
             }
         };
-        let (_, issues) = Definition::check_source(&src);
+        let (_, issues) = Registry::builtin().check_source(&src);
         render::issues(file, &issues, err)?;
         if issues.has_errors() {
             failed += 1;
@@ -135,6 +156,34 @@ mod tests {
         result.expect("run");
         let json: serde_json::Value = serde_json::from_str(&out).expect("json");
         assert_eq!(json["status"], "succeeded");
+        assert_eq!(json["steps"][1]["records_in"], 3);
+    }
+
+    /// A bad node config stops `run` before anything starts, with a location.
+    #[tokio::test]
+    async fn run_checks_node_configs() {
+        let file = temp(
+            "cfg.pipeline.yaml",
+            "apiVersion: smeltd/v1\nkind: Pipeline\nname: p\nnodes:\n  - { id: g, type: generate_records }\n",
+        );
+        let (result, _, err) = capture(Command::Run { file: file.clone() }).await;
+        assert!(result.is_err());
+        assert!(
+            err.starts_with("error: Node \"g\": Missing \"limit\"."),
+            "{err}"
+        );
+        assert!(err.contains(&format!("{}:5:", file.display())), "{err}");
+    }
+
+    /// Workflows can't run yet and say so.
+    #[tokio::test]
+    async fn run_workflow_is_not_supported_yet() {
+        let (result, _, _) = capture(Command::Run {
+            file: example("hello.workflow.yaml"),
+        })
+        .await;
+        let msg = format!("{:#}", result.expect_err("workflow"));
+        assert!(msg.contains("Can't run"), "{msg}");
     }
 
     /// `run` on a missing file names the file in the error chain.
