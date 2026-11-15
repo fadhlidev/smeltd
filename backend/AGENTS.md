@@ -160,11 +160,29 @@ The CI perf job enforces these. Tighten them as the engine matures; never loosen
 - Every node/task type exposes a JSON Schema for its config (via `schemars`). Studio renders forms from it, so the schema is the contract — change it deliberately.
 - Cancellation: every long-running loop checks a `CancellationToken`; runs must stop within a few seconds of cancel.
 
+## Errors and warnings: human first, detail second
+
+Every error or warning a user can see (CLI output, API response, run log, Studio) reads in two layers:
+
+1. **Summary**: one short plain-language sentence saying what is wrong and where, in the user's terms (step id, file, field). No Rust types, no serde jargon, no stack traces. Say how to fix it when the fix is obvious.
+   - Good: `Node "gen": "times" must be a whole number`
+   - Bad: `invalid type: string "many", expected u32 at line 1 column 7`
+2. **Detail**: the technical cause after it (key path, raw library message, file:line:col, underlying I/O error), for debugging and bug reports.
+
+Rules:
+
+- **Structured, not concatenated.** Domain errors carry the summary and detail as separate fields, plus the location (`step` id, `field` path, `file`/`line`/`col` when known), so the CLI, the API, and Studio each render them their own way. Don't bake the detail into the summary string.
+- **CLI:** print the summary on the first line, the detail indented under it (`  cause: ...`), and the location as `file:line:col` when known. `--log-format json` emits the structured fields.
+- **API:** `{ "error": { "code", "message", "detail", "location" } }`. `message` is the summary and is safe to show as-is; `detail` and `location` are optional.
+- **Warnings** use the same shape with a severity (`error` / `warning`). A warning never blocks a run; it flags something that is probably a mistake (unconnected node, unused param, link into a node that ignores input).
+- **Report all problems, not just the first,** wherever checks are independent (validation returns every issue per definition), so users fix everything in one pass.
+- **Wording is part of the contract.** Messages are covered by unit tests; change them deliberately.
+
 ## API conventions (`smeltd-server`)
 
 - All endpoints under `/api/v1`. Only `/healthz` (and later `/readyz`, `/metrics`) live outside.
 - JSON field names: `snake_case`. Definition bodies: YAML (`content-type: application/yaml`) or JSON.
-- Errors always `{ "error": { "code": "<snake_case>", "message": "..." } }` with the right status: 400 malformed, 401/403 auth, 404, 409 conflict, 422 invalid definition, 501 not implemented.
+- Errors always `{ "error": { "code": "<snake_case>", "message": "...", "detail"?: "...", "location"?: {...} } }` (see "Errors and warnings" above) with the right status: 400 malformed, 401/403 auth, 404, 409 conflict, 422 invalid definition, 501 not implemented.
 - Long operations return a run id immediately; progress goes over WebSocket `/api/v1/runs/{id}/events`. Never block a request on a full run in production paths.
 - Document every route with `utoipa` once OpenAPI lands (Phase 2); `GET /api/v1/openapi.json` is what Studio generates its client from — breaking changes need a version bump.
 - Graceful shutdown on SIGTERM/SIGINT is required (`podman stop` / `docker stop`).

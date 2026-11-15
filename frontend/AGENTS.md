@@ -56,6 +56,12 @@ The user must never stop to wonder *"what do I do here?"*, *"what's next?"*, or 
   - Status uses color plus an icon plus a short state word (✓ Succeeded, ✕ Failed, ◌ Running), never a sentence.
   - A node with an invalid config shows a red badge on the node itself; clicking it jumps to the field.
   - Errors appear next to the cause, in one short line, with a fix action when one exists.
+- **Catch problems before Run, not after.** Studio checks the definition continuously while the user edits, so nothing surprising happens on Run.
+  - On every change (debounced ~300 ms), send the current definition to the backend validation endpoint (`POST /api/v1/validate`) through a TanStack query keyed by the definition's content hash. The backend is the single source of truth for rules; don't re-implement them in the frontend.
+  - Also validate node config forms instantly on the client against the JSON Schema from `GET /api/v1/schema` (with a mature JSON Schema/form library, not hand-written checks), so field errors show while typing, without a round-trip.
+  - Map each returned issue to its location: red (error) or amber (warning) badge on the node or link, inline message under the field, and a count on the Run button (e.g. a red dot with "2"). Clicking an issue selects the node and focuses the field.
+  - Errors disable Run with a tooltip naming the first problem; warnings don't block it. Show the summary text from the API as-is; the technical `detail` sits behind an expand toggle.
+  - The same checks run before Save to disk and before scheduling.
 - **Progressive disclosure.** Show the common 20% of options. The rest sits under a collapsed "Advanced" section. A node config form shows only the required fields first.
 - **Safe and reversible.** Undo/redo (⌘Z / ⇧⌘Z) everywhere on the canvas, autosave with a subtle "Saved" indicator, and undo toasts instead of confirm dialogs. Confirm dialogs are only for irreversible destructive actions, and they name the object being deleted.
 - **Consistency.** The same action uses the same icon, label, position, and shortcut on every screen. Layout: sidebar navigation, a top bar with the primary action on the right, and a right-side panel for properties.
