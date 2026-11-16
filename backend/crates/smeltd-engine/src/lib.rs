@@ -11,6 +11,7 @@ pub mod pipeline;
 pub mod registry;
 pub mod report;
 pub mod tasks;
+pub mod types;
 
 use std::time::Instant;
 

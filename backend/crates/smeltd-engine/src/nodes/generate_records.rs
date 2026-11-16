@@ -3,8 +3,9 @@
 
 use std::sync::Arc;
 
-use arrow_array::RecordBatchOptions;
-use arrow_array::{ArrayRef, BooleanArray, Float64Array, Int64Array, RecordBatch, StringArray};
+use arrow_array::{
+    ArrayRef, BooleanArray, Float64Array, Int64Array, RecordBatch, RecordBatchOptions, StringArray,
+};
 use arrow_schema::{DataType, Field, Schema};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -12,6 +13,7 @@ use smeltd_core::{Diagnostic, KeyPath, ValueType};
 
 use crate::pipeline::{BATCH_ROWS, Node, NodeFuture, NodeIo};
 use crate::registry::NodeSpec;
+use crate::types::{self, BadValueOr, Converter, Format};
 
 /// Node type marker.
 pub struct GenerateRecords;
@@ -39,6 +41,9 @@ pub struct FieldValue {
     /// Value in every record. Leave out for null.
     #[serde(default)]
     pub value: serde_json::Value,
+    /// How a text `value` is read, e.g. `mask: "%d/%m/%Y"` for dates.
+    #[serde(default)]
+    pub format: Format,
 }
 
 /// Default field type.
@@ -60,7 +65,9 @@ impl NodeSpec for GenerateRecords {
         for (i, f) in config.fields.iter().enumerate() {
             let at = KeyPath::root().key("fields").index(i);
             let (data_type, column) = column(f, rows).map_err(|d| d.under(&at))?;
-            fields.push(Field::new(&f.name, data_type, true));
+            let field = types::field(&f.name, f.ty, None);
+            fields
+                .push(Field::new(&f.name, data_type, true).with_metadata(field.metadata().clone()));
             columns.push(column);
         }
         let options = RecordBatchOptions::new().with_row_count(Some(rows));
@@ -116,25 +123,30 @@ fn column(f: &FieldValue, rows: usize) -> Result<(DataType, ArrayRef), Diagnosti
         (ValueType::Boolean, J::Null) => Arc::new(BooleanArray::new_null(rows)),
         (ValueType::Boolean, J::Bool(b)) => Arc::new(BooleanArray::from(vec![*b; rows])),
         (ValueType::Boolean, _) => return Err(mismatch("true or false")),
-        (other, _) => {
-            return Err(Diagnostic::error(format!(
-                "Field \"{}\" can't be generated as {} yet. Use string, integer, number or boolean.",
-                f.name,
-                type_name(other)
-            ))
-            .with_detail(format!("generate_records: unsupported type {other:?}"))
-            .at_path(KeyPath::root().key("type")));
+        (other, J::Null) => arrow_array::new_null_array(&types::data_type(other, None), rows),
+        (other, value) => {
+            // Everything else is written as text (JSON as its own text) and
+            // converted, so masks and parsing match every other node.
+            let text = match value {
+                J::String(s) => s.clone(),
+                v if other == ValueType::Json || matches!(v, J::Number(_)) => v.to_string(),
+                _ => return Err(mismatch(types::describe(other))),
+            };
+            let source: ArrayRef = Arc::new(StringArray::new_repeated(&text, rows));
+            let converter = Converter::new(&DataType::Utf8, other, None, &f.format)?;
+            match converter.convert(&source) {
+                Ok(column) => column,
+                Err(BadValueOr::Bad(bad)) => {
+                    return Err(bad
+                        .to_diagnostic(f.format.mask.as_deref())
+                        .with_detail(format!("field `{}`", f.name))
+                        .at_path(at()));
+                }
+                Err(BadValueOr::Other(d)) => return Err(d),
+            }
         }
     };
     Ok((column.data_type().clone(), column))
-}
-
-/// Type name as written in YAML.
-fn type_name(ty: ValueType) -> String {
-    serde_json::to_value(ty)
-        .ok()
-        .and_then(|v| v.as_str().map(str::to_owned))
-        .unwrap_or_default()
 }
 
 /// Plain-words description of a JSON value, for messages.
@@ -277,16 +289,62 @@ mod tests {
                 err(json!({ "limit": 1, "fields": [{ "name": "f", "type": ty, "value": value }] }));
             assert!(d.summary.starts_with("The value of \"f\" must be"), "{d:?}");
         }
-        let d = err(
-            json!({ "limit": 1, "fields": [{ "name": "d", "type": "date", "value": "2026-01-01" }] }),
-        );
+        let d = err(json!({ "limit": 1, "fields": [
+            { "name": "d", "type": "date", "value": "15-11-2026", "format": { "mask": "%d/%m/%Y" } }
+        ] }));
         assert_eq!(
             d.summary,
-            "Field \"d\" can't be generated as date yet. Use string, integer, number or boolean."
+            "\"15-11-2026\" is not a date in the format %d/%m/%Y."
         );
         assert_eq!(
             d.location.path.map(|p| p.to_string()).as_deref(),
-            Some("fields[0].type")
+            Some("fields[0].value")
+        );
+        let d = err(json!({ "limit": 1, "fields": [
+            { "name": "d", "type": "date", "value": "x", "format": { "mask": "%Q" } }
+        ] }));
+        assert_eq!(
+            d.location.path.map(|p| p.to_string()).as_deref(),
+            Some("fields[0].format.mask")
+        );
+    }
+
+    /// Dates, timestamps, exact numbers, JSON and bytes are read from text.
+    #[tokio::test]
+    async fn generates_every_type() {
+        let node = build(json!({
+            "limit": 2,
+            "fields": [
+                { "name": "d", "type": "date", "value": "15/11/2026", "format": { "mask": "%d/%m/%Y" } },
+                { "name": "t", "type": "timestamp", "value": "2026-11-15T10:00:00+07:00" },
+                { "name": "m", "type": "big_number", "value": "12.5" },
+                { "name": "j", "type": "json", "value": { "a": [1, 2] } },
+                { "name": "b", "type": "binary", "value": "hi" },
+                { "name": "n", "type": "date" }
+            ]
+        }))
+        .expect("build");
+        let batches = collect(node, Vec::new()).await.expect("run");
+        let b = &batches[0];
+        let text = |i: usize| {
+            arrow_cast::display::ArrayFormatter::try_new(
+                b.column(i).as_ref(),
+                &arrow_cast::display::FormatOptions::default(),
+            )
+            .expect("formatter")
+            .value(1)
+            .to_string()
+        };
+        assert_eq!(text(0), "2026-11-15");
+        assert_eq!(text(1), "2026-11-15T03:00:00Z");
+        assert_eq!(text(2), "12.5000000000");
+        assert_eq!(text(3), r#"{"a":[1,2]}"#);
+        assert_eq!(text(4), "6869");
+        assert_eq!(b.column(5).null_count(), 2);
+        let schema = b.schema();
+        assert_eq!(
+            crate::types::value_type(schema.field(3)),
+            Some(ValueType::Json)
         );
     }
 

@@ -16,6 +16,9 @@ tracing.workspace = true
 arrow-array.workspace = true
 arrow-schema.workspace = true
 arrow-cast.workspace = true
+chrono.workspace = true
+ssfmt.workspace = true
+format_num_pattern.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 

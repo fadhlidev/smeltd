@@ -37,6 +37,12 @@ arrow-array = "60"
 arrow-schema = "60"
 # Value formatting for log and preview output.
 arrow-cast = { version = "60", default-features = false }
+# Date/time patterns (`%d/%m/%Y`); already pulled in by arrow.
+chrono = { version = "0.4", default-features = false, features = ["alloc"] }
+# Spreadsheet-style number masks (`#,##0.00`) for writing numbers as text.
+ssfmt = { version = "0.1.2", default-features = false }
+# Reads numbers written with custom decimal/thousands separators.
+format_num_pattern = "0.9.5"
 tower-http = { version = "0.7", features = ["cors", "trace"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
