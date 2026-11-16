@@ -10,40 +10,147 @@ use smeltd_spec::vars::{self, BUILTINS, Ref};
 
 use super::RunContext;
 
+/// A definition ready to run, plus the secret values put into it.
+pub(crate) struct Prepared {
+    /// The definition with every reference replaced.
+    pub def: Definition,
+    /// Secret values used, longest first, so messages can hide them.
+    secrets: Vec<String>,
+}
+
+impl std::fmt::Debug for Prepared {
+    /// Shows the definition and how many secrets were used, never their values.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Prepared")
+            .field("def", &self.def)
+            .field("secrets", &self.secrets.len())
+            .finish()
+    }
+}
+
+impl Prepared {
+    /// Replaces every secret value used by this run with `***` in the
+    /// summaries and details of `ds`: config checks and step errors may quote
+    /// a config value, and a secret must never reach a report or a log.
+    pub fn hide(&self, ds: &mut Diagnostics) {
+        for d in ds.iter_mut() {
+            self.hide_diagnostic(d);
+        }
+    }
+
+    /// [`Prepared::hide`] for one problem.
+    pub fn hide_diagnostic(&self, d: &mut Diagnostic) {
+        if self.secrets.is_empty() {
+            return;
+        }
+        d.summary = self.hide_text(&d.summary);
+        if let Some(detail) = &d.detail {
+            d.detail = Some(self.hide_text(detail));
+        }
+    }
+
+    /// `text` with every secret value replaced by `***`.
+    fn hide_text(&self, text: &str) -> String {
+        self.secrets
+            .iter()
+            .fold(text.to_owned(), |t, s| t.replace(s.as_str(), "***"))
+    }
+}
+
 /// The definition as it will run: every reference in step configs replaced.
 ///
 /// # Errors
 /// Every parameter that is missing or doesn't fit its type, and every
-/// reference that has no value, each with its key path.
-pub(crate) fn prepare(def: &Definition, ctx: &RunContext) -> Result<Definition, Diagnostics> {
+/// reference that has no value or can't be read, each with its key path.
+pub(crate) fn prepare(def: &Definition, ctx: &RunContext) -> Result<Prepared, Diagnostics> {
     let mut problems = Diagnostics::new();
     let params = resolve_params(def, ctx, &mut problems);
     let mut out = def.clone();
-    let lookup = |r: Ref<'_>| match r {
+    let mut used = Vec::new();
+    let mut unreadable = BTreeMap::new();
+    let mut lookup = |r: Ref<'_>| match r {
         Ref::Var(n) if BUILTINS.contains(&n) => ctx.builtin(n, def.name()),
         Ref::Var(n) => params.get(n).cloned().or_else(|| ctx.given(n)),
-        // Secrets have no store yet; every one is reported as missing.
-        Ref::Secret(_) => None,
+        Ref::Secret(n) => match ctx.secrets.get(n) {
+            Ok(v) => {
+                let v = v?;
+                // Empty values can't be hidden without mangling every message.
+                if !v.is_empty() && !used.contains(&v) {
+                    used.push(v.clone());
+                }
+                Some(Value::String(v))
+            }
+            Err(e) => {
+                unreadable.insert(n.to_owned(), e.to_string());
+                None
+            }
+        },
     };
     match &mut out {
         Definition::Pipeline(p) => {
             for (i, n) in p.nodes.iter_mut().enumerate() {
                 let at = KeyPath::root().key("nodes").index(i);
-                expand_config(&mut n.config, &n.id, "Node", &at, lookup, &mut problems);
+                let step = Step {
+                    id: &n.id,
+                    what: "Node",
+                    at: &at,
+                };
+                expand_config(&mut n.config, &step, &mut lookup, &mut problems);
             }
         }
         Definition::Workflow(w) => {
             for (i, t) in w.tasks.iter_mut().enumerate() {
                 let at = KeyPath::root().key("tasks").index(i);
-                expand_config(&mut t.config, &t.id, "Task", &at, lookup, &mut problems);
+                let step = Step {
+                    id: &t.id,
+                    what: "Task",
+                    at: &at,
+                };
+                expand_config(&mut t.config, &step, &mut lookup, &mut problems);
             }
         }
     }
-    if problems.is_empty() {
-        Ok(out)
-    } else {
-        Err(problems)
+    for d in problems.iter_mut() {
+        explain_unreadable(d, &unreadable);
     }
+    if !problems.is_empty() {
+        return Err(problems);
+    }
+    used.sort_by_key(|v| std::cmp::Reverse(v.len()));
+    Ok(Prepared {
+        def: out,
+        secrets: used,
+    })
+}
+
+/// Rewrites a "has no value" problem about a secret the store holds but
+/// can't decrypt, so the user fixes the key instead of re-adding the secret.
+fn explain_unreadable(d: &mut Diagnostic, unreadable: &BTreeMap<String, String>) {
+    let Some(name) = d
+        .detail
+        .as_deref()
+        .and_then(|t| t.strip_prefix("unresolved reference `${secret:"))
+        .and_then(|t| t.strip_suffix("}`"))
+    else {
+        return;
+    };
+    if let Some(why) = unreadable.get(name) {
+        d.summary = d.summary.replace(
+            &format!("has no value. Store the secret \"{name}\" first."),
+            "can't be read. Check the master key of the secret store.",
+        );
+        d.detail = Some(why.clone());
+    }
+}
+
+/// The step whose config is being expanded, for problem messages.
+struct Step<'a> {
+    /// Step id.
+    id: &'a str,
+    /// `Node` or `Task`.
+    what: &'a str,
+    /// Key path of the step in the file.
+    at: &'a KeyPath,
 }
 
 /// True when config problem `d` is about a key whose value holds a `${...}`
@@ -98,23 +205,22 @@ fn resolve_params(
 }
 
 /// Expands one step config in place; references without a value are
-/// reported at their key, below `at`.
+/// reported at their key, below the step's path.
 fn expand_config(
     config: &mut BTreeMap<String, Value>,
-    id: &str,
-    what: &str,
-    at: &KeyPath,
-    mut lookup: impl FnMut(Ref<'_>) -> Option<Value>,
+    step: &Step<'_>,
+    lookup: &mut dyn FnMut(Ref<'_>) -> Option<Value>,
     problems: &mut Diagnostics,
 ) {
     for (key, v) in config.iter_mut() {
         if !vars::has_refs(v) {
             continue;
         }
-        let e = vars::expand(v, &mut lookup);
+        let e = vars::expand(v, lookup);
         *v = e.value;
         for (path, written) in e.missing {
-            problems.push(missing(what, id, &written).at_path(at.clone().key(key).join(&path)));
+            let at = step.at.clone().key(key).join(&path);
+            problems.push(missing(step.what, step.id, &written).at_path(at));
         }
     }
 }
@@ -167,7 +273,7 @@ mod tests {
         let d = def(
             "apiVersion: smeltd/v1\nkind: Pipeline\nname: p\nparams:\n  A: { type: integer, default: 2 }\n  O: { type: string }\nnodes:\n  - { id: n, type: t, a: '${A}', s: '${run.name}/${FROM_ENV}/${O}', plain: 1 }\n",
         );
-        let Definition::Pipeline(p) = prepare(&d, &ctx()).expect("ok") else {
+        let Definition::Pipeline(p) = prepare(&d, &ctx()).expect("ok").def else {
             panic!("pipeline");
         };
         let c = &p.nodes[0].config;
@@ -182,7 +288,7 @@ mod tests {
         let d = def(
             "apiVersion: smeltd/v1\nkind: Workflow\nname: w\ntasks:\n  - { id: t, type: x, f: '${FROM_ENV}' }\n",
         );
-        let Definition::Workflow(w) = prepare(&d, &ctx()).expect("ok") else {
+        let Definition::Workflow(w) = prepare(&d, &ctx()).expect("ok").def else {
             panic!("workflow");
         };
         assert_eq!(w.tasks[0].config["f"], json!("e"));
@@ -217,6 +323,50 @@ mod tests {
         assert!(got[3].1.contains("Store the secret \"K\""));
         assert_eq!(got[4].0, "nodes[0].b");
         assert!(got[4].1.contains("only known when the run has one"));
+    }
+
+    /// A context whose store holds `PW`, plus one with the wrong key.
+    fn with_store() -> (RunContext, RunContext) {
+        use crate::secrets::{MasterKey, SecretStore, Secrets};
+        let path = std::env::temp_dir().join(format!("smeltd-expand-{}.json", std::process::id()));
+        let mut s = SecretStore::open(path)
+            .expect("open")
+            .with_key(MasterKey::generate());
+        s.set("PW", "hunter2").expect("set");
+        let wrong = s.clone().with_key(MasterKey::generate());
+        let ctx = |s| ctx().with_secrets(Secrets::new([], Some(std::sync::Arc::new(s))));
+        (ctx(s), ctx(wrong))
+    }
+
+    /// `${secret:NAME}` reads the store; the run remembers the values so
+    /// messages can hide them.
+    #[test]
+    fn expands_secrets() {
+        let d = def(
+            "apiVersion: smeltd/v1\nkind: Pipeline\nname: p\nnodes:\n  - { id: n, type: t, p: '${secret:PW}', u: 'x:${secret:PW}@h' }\n",
+        );
+        let (good, wrong) = with_store();
+        let ready = prepare(&d, &good).expect("ok");
+        let Definition::Pipeline(p) = &ready.def else {
+            panic!("pipeline");
+        };
+        assert_eq!(p.nodes[0].config["p"], json!("hunter2"));
+        assert_eq!(p.nodes[0].config["u"], json!("x:hunter2@h"));
+        let mut ds = Diagnostics::from(
+            Diagnostic::error("bad `hunter2` value").with_detail("hunter2hunter2"),
+        );
+        ready.hide(&mut ds);
+        let hidden = ds.first_error().expect("one");
+        assert_eq!(hidden.summary, "bad `***` value");
+        assert_eq!(hidden.detail.as_deref(), Some("******"));
+        assert!(format!("{ready:?}").ends_with("secrets: 1 }"));
+        let ds = prepare(&d, &wrong).expect_err("wrong key");
+        let got = problems(&ds);
+        assert_eq!(got.len(), 2, "{got:?}");
+        assert_eq!(got[0].0, "nodes[0].p");
+        assert_eq!(got[1].0, "nodes[0].u");
+        assert!(got[0].1.contains("can't be read"), "{}", got[0].1);
+        assert!(!format!("{ds:?}").contains("hunter2"));
     }
 
     /// Only problems on keys holding a reference wait for the run.

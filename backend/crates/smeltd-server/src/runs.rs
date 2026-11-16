@@ -3,9 +3,11 @@
 
 use std::collections::BTreeMap;
 
-use axum::extract::Query;
+use axum::extract::{Query, State};
+use axum::http::StatusCode;
 use axum::routing::post;
 use axum::{Json, Router};
+use smeltd_engine::secrets::{Secrets, StoreLocation};
 use smeltd_engine::{Registry, RunContext, RunReport};
 use tokio_util::sync::CancellationToken;
 
@@ -13,19 +15,30 @@ use crate::error::ApiError;
 
 /// Checks the YAML body like `/validate` does, runs it, and returns the report.
 /// Query parameters are the run's values for `${NAME}` (`?ROWS=10`), like
-/// `smeltd run --param`. If the client goes away the run's tasks are dropped
-/// with the request.
+/// `smeltd run --param`. `${secret:NAME}` reads `SMELTD_SECRET_*` and the
+/// store at `store`, opened per request so newly stored secrets apply without
+/// a restart. If the client goes away the run's tasks are dropped with the
+/// request.
 async fn create_run(
+    State(store): State<StoreLocation>,
     Query(params): Query<BTreeMap<String, String>>,
     body: String,
 ) -> Result<Json<RunReport>, ApiError> {
     let registry = Registry::builtin();
     let def = registry.load(&body)?;
-    let ctx = RunContext::new().with_params(
-        params
-            .into_iter()
-            .map(|(k, v)| (k, serde_json::Value::String(v))),
-    );
+    let secrets = Secrets::for_run(std::env::vars(), &store).map_err(|e| ApiError {
+        status: StatusCode::INTERNAL_SERVER_ERROR,
+        code: "secret_store",
+        message: format!("Can't open the secret store {}: {e}", store.file.display()),
+        issues: None,
+    })?;
+    let ctx = RunContext::new()
+        .with_params(
+            params
+                .into_iter()
+                .map(|(k, v)| (k, serde_json::Value::String(v))),
+        )
+        .with_secrets(secrets);
     let cancel = CancellationToken::new();
     let report = smeltd_engine::run_with(&registry, &def, &ctx, &cancel)
         .await
@@ -39,16 +52,69 @@ async fn create_run(
     Ok(Json(report))
 }
 
-/// Routes mounted under `/api/v1`.
-pub fn routes() -> Router {
-    Router::new().route("/runs", post(create_run))
+/// Routes mounted under `/api/v1`; runs read secrets from `store`.
+pub fn routes(store: StoreLocation) -> Router {
+    Router::new()
+        .route("/runs", post(create_run))
+        .with_state(store)
 }
 
 #[cfg(test)]
 mod tests {
     use axum::http::{Method, StatusCode};
 
-    use crate::test_util::{PIPELINE, call};
+    use smeltd_engine::secrets::StoreLocation;
+
+    use crate::test_util::{PIPELINE, call, call_with};
+
+    /// `${secret:NAME}` reads the server's store; values never reach the
+    /// response, and a broken store is a 500 naming the file only.
+    #[tokio::test]
+    async fn reads_secrets() {
+        let dir = std::env::temp_dir().join(format!("smeltd-api-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let at = StoreLocation {
+            file: dir.join("s.json"),
+            key_file: dir.join("k"),
+            key: None,
+        };
+        let mut store = at.open(true).expect("store");
+        store.set("PW", "topsecret").expect("set");
+        store.save().expect("save");
+        let def = |v: &str| {
+            format!(
+                "apiVersion: smeltd/v1\nkind: Pipeline\nname: p\nnodes:\n  - {{ id: g, type: generate_records, limit: {v} }}\n  - {{ id: l, type: write_to_log }}\nlinks: [{{ from: g, to: l }}]\n"
+            )
+        };
+        let app = || crate::router(at.clone());
+        let (status, body) = call_with(app(), Method::POST, "/api/v1/runs", &def("1")).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let (status, body) =
+            call_with(app(), Method::POST, "/api/v1/runs", &def("'${secret:PW}'")).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert!(body.to_string().contains("***"), "{body}");
+        assert!(!body.to_string().contains("topsecret"), "{body}");
+        let broken = StoreLocation {
+            key: Some("bad".into()),
+            ..at.clone()
+        };
+        let (status, body) = call_with(
+            crate::router(broken),
+            Method::POST,
+            "/api/v1/runs",
+            &def("1"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(body["error"]["code"], "secret_store");
+        assert!(
+            body["error"]["message"]
+                .as_str()
+                .expect("msg")
+                .contains("s.json"),
+            "{body}"
+        );
+    }
 
     /// A valid pipeline runs and reports `succeeded`.
     #[tokio::test]

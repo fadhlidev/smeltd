@@ -16,6 +16,7 @@ pub mod system;
 use std::net::SocketAddr;
 
 use axum::Router;
+use smeltd_engine::secrets::StoreLocation;
 use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
 
@@ -26,15 +27,19 @@ pub use error::ApiError;
 pub struct ServerConfig {
     /// Socket address to listen on (env `SMELTD_BIND`).
     pub bind: SocketAddr,
+    /// Secret store used by runs (env `SMELTD_SECRETS_FILE`,
+    /// `SMELTD_MASTER_KEY`, `SMELTD_MASTER_KEY_FILE`).
+    pub secrets: StoreLocation,
 }
 
 /// Builds the full application router. It is kept separate from [`serve`] so
-/// tests can drive it in-process without opening a socket.
-pub fn router() -> Router {
+/// tests can drive it in-process without opening a socket. Runs read
+/// `${secret:NAME}` from the store at `secrets`.
+pub fn router(secrets: StoreLocation) -> Router {
     let api = Router::new()
         .merge(system::api_routes())
         .merge(definitions::routes())
-        .merge(runs::routes());
+        .merge(runs::routes(secrets));
 
     Router::new()
         .merge(system::root_routes())
@@ -52,7 +57,7 @@ pub fn router() -> Router {
 pub async fn serve(cfg: ServerConfig) -> std::io::Result<()> {
     let listener = tokio::net::TcpListener::bind(cfg.bind).await?;
     tracing::info!(addr = %cfg.bind, "smeltd API listening");
-    axum::serve(listener, router())
+    axum::serve(listener, router(cfg.secrets))
         .with_graceful_shutdown(shutdown::signal())
         .await
 }
@@ -65,14 +70,31 @@ pub(crate) mod test_util {
     use http_body_util::BodyExt;
     use tower::ServiceExt;
 
-    /// Sends one request through [`crate::router`] and returns the status and JSON body.
+    /// Sends one request through [`crate::router`] (with an empty secret
+    /// store) and returns the status and JSON body.
     pub async fn call(method: Method, uri: &str, body: &str) -> (StatusCode, serde_json::Value) {
+        let dir = std::env::temp_dir().join(format!("smeltd-api-empty-{}", std::process::id()));
+        let empty = smeltd_engine::secrets::StoreLocation {
+            file: dir.join("none.json"),
+            key_file: dir.join("none.key"),
+            key: None,
+        };
+        call_with(crate::router(empty), method, uri, body).await
+    }
+
+    /// Sends one request through `app` and returns the status and JSON body.
+    pub async fn call_with(
+        app: axum::Router,
+        method: Method,
+        uri: &str,
+        body: &str,
+    ) -> (StatusCode, serde_json::Value) {
         let request = Request::builder()
             .method(method)
             .uri(uri)
             .body(Body::from(body.to_owned()))
             .expect("request builds");
-        let response = crate::router().oneshot(request).await.expect("infallible");
+        let response = app.oneshot(request).await.expect("infallible");
         let status = response.status();
         let bytes = response
             .into_body()

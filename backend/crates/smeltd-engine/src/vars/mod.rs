@@ -4,7 +4,7 @@
 //! A `${NAME}` takes the first value found in this order:
 //! 1. the value given for the run (`smeltd run --param NAME=...`, API query),
 //! 2. the environment file (`env/<name>.yaml`) chosen for the run,
-//! 3. the process environment,
+//! 3. the process environment (except `SMELTD_*`),
 //! 4. the parameter's `default`.
 //!
 //! Declared parameters are converted to their type; a required parameter with
@@ -21,6 +21,12 @@ use chrono::{DateTime, FixedOffset, Local};
 use serde_json::Value;
 
 pub(crate) use expand::{awaits_value, prepare};
+
+use crate::secrets::Secrets;
+
+/// Process variables with this prefix configure smeltd and are never visible
+/// to `${...}`.
+const RESERVED_PREFIX: &str = "SMELTD_";
 
 /// Everything a run's `${...}` references can read, besides the definition.
 #[derive(Debug, Clone)]
@@ -39,6 +45,8 @@ pub struct RunContext {
     process_env: BTreeMap<String, String>,
     /// Project folder (`${project.dir}`), if known.
     project_dir: Option<PathBuf>,
+    /// Where `${secret:NAME}` values come from.
+    secrets: Secrets,
 }
 
 impl Default for RunContext {
@@ -58,9 +66,11 @@ impl RunContext {
             params: BTreeMap::new(),
             env_name: None,
             env_vars: BTreeMap::new(),
-            process_env: std::env::vars().collect(),
+            process_env: BTreeMap::new(),
             project_dir: None,
+            secrets: Secrets::new(std::env::vars(), None),
         }
+        .with_process_env(std::env::vars())
     }
 
     /// Sets the values given for this run (they win over everything else).
@@ -79,9 +89,22 @@ impl RunContext {
     }
 
     /// Replaces the process environment (tests, or callers that filter it).
+    /// `SMELTD_*` variables configure smeltd itself and may hold secrets, so
+    /// they are always left out.
     #[must_use]
     pub fn with_process_env(mut self, vars: impl IntoIterator<Item = (String, String)>) -> Self {
-        self.process_env = vars.into_iter().collect();
+        self.process_env = vars
+            .into_iter()
+            .filter(|(k, _)| !k.starts_with(RESERVED_PREFIX))
+            .collect();
+        self
+    }
+
+    /// Sets where `${secret:NAME}` values come from. [`RunContext::new`]
+    /// reads `SMELTD_SECRET_*` process variables only.
+    #[must_use]
+    pub fn with_secrets(mut self, secrets: Secrets) -> Self {
+        self.secrets = secrets;
         self
     }
 
@@ -175,6 +198,20 @@ mod tests {
         let c = ctx();
         assert_eq!(c.given("P"), Some(json!("proc")));
         assert_eq!(c.given("X"), None);
+    }
+
+    /// `SMELTD_*` process variables configure smeltd itself (and carry
+    /// secrets), so `${...}` can't read them.
+    #[test]
+    fn ignores_smeltd_process_variables() {
+        let c = RunContext::new().with_process_env([
+            ("SMELTD_SECRET_DB".to_owned(), "pw".to_owned()),
+            ("SMELTD_BIND".to_owned(), "x".to_owned()),
+            ("HOME".to_owned(), "/h".to_owned()),
+        ]);
+        assert_eq!(c.given("SMELTD_SECRET_DB"), None);
+        assert_eq!(c.given("SMELTD_BIND"), None);
+        assert_eq!(c.given("HOME"), Some(json!("/h")));
     }
 
     /// Every run gets its own time-ordered id.

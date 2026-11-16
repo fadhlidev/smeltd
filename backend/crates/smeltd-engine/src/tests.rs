@@ -354,6 +354,30 @@ async fn expands_variables_in_configs() {
     assert_eq!(report.run_id, ctx.run_id);
 }
 
+/// A secret that doesn't fit a config is reported at its key, but its value
+/// never appears in the problem.
+#[tokio::test]
+async fn hides_secret_values_in_problems() {
+    let def = raw(
+        "apiVersion: smeltd/v1\nkind: Pipeline\nname: p\nnodes:\n  - { id: g, type: generate_records, limit: '${secret:N}' }\n",
+    );
+    let ctx = quiet().with_secrets(crate::secrets::Secrets::new(
+        [("SMELTD_SECRET_N".to_owned(), "s3cr3t-value".to_owned())],
+        None,
+    ));
+    let Err(Error::InvalidDefinition(ds)) =
+        run_with(&registry(), &def, &ctx, &CancellationToken::new()).await
+    else {
+        panic!("bad limit expected");
+    };
+    let text = format!("{ds:?}");
+    assert!(!text.contains("s3cr3t-value"), "{text}");
+    assert!(
+        text.contains("nodes[0].limit") || text.contains("limit"),
+        "{text}"
+    );
+}
+
 /// A value that doesn't fit the config after expansion is reported at its key.
 #[tokio::test]
 async fn checks_configs_after_expansion() {

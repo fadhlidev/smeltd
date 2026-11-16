@@ -10,6 +10,7 @@ pub mod nodes;
 pub mod pipeline;
 pub mod registry;
 pub mod report;
+pub mod secrets;
 pub mod tasks;
 pub mod types;
 pub mod vars;
@@ -58,8 +59,11 @@ pub async fn run_with(
     cancel: &CancellationToken,
 ) -> Result<RunReport> {
     def.diagnose().into_result()?;
-    let def = &vars::prepare(def, ctx).map_err(Error::InvalidDefinition)?;
-    registry.check_steps(def).into_result()?;
+    let ready = vars::prepare(def, ctx).map_err(Error::InvalidDefinition)?;
+    let def = &ready.def;
+    let mut checked = registry.check_steps(def);
+    ready.hide(&mut checked);
+    checked.into_result()?;
     let (kind, steps) = (def.kind(), def.step_count());
     if steps == 0 {
         let what = if kind == "pipeline" { "nodes" } else { "tasks" };
@@ -75,7 +79,10 @@ pub async fn run_with(
     };
     tracing::info!(run_id = %ctx.run_id, name = def.name(), kind, steps, "run started");
     let started = Instant::now();
-    let steps = pipeline::execute(registry, p, cancel).await?;
+    let mut steps = pipeline::execute(registry, p, cancel).await?;
+    for e in steps.iter_mut().filter_map(|s| s.error.as_mut()) {
+        ready.hide_diagnostic(e);
+    }
     let report = RunReport {
         run_id: ctx.run_id.clone(),
         name: def.name().to_owned(),

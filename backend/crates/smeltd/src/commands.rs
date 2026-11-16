@@ -5,19 +5,26 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+use std::io::Read;
+
 use anyhow::Context;
 use smeltd_core::Error;
 use smeltd_engine::Registry;
+use smeltd_engine::secrets::{Secrets, StoreLocation};
 
-use crate::cli::Command;
+use crate::cli::{Command, SecretCommand};
 use crate::render;
 
-/// Runs one parsed subcommand.
+/// Runs one parsed subcommand. `store` is where the secret store lives;
+/// `input` is stdin (secret values).
 ///
 /// # Errors
-/// Propagates load, validation, run and server errors with file context attached.
+/// Propagates load, validation, run, secret and server errors with file
+/// context attached.
 pub async fn dispatch(
     command: Command,
+    store: &StoreLocation,
+    input: &mut impl Read,
     out: &mut impl Write,
     err: &mut impl Write,
 ) -> anyhow::Result<()> {
@@ -32,19 +39,22 @@ pub async fn dispatch(
                 params,
                 env,
                 project,
+                store: store.clone(),
             };
             run(&file, &opts, out, err).await
         }
+        Command::Secret(cmd) => secret(cmd, store, input, out),
         Command::Validate { files } => validate(&files, out, err),
         Command::Schema => schema(out),
         Command::Serve { bind } => {
-            Ok(smeltd_server::serve(smeltd_server::ServerConfig { bind }).await?)
+            let secrets = store.clone();
+            Ok(smeltd_server::serve(smeltd_server::ServerConfig { bind, secrets }).await?)
         }
     }
 }
 
 /// Where a run's `${...}` values come from, as given on the command line.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct RunOptions {
     /// `--param NAME=VALUE` pairs.
     params: Vec<(String, String)>,
@@ -52,24 +62,30 @@ struct RunOptions {
     env: Option<String>,
     /// `--project DIR`.
     project: PathBuf,
+    /// Local secret store for `${secret:NAME}`.
+    store: StoreLocation,
 }
 
 impl RunOptions {
     /// The run context: given values, the environment file if any, the
-    /// process environment and the project folder.
+    /// process environment, the secret store and the project folder.
     ///
     /// # Errors
-    /// The environment file can't be read ([`Error::Io`]) or has problems
-    /// ([`Error::InvalidDefinition`]); the path is returned for reporting.
+    /// The secret store or environment file can't be read ([`Error::Io`]) or
+    /// the environment file has problems ([`Error::InvalidDefinition`]); the
+    /// path is returned for reporting.
     fn context(&self) -> Result<smeltd_engine::RunContext, (PathBuf, Error)> {
         let project = std::path::absolute(&self.project).unwrap_or_else(|_| self.project.clone());
         let given = self
             .params
             .iter()
             .map(|(k, v)| (k.clone(), serde_json::Value::String(v.clone())));
+        let secrets = Secrets::for_run(std::env::vars(), &self.store)
+            .map_err(|e| (self.store.file.clone(), Error::Io(std::io::Error::other(e))))?;
         let mut ctx = smeltd_engine::RunContext::new()
             .with_params(given)
-            .with_project_dir(&project);
+            .with_project_dir(&project)
+            .with_secrets(secrets);
         if let Some(name) = &self.env {
             let path = project.join("env").join(format!("{name}.yaml"));
             let src = std::fs::read_to_string(&path).map_err(|e| (path.clone(), e.into()))?;
@@ -97,6 +113,10 @@ async fn run(
         Err((path, Error::InvalidDefinition(ds))) => {
             render::issues(&path, &ds, err)?;
             anyhow::bail!("{} can't be used: {}", path.display(), render::counts(&ds))
+        }
+        Err((path, e)) if path == opts.store.file => {
+            return Err(e)
+                .with_context(|| format!("Can't open the secret store {}", path.display()));
         }
         Err((path, e)) => {
             return Err(e).with_context(|| format!("Can't read {}", path.display()));
@@ -149,6 +169,61 @@ fn with_lines(e: Error, src: &str) -> Error {
         }
         other => other,
     }
+}
+
+/// Runs one `smeltd secret` action on the store at `at`. `set` reads the
+/// value from `input` and drops one trailing newline; `get` prints the value;
+/// `list` prints names only.
+///
+/// # Errors
+/// Unknown name (`get`, `rm`), invalid name, or a store/key problem.
+fn secret(
+    cmd: SecretCommand,
+    at: &StoreLocation,
+    input: &mut impl Read,
+    out: &mut impl Write,
+) -> anyhow::Result<()> {
+    let open = |write| {
+        at.open(write)
+            .with_context(|| format!("Can't open the secret store {}", at.file.display()))
+    };
+    let missing = |name: &str| anyhow::anyhow!("No secret named \"{name}\".");
+    match cmd {
+        SecretCommand::Set { name } => {
+            let mut value = String::new();
+            input
+                .read_to_string(&mut value)
+                .context("Can't read the secret value from stdin")?;
+            let value = value
+                .strip_suffix('\n')
+                .map_or(value.as_str(), |v| v.strip_suffix('\r').unwrap_or(v));
+            let mut store = open(true)?;
+            store.set(&name, value).context("Can't store the secret")?;
+            store.save()?;
+            writeln!(out, "stored {name}")?;
+        }
+        SecretCommand::Get { name } => {
+            let value = open(false)?
+                .get(&name)
+                .context("Can't read the secret")?
+                .ok_or_else(|| missing(&name))?;
+            writeln!(out, "{value}")?;
+        }
+        SecretCommand::List => {
+            for name in open(false)?.names() {
+                writeln!(out, "{name}")?;
+            }
+        }
+        SecretCommand::Rm { name } => {
+            let mut store = open(false)?;
+            if !store.remove(&name) {
+                return Err(missing(&name));
+            }
+            store.save()?;
+            writeln!(out, "removed {name}")?;
+        }
+    }
+    Ok(())
 }
 
 /// Prints the JSON Schema of the file format, built from the node/task registry.
@@ -230,10 +305,12 @@ mod tests {
         }
     }
 
-    /// Runs `dispatch` and returns its result plus captured stdout and stderr.
+    /// Runs `dispatch` (empty stdin, empty secret store) and returns its
+    /// result plus captured stdout and stderr.
     async fn capture(command: Command) -> (anyhow::Result<()>, String, String) {
         let (mut out, mut err) = (Vec::new(), Vec::new());
-        let result = dispatch(command, &mut out, &mut err).await;
+        let store = store_at("capture");
+        let result = dispatch(command, &store, &mut std::io::empty(), &mut out, &mut err).await;
         let text = |b: Vec<u8>| String::from_utf8(b).expect("utf8");
         (result, text(out), text(err))
     }
@@ -352,6 +429,117 @@ mod tests {
             msg.contains("Can't read") && msg.contains("nope.yaml"),
             "{msg}"
         );
+    }
+
+    /// Store location in a fresh folder for one test.
+    fn store_at(name: &str) -> StoreLocation {
+        let dir = std::env::temp_dir().join(format!("smeltd-cli-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        StoreLocation {
+            file: dir.join("secrets.json"),
+            key_file: dir.join("master.key"),
+            key: None,
+        }
+    }
+
+    /// Runs one `secret` action with `stdin` as input.
+    fn secret_cmd(
+        at: &StoreLocation,
+        cmd: SecretCommand,
+        stdin: &str,
+    ) -> (anyhow::Result<()>, String) {
+        let mut out = Vec::new();
+        let result = secret(cmd, at, &mut stdin.as_bytes(), &mut out);
+        (result, String::from_utf8(out).expect("utf8"))
+    }
+
+    /// set / list / get / rm round trip; values come from stdin.
+    #[test]
+    fn secret_round_trip() {
+        let at = store_at("secret");
+        let set = |n: &str| SecretCommand::Set { name: n.into() };
+        let get = |n: &str| SecretCommand::Get { name: n.into() };
+        let (r, out) = secret_cmd(&at, set("DB"), "pa ss\r\n");
+        r.expect("set");
+        assert_eq!(out, "stored DB\n");
+        secret_cmd(&at, set("API"), "k").0.expect("set");
+        let (r, out) = secret_cmd(&at, SecretCommand::List, "");
+        r.expect("list");
+        assert_eq!(out, "API\nDB\n");
+        let (r, out) = secret_cmd(&at, get("DB"), "");
+        r.expect("get");
+        assert_eq!(out, "pa ss\n");
+        let text = std::fs::read_to_string(&at.file).expect("file");
+        assert!(!text.contains("pa ss"));
+        let (r, out) = secret_cmd(&at, SecretCommand::Rm { name: "DB".into() }, "");
+        r.expect("rm");
+        assert_eq!(out, "removed DB\n");
+        let msg = secret_cmd(&at, get("DB"), "")
+            .0
+            .expect_err("gone")
+            .to_string();
+        assert_eq!(msg, "No secret named \"DB\".");
+        let msg = secret_cmd(&at, SecretCommand::Rm { name: "DB".into() }, "")
+            .0
+            .expect_err("gone")
+            .to_string();
+        assert_eq!(msg, "No secret named \"DB\".");
+        let msg = format!(
+            "{:#}",
+            secret_cmd(&at, set("bad-name"), "v").0.expect_err("name")
+        );
+        assert!(
+            msg.contains("`bad-name` is not a valid secret name"),
+            "{msg}"
+        );
+        let empty = store_at("secret-empty");
+        let (r, out) = secret_cmd(&empty, SecretCommand::List, "");
+        r.expect("list");
+        assert_eq!(out, "");
+    }
+
+    /// `${secret:NAME}` in a run reads the store given by the location.
+    #[tokio::test]
+    async fn run_reads_secrets() {
+        let at = store_at("run-secret");
+        secret_cmd(
+            &at,
+            SecretCommand::Set {
+                name: "ROWS".into(),
+            },
+            "5\n",
+        )
+        .0
+        .expect("set");
+        let file = temp(
+            "secret.pipeline.yaml",
+            "apiVersion: smeltd/v1\nkind: Pipeline\nname: p\nnodes:\n  - { id: g, type: generate_records, limit: 2, fields: [{ name: pw, value: '${secret:ROWS}' }] }\n  - { id: l, type: write_to_log }\nlinks: [{ from: g, to: l }]\n",
+        );
+        let opts = RunOptions {
+            params: vec![],
+            env: None,
+            project: ".".into(),
+            store: at.clone(),
+        };
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        run(&file, &opts, &mut out, &mut err).await.expect("run");
+        let json: serde_json::Value = serde_json::from_slice(&out).expect("json");
+        assert_eq!(json["steps"][1]["records_in"], 2);
+        let broken = StoreLocation {
+            key: Some("bad".into()),
+            ..at
+        };
+        let opts = RunOptions {
+            store: broken,
+            ..opts
+        };
+        let msg = format!(
+            "{:#}",
+            run(&file, &opts, &mut out, &mut err)
+                .await
+                .expect_err("key")
+        );
+        assert!(msg.contains("Can't open the secret store"), "{msg}");
     }
 
     /// `validate` prints one `ok` line per valid file.

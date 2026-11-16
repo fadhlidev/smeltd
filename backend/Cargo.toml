@@ -45,6 +45,11 @@ async-channel = "2.5"
 chrono = { version = "0.4", default-features = false, features = ["alloc"] }
 # Run ids (`${run.id}`): v7 is time-ordered, so ids sort by start time.
 uuid = { version = "1.29", features = ["v7"] }
+# Local secret store: AES-256-GCM per value, base64 in the JSON file.
+aes-gcm = "0.11.1"
+base64 = "0.23"
+# Per-user config folder for the secret store's master key.
+dirs = "7"
 # Spreadsheet-style number masks (`#,##0.00`) for writing numbers as text.
 ssfmt = { version = "0.1.2", default-features = false }
 # Reads numbers written with custom decimal/thousands separators.

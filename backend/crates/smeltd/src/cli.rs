@@ -24,9 +24,46 @@ pub struct Cli {
     )]
     pub log_format: LogFormat,
 
+    /// Local secret store file (default: `<config dir>/smeltd/secrets.json`).
+    #[arg(long, global = true, env = "SMELTD_SECRETS_FILE", value_name = "FILE")]
+    pub secrets_file: Option<PathBuf>,
+
+    /// Master key file of the secret store (default:
+    /// `<config dir>/smeltd/master.key`). `SMELTD_MASTER_KEY` (base64) wins.
+    #[arg(
+        long,
+        global = true,
+        env = "SMELTD_MASTER_KEY_FILE",
+        value_name = "FILE"
+    )]
+    pub master_key_file: Option<PathBuf>,
+
     /// Subcommand to run.
     #[command(subcommand)]
     pub command: Command,
+}
+
+/// `smeltd secret` actions. Values are read from stdin so they stay out of
+/// shell history and process lists.
+#[derive(Debug, Subcommand)]
+pub enum SecretCommand {
+    /// Store a secret; its value is read from stdin (trailing newline dropped).
+    Set {
+        /// Secret name, used as `${secret:NAME}`.
+        name: String,
+    },
+    /// Print a secret's value.
+    Get {
+        /// Secret name.
+        name: String,
+    },
+    /// List stored secret names (never values).
+    List,
+    /// Delete a secret.
+    Rm {
+        /// Secret name.
+        name: String,
+    },
 }
 
 /// Output style of log lines on stderr.
@@ -62,6 +99,9 @@ pub enum Command {
         #[arg(required = true)]
         files: Vec<PathBuf>,
     },
+    /// Manage the local encrypted secret store.
+    #[command(subcommand)]
+    Secret(SecretCommand),
     /// Print the JSON Schema of the definition file format (for editors and tooling).
     Schema,
     /// Start the HTTP API server (used by Smeltd Studio).
@@ -190,6 +230,29 @@ mod tests {
             Command::Schema
         ));
         assert!(parse(&["schema", "x"]).is_err());
+    }
+
+    /// `secret` actions and the global store flags.
+    #[test]
+    fn parses_secret() {
+        let cli = parse(&["secret", "set", "DB", "--secrets-file", "/s.json"]).expect("parse");
+        assert!(
+            matches!(cli.command, Command::Secret(SecretCommand::Set { name }) if name == "DB")
+        );
+        assert_eq!(cli.secrets_file, Some(PathBuf::from("/s.json")));
+        let cli = parse(&["--master-key-file", "/k", "secret", "list"]).expect("parse");
+        assert!(matches!(cli.command, Command::Secret(SecretCommand::List)));
+        assert_eq!(cli.master_key_file, Some(PathBuf::from("/k")));
+        assert!(matches!(
+            parse(&["secret", "get", "A"]).expect("parse").command,
+            Command::Secret(SecretCommand::Get { .. })
+        ));
+        assert!(matches!(
+            parse(&["secret", "rm", "A"]).expect("parse").command,
+            Command::Secret(SecretCommand::Rm { .. })
+        ));
+        assert!(parse(&["secret", "set"]).is_err());
+        assert!(parse(&["secret", "set", "A", "value"]).is_err());
     }
 
     /// No subcommand is an error rather than a silent no-op.

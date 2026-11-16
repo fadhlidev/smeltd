@@ -15,5 +15,19 @@ use clap::Parser;
 async fn main() -> anyhow::Result<()> {
     let cli = cli::Cli::parse();
     logging::init(cli.log_format);
-    commands::dispatch(cli.command, &mut std::io::stdout(), &mut std::io::stderr()).await
+    let mut store = smeltd_engine::secrets::StoreLocation::from_env();
+    if let Some(file) = cli.secrets_file {
+        store.file = file;
+    }
+    if let Some(file) = cli.master_key_file {
+        store.key_file = file;
+    }
+    commands::dispatch(
+        cli.command,
+        &store,
+        &mut std::io::stdin().lock(),
+        &mut std::io::stdout(),
+        &mut std::io::stderr(),
+    )
+    .await
 }
