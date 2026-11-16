@@ -38,6 +38,7 @@ pub use reject::{ERROR_CODE, ERROR_FIELD, ERROR_MESSAGE, Rejection};
 
 use crate::registry::Registry;
 use crate::report::{StepReport, StepStatus, throughput};
+use crate::result::ResultIo;
 
 /// How one node's task ended. Variants are ordered from best to worst.
 enum Outcome {
@@ -61,6 +62,7 @@ impl Outcome {
 }
 
 /// Runs `p` to completion and returns one report per node, in file order.
+/// Every node shares `result` (see [`crate::result`]).
 ///
 /// # Errors
 /// [`Error::InvalidDefinition`] if a node can't be built from its config.
@@ -68,11 +70,12 @@ impl Outcome {
 pub(crate) async fn execute(
     registry: &Registry,
     p: &Pipeline,
+    result: &Arc<ResultIo>,
     cancel: &CancellationToken,
 ) -> Result<Vec<StepReport>> {
     let nodes = build(registry, p)?;
     let stats: Vec<Arc<Stats>> = p.nodes.iter().map(|_| Arc::default()).collect();
-    let ios = wire(p, &stats);
+    let ios = wire(p, &stats, result);
 
     let mut tasks = JoinSet::new();
     let mut slots = std::collections::HashMap::new();
@@ -198,7 +201,7 @@ fn build(registry: &Registry, p: &Pipeline) -> Result<Vec<Vec<Box<dyn Node>>>> {
 /// and every link into it sends to all of them, so every copy sees the whole
 /// info stream. Main links become outputs on their port, error links error
 /// outputs; either kind may feed a main or an info input.
-fn wire(p: &Pipeline, stats: &[Arc<Stats>]) -> Vec<Vec<NodeIo>> {
+fn wire(p: &Pipeline, stats: &[Arc<Stats>], result: &Arc<ResultIo>) -> Vec<Vec<NodeIo>> {
     let index = |id: &str| p.nodes.iter().position(|n| n.id == id);
     let copies = |n: &smeltd_spec::Node| n.copies.max(1) as usize;
     let mut main_tx = Vec::with_capacity(p.nodes.len());
@@ -293,6 +296,7 @@ fn wire(p: &Pipeline, stats: &[Arc<Stats>]) -> Vec<Vec<NodeIo>> {
                         stats.clone(),
                     ),
                     output,
+                    result: Arc::clone(result),
                 })
                 .collect()
         })

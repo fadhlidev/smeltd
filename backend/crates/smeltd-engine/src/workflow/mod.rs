@@ -6,7 +6,8 @@
 //! run's [`TaskResult`]. Several edges firing at once run their targets side
 //! by side (fork). Each firing starts a new run, so an edge back to an earlier
 //! task loops until an edge leads out. A task with `for_each_record` runs once
-//! per record of the result it receives, one after another.
+//! per record of the result it receives, one after another, and hands on the
+//! results of all those runs combined.
 //!
 //! A failure that no edge handles fails the run; other branches still finish.
 //! A task that [aborts](Task::aborts) cancels everything still running. Tasks
@@ -247,22 +248,27 @@ fn run_task(
         } else {
             vec![None]
         };
+        let mut combined = TaskResult::default();
         for record in records {
             end.runs += 1;
-            end.counts[0] += u64::from(record.is_some());
-            end.outcome = once(task.as_ref(), cx(record), &env.cancel).await;
-            match &end.outcome {
+            // A per-record run read at least the record it was given.
+            let given = u64::from(record.is_some());
+            match once(task.as_ref(), cx(record), &env.cancel).await {
                 Outcome::Done(r) => {
-                    for (sum, n) in
-                        end.counts
-                            .iter_mut()
-                            .zip([r.records_in, r.records_out, r.records_error])
-                    {
+                    let counts = [r.records_in.max(given), r.records_out, r.records_error];
+                    for (sum, n) in end.counts.iter_mut().zip(counts) {
                         *sum += n;
                     }
+                    combined.append(r);
                 }
-                _ => break,
+                other => {
+                    end.outcome = other;
+                    break;
+                }
             }
+        }
+        if matches!(end.outcome, Outcome::Done(_)) {
+            end.outcome = Outcome::Done(combined);
         }
         end.took = started.elapsed();
         end

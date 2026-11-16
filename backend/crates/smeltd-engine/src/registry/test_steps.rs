@@ -186,6 +186,174 @@ impl NodeSpec for Lookup {
     }
 }
 
+/// Node that adds every batch it receives to the run's result.
+pub struct Keep;
+
+/// Runnable [`Keep`].
+struct Keeper;
+
+impl Node for Keeper {
+    /// Adds each batch to the result, then forwards it.
+    fn run(self: Box<Self>, mut io: NodeIo) -> NodeFuture {
+        Box::pin(async move {
+            while let Some(b) = io.input.recv().await {
+                io.result.add_records(b.clone());
+                if !io.output.send(b).await {
+                    break;
+                }
+            }
+            Ok(())
+        })
+    }
+}
+
+impl NodeSpec for Keep {
+    const TYPE: &'static str = "keep";
+    type Config = EmptyConfig;
+
+    /// No settings.
+    fn build(_: Self::Config) -> Result<Box<dyn Node>, Diagnostic> {
+        Ok(Box::new(Keeper))
+    }
+}
+
+/// Source node that sends the previous task's records.
+pub struct Recall;
+
+/// Runnable [`Recall`].
+struct Recaller;
+
+impl Node for Recaller {
+    /// Sends every record of the previous result.
+    fn run(self: Box<Self>, mut io: NodeIo) -> NodeFuture {
+        Box::pin(async move {
+            for b in io.result.previous_records().to_vec() {
+                if !io.output.send(b).await {
+                    break;
+                }
+            }
+            Ok(())
+        })
+    }
+}
+
+impl NodeSpec for Recall {
+    const TYPE: &'static str = "recall";
+    type Config = EmptyConfig;
+
+    /// No settings.
+    fn build(_: Self::Config) -> Result<Box<dyn Node>, Diagnostic> {
+        Ok(Box::new(Recaller))
+    }
+}
+
+/// Source node that adds one file name to the result.
+pub struct NoteFile;
+
+/// Config of [`NoteFile`].
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NoteFileConfig {
+    /// File name to add.
+    pub path: String,
+}
+
+/// Runnable [`NoteFile`].
+struct Noting(String);
+
+impl Node for Noting {
+    /// Adds the file name.
+    fn run(self: Box<Self>, io: NodeIo) -> NodeFuture {
+        Box::pin(async move {
+            io.result.add_file(self.0);
+            Ok(())
+        })
+    }
+}
+
+impl NodeSpec for NoteFile {
+    const TYPE: &'static str = "note_file";
+    type Config = NoteFileConfig;
+
+    /// Keeps the name.
+    fn build(c: Self::Config) -> Result<Box<dyn Node>, Diagnostic> {
+        Ok(Box::new(Noting(c.path)))
+    }
+}
+
+/// Source node that hands the previous task's files on.
+pub struct PassFiles;
+
+/// Runnable [`PassFiles`].
+struct FilePasser;
+
+impl Node for FilePasser {
+    /// Adds every previous file again.
+    fn run(self: Box<Self>, io: NodeIo) -> NodeFuture {
+        Box::pin(async move {
+            for f in io.result.previous_files() {
+                io.result.add_file(f.clone());
+            }
+            Ok(())
+        })
+    }
+}
+
+impl NodeSpec for PassFiles {
+    const TYPE: &'static str = "pass_files";
+    type Config = EmptyConfig;
+
+    /// No settings.
+    fn build(_: Self::Config) -> Result<Box<dyn Node>, Diagnostic> {
+        Ok(Box::new(FilePasser))
+    }
+}
+
+/// Config with no keys.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EmptyConfig {}
+
+/// Task that checks how many files the previous result holds.
+pub struct ExpectFiles;
+
+/// Config of [`ExpectFiles`].
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ExpectFilesConfig {
+    /// Files expected.
+    pub count: usize,
+}
+
+/// Runnable [`ExpectFiles`].
+struct FileCheck(usize);
+
+impl Task for FileCheck {
+    /// Fails unless the previous result has the expected number of files.
+    fn run(&self, cx: TaskContext) -> TaskFuture {
+        let (want, got) = (self.0, cx.previous.files.len());
+        Box::pin(async move {
+            if want == got {
+                Ok(TaskResult::default())
+            } else {
+                Err(Diagnostic::error(format!(
+                    "Expected {want} files, got {got}."
+                )))
+            }
+        })
+    }
+}
+
+impl TaskSpec for ExpectFiles {
+    const TYPE: &'static str = "expect_files";
+    type Config = ExpectFilesConfig;
+
+    /// Keeps the count.
+    fn build(c: Self::Config) -> Result<Box<dyn Task>, Diagnostic> {
+        Ok(Box::new(FileCheck(c.count)))
+    }
+}
+
 /// Task with a numeric key.
 pub struct Wait;
 
@@ -324,15 +492,21 @@ pub fn register(r: &mut Registry) {
 }
 
 /// Adds the fake nodes kept out of [`registry`] (so schema snapshots stay
-/// stable): [`Route`], [`Lookup`], [`Fail`], [`RejectOdd`], [`Countdown`]
-/// and [`Emit`].
+/// stable): [`Route`], [`Lookup`], [`Fail`], [`RejectOdd`], [`Keep`],
+/// [`Recall`], [`NoteFile`], [`PassFiles`], [`Countdown`], [`Emit`] and
+/// [`ExpectFiles`].
 pub fn register_extra(r: &mut Registry) {
     r.register_node::<Route>()
         .register_node::<Lookup>()
         .register_node::<Fail>()
         .register_node::<RejectOdd>()
+        .register_node::<Keep>()
+        .register_node::<Recall>()
+        .register_node::<NoteFile>()
+        .register_node::<PassFiles>()
         .register_task::<Countdown>()
-        .register_task::<Emit>();
+        .register_task::<Emit>()
+        .register_task::<ExpectFiles>();
 }
 
 /// Node that fails as soon as it runs (not in [`registry`], to keep schema

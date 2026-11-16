@@ -517,3 +517,16 @@ fn logs_failures_without_secrets() {
     assert!(problem.contains("***"), "{problem}");
     assert_eq!(problem, "This node *** fails.");
 }
+
+/// A pipeline run on its own starts with an empty result; what it keeps is
+/// dropped.
+#[tokio::test]
+async fn standalone_pipelines_have_an_empty_result() {
+    let def = pipeline(
+        "[{ id: r, type: recall }, { id: k, type: keep }, { id: g, type: generate_records, limit: 2 }]",
+        "[{ from: r, to: k }, { from: g, to: k }]",
+    );
+    let r = go(&def).await.expect("run");
+    assert_eq!(r.status, RunStatus::Succeeded);
+    assert_eq!((r.steps[0].records_out, r.steps[1].records_in), (0, 2));
+}

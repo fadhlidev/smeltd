@@ -10,6 +10,7 @@ use smeltd_spec::Definition;
 
 use crate::registry::TaskSpec;
 use crate::report::{StepReport, StepStatus};
+use crate::result::ResultIo;
 use crate::workflow::{Task, TaskContext, TaskFuture, TaskResult};
 
 /// `run_pipeline`: runs a pipeline file.
@@ -43,8 +44,9 @@ impl TaskSpec for RunPipeline {
 }
 
 impl Task for Running {
-    /// Loads the pipeline, runs it with the workflow's values and secrets,
-    /// and fails with the first node problem if any node failed.
+    /// Loads the pipeline, runs it with the workflow's values and secrets
+    /// and the previous result, and fails with the first node problem if any
+    /// node failed. The records and files its nodes add become the result.
     fn run(&self, cx: TaskContext) -> TaskFuture {
         let file = Arc::clone(&self.file);
         Box::pin(async move {
@@ -73,11 +75,28 @@ impl Task for Running {
             };
             // A failing node cancels the whole token it gets; a child keeps
             // that inside this pipeline, so other workflow branches go on.
-            let steps = crate::run_pipeline(&cx.registry, p, &ready, &cx.cancel.child_token())
-                .await
-                .map_err(cant_run)?;
-            outcome(&file, p, &steps)
+            let result = Arc::new(ResultIo::new(input(&cx)));
+            let steps =
+                crate::run_pipeline(&cx.registry, p, &ready, &result, &cx.cancel.child_token())
+                    .await
+                    .map_err(cant_run)?;
+            let mut done = outcome(&file, p, &steps)?;
+            (done.records, done.files) = result.take();
+            Ok(done)
         })
+    }
+}
+
+/// What the pipeline starts from: the previous task's result, or with
+/// `for_each_record` only the one record of this run (files stay).
+fn input(cx: &TaskContext) -> Arc<TaskResult> {
+    match &cx.record {
+        None => Arc::clone(&cx.previous),
+        Some(record) => Arc::new(TaskResult {
+            records: vec![record.clone()],
+            files: cx.previous.files.clone(),
+            ..TaskResult::default()
+        }),
     }
 }
 

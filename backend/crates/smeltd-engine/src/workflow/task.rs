@@ -2,7 +2,6 @@
 //! work with ([`TaskContext`]) and what it hands to the next one ([`TaskResult`]).
 
 use std::future::Future;
-use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
 
@@ -11,23 +10,8 @@ use smeltd_core::Diagnostic;
 use tokio_util::sync::CancellationToken;
 
 use crate::registry::Registry;
+pub use crate::result::TaskResult;
 use crate::vars::RunContext;
-
-/// What one run of a task produced. The next task (along the edge that
-/// fired) receives it as [`TaskContext::previous`].
-#[derive(Debug, Clone, Default)]
-pub struct TaskResult {
-    /// Records handed to the next task (e.g. for `for_each_record`).
-    pub records: Vec<RecordBatch>,
-    /// Files the task wrote or found, for the next task to use.
-    pub files: Vec<PathBuf>,
-    /// Records the task read.
-    pub records_in: u64,
-    /// Records the task wrote.
-    pub records_out: u64,
-    /// Records the task rejected.
-    pub records_error: u64,
-}
 
 /// Everything one run of a task can use.
 #[derive(Clone)]

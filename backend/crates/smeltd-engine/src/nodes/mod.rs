@@ -42,6 +42,7 @@ pub(crate) mod testing {
             input: Input::new(input, stats.clone()),
             info: InfoInputs::new(Vec::new(), stats),
             output,
+            result: Arc::default(),
         };
         (io, rx)
     }

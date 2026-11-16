@@ -10,12 +10,14 @@ pub mod nodes;
 pub mod pipeline;
 pub mod registry;
 pub mod report;
+pub mod result;
 pub mod secrets;
 pub mod tasks;
 pub mod types;
 pub mod vars;
 pub mod workflow;
 
+use std::sync::Arc;
 use std::time::Instant;
 
 use smeltd_core::{Diagnostic, Error, Result};
@@ -72,7 +74,8 @@ pub async fn run_with(
         let started = Instant::now();
         let (steps, status) = match def {
             Definition::Pipeline(p) => {
-                let steps = run_pipeline(registry, p, &ready, cancel).await?;
+                let result = Arc::default();
+                let steps = run_pipeline(registry, p, &ready, &result, cancel).await?;
                 let status = RunReport::status_of(&steps);
                 (steps, status)
             }
@@ -128,8 +131,9 @@ pub(crate) fn prepare(
     Ok(ready)
 }
 
-/// Runs a prepared pipeline and logs every node; problems have secret
-/// values hidden. Also used by the `run_pipeline` task.
+/// Runs a prepared pipeline with `result` as its result side and logs every
+/// node; problems have secret values hidden. Also used by the
+/// `run_pipeline` task.
 ///
 /// # Errors
 /// [`Error::InvalidDefinition`] if a node can't be built.
@@ -137,9 +141,10 @@ pub(crate) async fn run_pipeline(
     registry: &Registry,
     p: &smeltd_spec::Pipeline,
     ready: &vars::Prepared,
+    result: &Arc<result::ResultIo>,
     cancel: &CancellationToken,
 ) -> Result<Vec<StepReport>> {
-    let mut steps = pipeline::execute(registry, p, cancel).await?;
+    let mut steps = pipeline::execute(registry, p, result, cancel).await?;
     for e in steps.iter_mut().filter_map(|s| s.error.as_mut()) {
         ready.hide_diagnostic(e);
     }

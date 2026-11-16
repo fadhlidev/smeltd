@@ -9,6 +9,8 @@ use async_channel::{Receiver, Sender};
 use smeltd_core::Diagnostic;
 use smeltd_spec::Movement;
 
+use crate::result::ResultIo;
+
 use super::reject::{Rejection, rejected_batch, uncaught};
 
 /// Records that went in and out of one node. Updated by [`Input`] and
@@ -56,6 +58,9 @@ pub struct NodeIo {
     pub info: InfoInputs,
     /// Main links out of the node.
     pub output: Output,
+    /// The run's result: the previous workflow task's records and files, and
+    /// what this run hands on (see [`crate::result`]).
+    pub result: Arc<ResultIo>,
 }
 
 /// The named info streams of one node copy. A node takes each one it declared

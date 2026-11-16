@@ -397,3 +397,105 @@ fn logs_each_task() {
     assert_eq!(done[1]["fields"]["problem"], "boom");
     assert_eq!(done[1]["level"], "ERROR");
 }
+
+/// Writes `src` as `name` into `dir`.
+fn file(dir: &std::path::Path, name: &str, src: &str) {
+    std::fs::write(dir.join(name), src).expect("write");
+}
+
+/// Pipeline `name` in `dir` with the given nodes and links.
+fn pipeline_file(dir: &std::path::Path, name: &str, nodes: &str, links: &str) {
+    file(
+        dir,
+        name,
+        &format!(
+            "apiVersion: smeltd/v1\nkind: Pipeline\nname: p\nnodes: {nodes}\nlinks: {links}\n"
+        ),
+    );
+}
+
+/// Records a pipeline keeps become its task's result; the next pipeline
+/// reads them back, and `for_each_record` runs once per kept record.
+#[tokio::test]
+async fn pipelines_pass_records_on() {
+    let dir = temp_dir("records");
+    pipeline_file(
+        &dir,
+        "make.pipeline.yaml",
+        "[{ id: g, type: generate_records, limit: 4 }, { id: k, type: keep }]",
+        "[{ from: g, to: k }]",
+    );
+    pipeline_file(
+        &dir,
+        "again.pipeline.yaml",
+        "[{ id: r, type: recall }, { id: k, type: keep }]",
+        "[{ from: r, to: k }]",
+    );
+    let def = workflow(
+        "[{ id: s, type: start }, { id: a, type: run_pipeline, pipeline: make.pipeline.yaml },
+          { id: b, type: run_pipeline, pipeline: again.pipeline.yaml },
+          { id: t, type: wait, seconds: 0, for_each_record: true }]",
+        "[{ from: s, to: a }, { from: a, to: b }, { from: b, to: t }]",
+    );
+    let r = go_with(&def, &ctx().with_definition_dir(&dir)).await;
+    assert_eq!(r.status, RunStatus::Succeeded, "{r:?}");
+    assert_eq!(r.steps[2].records_in, 4, "recall read the 4 kept records");
+    assert_eq!(steps(&r)[3], ("t", Succeeded, Some(4)));
+}
+
+/// With `for_each_record`, each pipeline run sees only its record, and the
+/// results of every run are combined for the next task.
+#[tokio::test]
+async fn per_record_pipeline_runs_combine_results() {
+    let dir = temp_dir("each");
+    pipeline_file(
+        &dir,
+        "one.pipeline.yaml",
+        "[{ id: r, type: recall }, { id: k, type: keep }, { id: f, type: note_file, path: out.csv }]",
+        "[{ from: r, to: k }]",
+    );
+    let def = workflow(
+        "[{ id: s, type: start }, { id: e, type: emit, rows: 3 },
+          { id: p, type: run_pipeline, pipeline: one.pipeline.yaml, for_each_record: true },
+          { id: t, type: wait, seconds: 0, for_each_record: true },
+          { id: c, type: expect_files, count: 3 }]",
+        "[{ from: s, to: e }, { from: e, to: p }, { from: p, to: t }, { from: p, to: c }]",
+    );
+    let r = go_with(&def, &ctx().with_definition_dir(&dir)).await;
+    assert_eq!(r.status, RunStatus::Succeeded, "{r:?}");
+    assert_eq!(steps(&r)[2], ("p", Succeeded, Some(3)));
+    assert_eq!(r.steps[2].records_in, 3, "one record per run");
+    assert_eq!(steps(&r)[3], ("t", Succeeded, Some(3)));
+    assert_eq!(r.steps[4].status, Succeeded, "files of all 3 runs combined");
+}
+
+/// Files a pipeline notes are handed on as written; the file list of the previous task reaches the pipeline too.
+#[tokio::test]
+async fn pipelines_pass_files_on() {
+    let dir = temp_dir("files");
+    pipeline_file(
+        &dir,
+        "note.pipeline.yaml",
+        "[{ id: a, type: note_file, path: a.csv }, { id: b, type: note_file, path: b.csv }]",
+        "[]",
+    );
+    pipeline_file(
+        &dir,
+        "pass.pipeline.yaml",
+        "[{ id: f, type: pass_files }]",
+        "[]",
+    );
+    let def = workflow(
+        "[{ id: s, type: start }, { id: n, type: run_pipeline, pipeline: note.pipeline.yaml },
+          { id: c, type: expect_files, count: 2 },
+          { id: p, type: run_pipeline, pipeline: pass.pipeline.yaml },
+          { id: d, type: expect_files, count: 2 }, { id: z, type: expect_files, count: 1 }]",
+        "[{ from: s, to: n }, { from: n, to: c, when: on_success }, { from: n, to: p },
+          { from: p, to: d, when: on_success }, { from: p, to: z, when: on_success }]",
+    );
+    let r = go_with(&def, &ctx().with_definition_dir(&dir)).await;
+    assert_eq!(steps(&r)[2].1, Succeeded);
+    assert_eq!(steps(&r)[4].1, Succeeded);
+    let e = r.steps[5].error.as_ref().expect("wrong count fails");
+    assert_eq!(e.summary, "Expected 1 files, got 2.");
+}
