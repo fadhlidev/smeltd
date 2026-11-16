@@ -52,8 +52,35 @@ pub struct NodeIo {
     pub step: Arc<str>,
     /// Batches from every main link into the node, merged in arrival order.
     pub input: Input,
+    /// Named info streams (links with `input:`), each delivered whole to every copy.
+    pub info: InfoInputs,
     /// Main links out of the node.
     pub output: Output,
+}
+
+/// The named info streams of one node copy. A node takes each one it declared
+/// in [`NodeSpec::INPUTS`](crate::registry::NodeSpec::INPUTS).
+pub struct InfoInputs {
+    /// Info streams that have links, by input name.
+    streams: Vec<(Box<str>, Input)>,
+    /// Counter for `records_in`, for streams nothing links into.
+    stats: Arc<Stats>,
+}
+
+impl InfoInputs {
+    /// Builds the info streams of one copy.
+    pub(crate) fn new(streams: Vec<(Box<str>, Input)>, stats: Arc<Stats>) -> Self {
+        Self { streams, stats }
+    }
+
+    /// Takes the stream named `name`. One with no link into it (or taken
+    /// already) is empty: its `recv` returns `None` right away.
+    pub fn take(&mut self, name: &str) -> Input {
+        match self.streams.iter().position(|(n, _)| &**n == name) {
+            Some(i) => self.streams.swap_remove(i).1,
+            None => Input::new(None, self.stats.clone()),
+        }
+    }
 }
 
 /// Receiving end shared by every link into a node. Copies of a node share
@@ -84,10 +111,35 @@ impl Input {
 struct OutLink {
     /// Port the link leaves from, `None` for the node's single output.
     port: Option<Box<str>>,
-    /// Channel into the target node.
-    tx: Sender<RecordBatch>,
+    /// Channels into the target node: its shared main queue, or one info
+    /// queue per copy (every copy gets every batch).
+    txs: Vec<Sender<RecordBatch>>,
     /// False once the target stopped reading.
     open: bool,
+}
+
+impl OutLink {
+    /// Link from `port` into the given channels.
+    fn new(port: Option<&str>, txs: Vec<Sender<RecordBatch>>) -> Self {
+        Self {
+            port: port.map(Into::into),
+            txs,
+            open: true,
+        }
+    }
+
+    /// Sends `batch` into every channel, waiting while one is full. The link
+    /// closes once no channel takes batches any more. Returns whether it is open.
+    async fn send(&mut self, batch: &RecordBatch) -> bool {
+        if self.open {
+            let mut any = false;
+            for tx in &self.txs {
+                any |= tx.send(batch.clone()).await.is_ok();
+            }
+            self.open = any;
+        }
+        self.open
+    }
 }
 
 /// Sending side of a node. With [`Movement::Copy`] every link on a port gets
@@ -119,21 +171,20 @@ impl Output {
     }
 
     /// Adds a link leaving from `port` (`None` = the single output).
+    #[cfg(test)]
     pub(crate) fn connect(&mut self, port: Option<&str>, tx: Sender<RecordBatch>) {
-        self.links.push(OutLink {
-            port: port.map(Into::into),
-            tx,
-            open: true,
-        });
+        self.connect_all(port, vec![tx]);
     }
 
-    /// Adds an error link.
-    pub(crate) fn connect_error(&mut self, tx: Sender<RecordBatch>) {
-        self.errors.push(OutLink {
-            port: None,
-            tx,
-            open: true,
-        });
+    /// Adds a link leaving from `port` whose every batch goes into all of
+    /// `txs` (the info queues of every copy of the target).
+    pub(crate) fn connect_all(&mut self, port: Option<&str>, txs: Vec<Sender<RecordBatch>>) {
+        self.links.push(OutLink::new(port, txs));
+    }
+
+    /// Adds an error link into the given channels.
+    pub(crate) fn connect_error(&mut self, txs: Vec<Sender<RecordBatch>>) {
+        self.errors.push(OutLink::new(None, txs));
     }
 
     /// Sends the `rows` of `batch` the node could not handle down every error
@@ -158,10 +209,7 @@ impl Output {
         let rejected = rejected_batch(batch, rows)?;
         let mut delivered = false;
         for link in &mut self.errors {
-            if link.open && link.tx.send(rejected.clone()).await.is_err() {
-                link.open = false;
-            }
-            delivered |= link.open;
+            delivered |= link.send(&rejected).await;
         }
         if delivered {
             Stats::add(&self.stats.records_error, rows.len());
@@ -200,7 +248,7 @@ impl Output {
                 let mut any = false;
                 for i in 0..self.links.len() {
                     if self.links[i].port.as_deref() == port {
-                        any |= self.deliver(i, batch.clone()).await;
+                        any |= self.links[i].send(&batch).await;
                     }
                 }
                 any
@@ -236,20 +284,11 @@ impl Output {
             else {
                 return false;
             };
-            if self.deliver(i, batch.clone()).await {
+            if self.links[i].send(&batch).await {
                 return true;
             }
         }
         false
-    }
-
-    /// Sends one batch down link `i`, marking it closed if its target is gone.
-    async fn deliver(&mut self, i: usize, batch: RecordBatch) -> bool {
-        let link = &mut self.links[i];
-        if link.open && link.tx.send(batch).await.is_err() {
-            link.open = false;
-        }
-        link.open
     }
 }
 
@@ -337,8 +376,8 @@ mod tests {
         let mut out = Output::new(Movement::Distribute, stats.clone());
         let (e1, r1) = async_channel::bounded(4);
         let (e2, r2) = async_channel::bounded(4);
-        out.connect_error(e1);
-        out.connect_error(e2);
+        out.connect_error(vec![e1]);
+        out.connect_error(vec![e2]);
         let rows = [
             Rejection::new(1, "bad_value", "not a number").on_field("n"),
             Rejection::new(3, "too_big", "over the limit"),
@@ -373,7 +412,7 @@ mod tests {
     async fn rejecting_again_replaces_error_fields() {
         let mut out = Output::new(Movement::Copy, Arc::default());
         let (e, r) = async_channel::bounded(4);
-        out.connect_error(e);
+        out.connect_error(vec![e]);
         let first = [Rejection::new(0, "a", "first")];
         out.reject(&batch(1), &first).await.expect("first");
         let once = r.try_recv().expect("batch");
@@ -407,7 +446,7 @@ mod tests {
         assert_eq!(stats.records_error(), 0);
 
         let (e, r) = async_channel::bounded(4);
-        out.connect_error(e);
+        out.connect_error(vec![e]);
         drop(r);
         assert_eq!(out.reject(&batch(2), &rows[..1]).await, Ok(false));
     }
@@ -417,7 +456,7 @@ mod tests {
     async fn rejecting_a_missing_row_fails() {
         let mut out = Output::new(Movement::Copy, Arc::default());
         let (e, _r) = async_channel::bounded(4);
-        out.connect_error(e);
+        out.connect_error(vec![e]);
         let err = out
             .reject(&batch(2), &[Rejection::new(5, "x", "y")])
             .await

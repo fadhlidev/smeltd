@@ -33,7 +33,7 @@ fn check_pipeline(p: &Pipeline) -> Vec<Diagnostic> {
     let mut out = Vec::new();
     let mut seen = BTreeSet::new();
     for (i, l) in p.links.iter().enumerate() {
-        if !seen.insert((&l.from, &l.to, &l.port, l.kind)) {
+        if !seen.insert((&l.from, &l.to, &l.port, &l.input, l.kind)) {
             out.push(
                 Diagnostic::error(format!(
                     "The link from \"{}\" to \"{}\" is listed twice. Remove one of them.",
@@ -296,6 +296,9 @@ mod tests {
         );
         assert!(
             graph_errs(&pipeline("{from: a, to: b}, {from: a, to: b, kind: error}")).is_empty()
+        );
+        assert!(
+            graph_errs(&pipeline("{from: a, to: b}, {from: a, to: b, input: info}")).is_empty()
         );
     }
 

@@ -106,6 +106,10 @@ pub struct Link {
     /// Named output port, for nodes with several outputs (e.g. `true` / `false`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub port: Option<String>,
+    /// Named input of the target node (an info stream, e.g. the `lookup`
+    /// records of a lookup node). Omitted for the target's main input.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<String>,
     /// Whether the link carries normal records or rejected ones.
     #[serde(default)]
     pub kind: LinkKind,
@@ -267,7 +271,7 @@ mod tests {
             panic!("expected pipeline")
         };
         assert_eq!(p.links[0].kind, LinkKind::Main);
-        assert!(p.links[0].port.is_none());
+        assert!(p.links[0].port.is_none() && p.links[0].input.is_none());
         assert!(p.params.is_empty() && p.layout.is_empty() && p.tags.is_empty());
         assert!(p.description.is_none());
 
@@ -279,9 +283,11 @@ mod tests {
     #[test]
     fn enums_parse_snake_case() {
         let link: Link =
-            serde_saphyr::from_str("{ from: a, to: b, kind: error, port: x }").expect("link");
+            serde_saphyr::from_str("{ from: a, to: b, kind: error, port: x, input: y }")
+                .expect("link");
         assert_eq!(link.kind, LinkKind::Error);
         assert_eq!(link.port.as_deref(), Some("x"));
+        assert_eq!(link.input.as_deref(), Some("y"));
         let Definition::Workflow(w) = raw(WORKFLOW) else {
             panic!("expected workflow")
         };

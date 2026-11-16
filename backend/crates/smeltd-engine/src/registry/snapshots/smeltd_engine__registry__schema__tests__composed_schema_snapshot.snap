@@ -70,6 +70,13 @@ expression: registry().json_schema()
           "description": "Source node id.",
           "type": "string"
         },
+        "input": {
+          "description": "Named input of the target node (an info stream, e.g. the `lookup`\nrecords of a lookup node). Omitted for the target's main input.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "kind": {
           "$ref": "#/$defs/LinkKind",
           "default": "main",

@@ -24,6 +24,17 @@ pub trait NodeSpec {
     /// output, and links from the node must not set `port`. Non-empty means every
     /// main link from the node must pick one of these.
     const OUTPUTS: &'static [&'static str] = &[];
+    /// Named extra inputs (info streams, e.g. `["lookup"]`), read with
+    /// [`InfoInputs::take`](crate::pipeline::InfoInputs::take). Links pick one
+    /// with `input:`; links without it feed the main input. Every copy of the
+    /// node receives the whole info stream.
+    const INPUTS: &'static [&'static str] = &[];
+
+    /// Output ports for this config. Defaults to [`NodeSpec::OUTPUTS`];
+    /// override it when the ports depend on the config (e.g. one per switch case).
+    fn outputs(_config: &Self::Config) -> Vec<String> {
+        Self::OUTPUTS.iter().map(|p| (*p).to_owned()).collect()
+    }
 
     /// Turns a config into a runnable node, checking what serde can't (e.g. a
     /// value that must match its declared type).

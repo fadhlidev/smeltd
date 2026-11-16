@@ -98,6 +98,93 @@ impl NodeSpec for Branch {
     }
 }
 
+/// Node (not in [`registry`]) whose output ports come from its config, and which sends each batch
+/// to every one of them.
+pub struct Route;
+
+/// Config of [`Route`].
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RouteConfig {
+    /// Output port names.
+    pub ports: Vec<String>,
+}
+
+/// Runnable [`Route`].
+struct Router(Vec<String>);
+
+impl Node for Router {
+    /// Sends every batch on every configured port.
+    fn run(self: Box<Self>, mut io: NodeIo) -> NodeFuture {
+        Box::pin(async move {
+            while let Some(b) = io.input.recv().await {
+                for port in &self.0 {
+                    io.output.send_to(port, b.clone()).await;
+                }
+            }
+            Ok(())
+        })
+    }
+}
+
+impl NodeSpec for Route {
+    const TYPE: &'static str = "route";
+    type Config = RouteConfig;
+
+    /// One port per configured name.
+    fn outputs(config: &Self::Config) -> Vec<String> {
+        config.ports.clone()
+    }
+
+    /// Keeps the port names for `run`.
+    fn build(c: Self::Config) -> Result<Box<dyn Node>, Diagnostic> {
+        Ok(Box::new(Router(c.ports)))
+    }
+}
+
+/// Node (not in [`registry`]) with a named `lookup` input: reads all of it first, then sends one
+/// batch per main batch, sized main rows + lookup rows seen (so tests can tell
+/// every copy saw the whole lookup).
+pub struct Lookup;
+
+/// Runnable [`Lookup`].
+struct Looker;
+
+impl Node for Looker {
+    /// Drains `lookup`, then answers each main batch.
+    fn run(self: Box<Self>, mut io: NodeIo) -> NodeFuture {
+        Box::pin(async move {
+            let mut info = io.info.take("lookup");
+            let mut seen = 0;
+            while let Some(b) = info.recv().await {
+                seen += b.num_rows();
+            }
+            while let Some(b) = io.input.recv().await {
+                let n = i64::try_from(b.num_rows() + seen).unwrap_or_default();
+                let col: arrow_array::ArrayRef =
+                    std::sync::Arc::new(arrow_array::Int64Array::from_iter_values(0..n));
+                let out = arrow_array::RecordBatch::try_from_iter([("n", col)])
+                    .map_err(|e| Diagnostic::error("batch").with_detail(e.to_string()))?;
+                if !io.output.send(out).await {
+                    break;
+                }
+            }
+            Ok(())
+        })
+    }
+}
+
+impl NodeSpec for Lookup {
+    const TYPE: &'static str = "lookup";
+    type Config = EchoConfig;
+    const INPUTS: &'static [&'static str] = &["lookup"];
+
+    /// Always builds.
+    fn build(_: Self::Config) -> Result<Box<dyn Node>, Diagnostic> {
+        Ok(Box::new(Looker))
+    }
+}
+
 /// Task with a numeric key.
 pub struct Wait;
 
@@ -127,6 +214,15 @@ pub fn register(r: &mut Registry) {
         .register_node::<Branch>()
         .register_node::<Repeat>()
         .register_task::<Wait>();
+}
+
+/// Adds the fake nodes kept out of [`registry`] (so schema snapshots stay
+/// stable): [`Route`], [`Lookup`], [`Fail`] and [`RejectOdd`].
+pub fn register_extra(r: &mut Registry) {
+    r.register_node::<Route>()
+        .register_node::<Lookup>()
+        .register_node::<Fail>()
+        .register_node::<RejectOdd>();
 }
 
 /// Node that fails as soon as it runs (not in [`registry`], to keep schema

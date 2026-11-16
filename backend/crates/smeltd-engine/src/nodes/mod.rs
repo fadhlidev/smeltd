@@ -23,7 +23,7 @@ pub(crate) mod testing {
     use smeltd_core::Diagnostic;
     use smeltd_spec::Movement;
 
-    use crate::pipeline::{Input, Node, NodeIo, Output, Stats};
+    use crate::pipeline::{InfoInputs, Input, Node, NodeIo, Output, Stats};
 
     /// Reads a config struct from JSON, panicking on bad fixtures.
     pub fn config<C: DeserializeOwned>(v: serde_json::Value) -> C {
@@ -39,7 +39,8 @@ pub(crate) mod testing {
         output.connect(None, tx);
         let io = NodeIo {
             step: "test".into(),
-            input: Input::new(input, stats),
+            input: Input::new(input, stats.clone()),
+            info: InfoInputs::new(Vec::new(), stats),
             output,
         };
         (io, rx)

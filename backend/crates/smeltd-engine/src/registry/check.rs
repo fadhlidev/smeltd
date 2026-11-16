@@ -1,5 +1,6 @@
 //! Whole-definition checks that need the registry: every step type is known,
-//! every config parses, and every link uses a port its source node really has.
+//! every config parses, and every link uses a port its source node really has
+//! and an input its target node really has.
 //!
 //! Structural and graph rules run first, in [`Definition::diagnose`]. Every
 //! problem is collected, each with its full key path (`nodes[2].times`).
@@ -34,6 +35,7 @@ impl Registry {
                     }
                 }
                 out.extend(self.check_ports(p));
+                out.extend(self.check_inputs(p));
             }
             Definition::Workflow(w) => {
                 for (i, t) in w.tasks.iter().enumerate() {
@@ -80,24 +82,24 @@ impl Registry {
         self.diagnose(def).into_result()
     }
 
-    /// Checks each link's `port` against its source node's declared outputs.
-    /// Error links carry rejected records and never take a port. Links from
-    /// unknown node types are skipped: the type problem is already reported.
+    /// Checks each link's `port` against its source node's outputs (which may
+    /// depend on the node's config). Error links carry rejected records and
+    /// never take a port. Links from unknown node types, or from nodes whose
+    /// config doesn't read, are skipped: that problem is already reported.
     fn check_ports(&self, p: &Pipeline) -> Vec<Diagnostic> {
         let mut out = Vec::new();
         for (i, l) in p.links.iter().enumerate() {
-            let Some(entry) = p
+            let Some(outputs) = p
                 .nodes
                 .iter()
                 .find(|n| n.id == l.from)
-                .and_then(|n| self.nodes.get(n.node_type.as_str()))
+                .and_then(|n| (self.nodes.get(n.node_type.as_str())?.outputs)(&n.config))
             else {
                 continue;
             };
-            let outputs = entry.outputs;
+            let outputs: Vec<&str> = outputs.iter().map(String::as_str).collect();
             let at = KeyPath::root().key("links").index(i);
             let link = format!("link `{}` -> `{}`", l.from, l.to);
-            let list = outputs.join("\", \"");
             let problem = match (l.kind, l.port.as_deref()) {
                 (LinkKind::Error, Some(_)) => Some((
                     "An error link can't use a port. Remove \"port\".".to_owned(),
@@ -106,8 +108,9 @@ impl Registry {
                 )),
                 (LinkKind::Main, None) if !outputs.is_empty() => Some((
                     format!(
-                        "Node \"{}\" has several outputs. Pick one with \"port\": \"{list}\".",
-                        l.from
+                        "Node \"{}\" has several outputs. Pick one with \"port\": \"{}\".",
+                        l.from,
+                        outputs.join("\", \"")
                     ),
                     format!(
                         "{link}: missing port, expected one of `{}`",
@@ -115,28 +118,15 @@ impl Registry {
                     ),
                     at.clone(),
                 )),
-                (LinkKind::Main, Some(port)) if !outputs.contains(&port) => {
-                    Some(if outputs.is_empty() {
-                        (
-                            format!("Node \"{}\" has a single output. Remove \"port\".", l.from),
-                            format!("{link}: node `{}` has no named ports", l.from),
-                            at.clone().key("port"),
-                        )
-                    } else {
-                        (
-                            format!(
-                                "Node \"{}\" has no output \"{port}\".{}",
-                                l.from,
-                                port_hint(port, outputs)
-                            ),
-                            format!(
-                                "{link}: unknown port `{port}`, expected one of `{}`",
-                                outputs.join("`, `")
-                            ),
-                            at.clone().key("port"),
-                        )
-                    })
-                }
+                (LinkKind::Main, Some(port)) if !outputs.contains(&port) => Some(unknown_end(
+                    "output",
+                    "port",
+                    &l.from,
+                    port,
+                    &outputs,
+                    &link,
+                    at.clone(),
+                )),
                 _ => None,
             };
             if let Some((summary, detail, path)) = problem {
@@ -145,16 +135,70 @@ impl Registry {
         }
         out
     }
+
+    /// Checks each link's `input` against its target node's named inputs.
+    /// Links into unknown node types are skipped (already reported).
+    fn check_inputs(&self, p: &Pipeline) -> Vec<Diagnostic> {
+        let mut out = Vec::new();
+        for (i, l) in p.links.iter().enumerate() {
+            let Some(input) = l.input.as_deref() else {
+                continue;
+            };
+            let Some(entry) = p
+                .nodes
+                .iter()
+                .find(|n| n.id == l.to)
+                .and_then(|n| self.nodes.get(n.node_type.as_str()))
+            else {
+                continue;
+            };
+            if entry.inputs.contains(&input) {
+                continue;
+            }
+            let at = KeyPath::root().key("links").index(i);
+            let link = format!("link `{}` -> `{}`", l.from, l.to);
+            let (summary, detail, path) =
+                unknown_end("input", "input", &l.to, input, entry.inputs, &link, at);
+            out.push(Diagnostic::error(summary).with_detail(detail).at_path(path));
+        }
+        out
+    }
 }
 
-/// " Did you mean ..." for a near miss, otherwise the full list of ports.
-fn port_hint(port: &str, outputs: &[&str]) -> String {
-    let hint = suggest::hint(port, outputs.iter().copied());
-    if hint.is_empty() {
-        format!(" Use one of: \"{}\".", outputs.join("\", \""))
+/// Problem for a link naming an `end` (`output` / `input`) that `node` doesn't
+/// have: "remove the key" when the node has none, otherwise a hint or the list.
+/// `key` is the link key at fault (`port` / `input`).
+fn unknown_end(
+    end: &str,
+    key: &str,
+    node: &str,
+    name: &str,
+    names: &[&str],
+    link: &str,
+    at: KeyPath,
+) -> (String, String, KeyPath) {
+    let at = at.key(key);
+    if names.is_empty() {
+        return (
+            format!("Node \"{node}\" has a single {end}. Remove \"{key}\"."),
+            format!("{link}: node `{node}` has no named {end}s"),
+            at,
+        );
+    }
+    let hint = suggest::hint(name, names.iter().copied());
+    let hint = if hint.is_empty() {
+        format!(" Use one of: \"{}\".", names.join("\", \""))
     } else {
         hint
-    }
+    };
+    (
+        format!("Node \"{node}\" has no {end} \"{name}\".{hint}"),
+        format!(
+            "{link}: unknown {end} `{name}`, expected one of `{}`",
+            names.join("`, `")
+        ),
+        at,
+    )
 }
 
 #[cfg(test)]
@@ -173,8 +217,9 @@ mod tests {
     /// unlinked nodes in these small fixtures) are left out.
     fn check(src: &str) -> Vec<(String, String)> {
         let def = Definition::parse(src).expect("fixture parses");
-        registry()
-            .diagnose(&def)
+        let mut r = registry();
+        super::super::test_steps::register_extra(&mut r);
+        r.diagnose(&def)
             .into_iter()
             .filter(Diagnostic::is_error)
             .map(|d| {
@@ -259,6 +304,65 @@ mod tests {
         ];
         let got: Vec<(&str, &str)> = ps.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
         assert_eq!(got, want);
+    }
+
+    /// Ports can come from the node's config; a bad config skips the port check
+    /// (the config problem is reported on its own).
+    #[test]
+    fn checks_ports_from_config() {
+        let src = |links: &str| {
+            pipeline(links).replace(
+                "{ id: b, type: branch }",
+                "{ id: b, type: route, ports: [big, small] }",
+            )
+        };
+        assert_eq!(check(&src("{from: b, to: r, port: small}")), []);
+        let ps = check(&src("{from: b, to: r, port: smal}"));
+        assert_eq!(
+            ps,
+            [(
+                "Node \"b\" has no output \"smal\". Did you mean \"small\"?".into(),
+                "links[0].port".into()
+            )]
+        );
+        let ps =
+            check(&src("{from: b, to: r, port: x}").replace("ports: [big, small]", "ports: 3"));
+        assert_eq!(ps.len(), 1, "{ps:?}");
+        assert_eq!(ps[0].1, "nodes[1].ports");
+    }
+
+    /// `input` must name one of the target's named inputs.
+    #[test]
+    fn checks_inputs() {
+        let src = |links: &str| {
+            pipeline(links).replace(
+                "{ id: r, type: repeat, times: 1 }",
+                "{ id: r, type: lookup }",
+            )
+        };
+        assert_eq!(
+            check(&src(
+                "{from: e, to: r}, {from: b, to: r, port: yes, input: lookup}"
+            )),
+            []
+        );
+        let ps = check(&src(
+            "{from: e, to: r, input: lokup}, {from: e, to: b, input: lookup}",
+        ));
+        let got: Vec<(&str, &str)> = ps.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+        assert_eq!(
+            got,
+            [
+                (
+                    "Node \"r\" has no input \"lokup\". Did you mean \"lookup\"?",
+                    "links[0].input"
+                ),
+                (
+                    "Node \"b\" has a single input. Remove \"input\".",
+                    "links[1].input"
+                ),
+            ]
+        );
     }
 
     /// Workflow tasks are checked against the task namespace.

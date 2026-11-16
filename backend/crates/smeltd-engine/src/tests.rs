@@ -21,6 +21,7 @@ fn pipeline(nodes: &str, links: &str) -> Definition {
 fn registry() -> Registry {
     let mut r = Registry::builtin();
     test_steps::register(&mut r);
+    test_steps::register_extra(&mut r);
     r
 }
 
@@ -104,8 +105,7 @@ async fn copies_share_the_input() {
 /// One failing copy fails the node and the run.
 #[tokio::test]
 async fn failing_copy_fails_the_node() {
-    let mut r = registry();
-    r.register_node::<test_steps::Fail>();
+    let r = registry();
     let def = pipeline(
         "[{ id: gen, type: generate_records, limit: 10 }, { id: bad, type: fail, copies: 3 }]",
         "[{ from: gen, to: bad }]",
@@ -121,8 +121,7 @@ async fn failing_copy_fails_the_node() {
 /// the rest go on as normal and the run succeeds.
 #[tokio::test]
 async fn error_link_catches_rejected_records() {
-    let mut r = registry();
-    r.register_node::<test_steps::RejectOdd>();
+    let r = registry();
     let def = pipeline(
         "[{ id: gen, type: generate_records, limit: 10, fields: [{ name: x, value: hi }] },
           { id: check, type: reject_odd, copies: 2 },
@@ -151,8 +150,7 @@ async fn error_link_catches_rejected_records() {
 /// Without an error link a rejected record fails the node and the run.
 #[tokio::test]
 async fn rejection_without_error_link_fails_the_run() {
-    let mut r = registry();
-    r.register_node::<test_steps::RejectOdd>();
+    let r = registry();
     let def = pipeline(
         "[{ id: gen, type: generate_records, limit: 10 }, { id: check, type: reject_odd },
           { id: good, type: echo }]",
@@ -171,6 +169,62 @@ async fn rejection_without_error_link_fails_the_run() {
     );
 }
 
+/// Every copy of a node gets the whole info stream, while main records are
+/// split between copies.
+#[tokio::test]
+async fn info_stream_reaches_every_copy() {
+    let def = pipeline(
+        "[{ id: main, type: generate_records, limit: 2 }, { id: info, type: generate_records, limit: 3 },
+          { id: look, type: lookup, copies: 2 }, { id: end, type: echo }]",
+        "[{ from: main, to: look }, { from: info, to: look, input: lookup },
+          { from: look, to: end }]",
+    );
+    let report = go(&def).await.expect("run");
+    assert_eq!(
+        report.status,
+        RunStatus::Succeeded,
+        "{:?}",
+        report.first_error()
+    );
+    let look = &report.steps[2];
+    // 2 main + 3 info for each of the 2 copies.
+    assert_eq!(look.records_in, 2 + 3 * 2);
+    // One main batch of 2 rows, answered by one copy: 2 + 3.
+    assert_eq!(report.steps[3].records_in, 5);
+}
+
+/// A node without the info input linked reads it as empty.
+#[tokio::test]
+async fn unlinked_info_stream_is_empty() {
+    let def = pipeline(
+        "[{ id: main, type: generate_records, limit: 2 }, { id: look, type: lookup }, { id: end, type: echo }]",
+        "[{ from: main, to: look }, { from: look, to: end }]",
+    );
+    let report = go(&def).await.expect("run");
+    assert_eq!(report.steps[2].records_in, 2);
+}
+
+/// Ports named in the config route records to the links that pick them.
+#[tokio::test]
+async fn routes_by_configured_port() {
+    let def = pipeline(
+        "[{ id: gen, type: generate_records, limit: 4 }, { id: sw, type: route, ports: [a, b] },
+          { id: x, type: echo }, { id: y, type: echo }]",
+        "[{ from: gen, to: sw }, { from: sw, to: x, port: a }, { from: sw, to: y, port: b }]",
+    );
+    let report = go(&def).await.expect("run");
+    assert_eq!(
+        report.status,
+        RunStatus::Succeeded,
+        "{:?}",
+        report.first_error()
+    );
+    assert_eq!(
+        (report.steps[2].records_in, report.steps[3].records_in),
+        (4, 4)
+    );
+}
+
 /// Two upstream nodes feed one input; it ends once both are done.
 #[tokio::test]
 async fn fans_in() {
@@ -186,8 +240,7 @@ async fn fans_in() {
 /// A failing node fails the run, cancels the rest, and carries a located error.
 #[tokio::test]
 async fn failure_cancels_the_rest() {
-    let mut r = registry();
-    r.register_node::<test_steps::Fail>();
+    let r = registry();
     let def = pipeline(
         "[{ id: gen, type: generate_records, limit: 18446744073709551615 },
           { id: bad, type: fail }, { id: slow, type: echo }]",

@@ -8,6 +8,9 @@
 //! A run ends when every node has returned. The first node that fails cancels
 //! the rest, and so does the caller's [`CancellationToken`].
 //!
+//! A link with `input:` feeds a named info stream of its target (e.g. the
+//! records a lookup node looks up in); every copy gets all of it.
+//!
 //! Records a node rejects go down its error links (`kind: error`) with the
 //! error fields added; a node that rejects records without one fails.
 //!
@@ -21,12 +24,14 @@ pub mod reject;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use arrow_array::RecordBatch;
+use async_channel::{Receiver, Sender};
 use smeltd_core::{Diagnostic, Diagnostics, Error, KeyPath, Result};
 use smeltd_spec::{LinkKind, Pipeline};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
-pub use io::{Input, NodeIo, Output, Stats};
+pub use io::{InfoInputs, Input, NodeIo, Output, Stats};
 pub use node::{BATCH_ROWS, LINK_CAPACITY, Node, NodeFuture};
 pub use reject::{ERROR_CODE, ERROR_FIELD, ERROR_MESSAGE, Rejection};
 
@@ -170,31 +175,47 @@ fn build(registry: &Registry, p: &Pipeline) -> Result<Vec<Vec<Box<dyn Node>>>> {
     }
 }
 
-/// Creates one bounded queue per node that has incoming links, shared by the
-/// node's copies, and connects every link's sender to every copy of its source
-/// node: main links as outputs, error links as error outputs. Returns each
-/// node's copies, in order.
+/// Turns links into channels and returns each node's copies, in order.
+///
+/// A node gets one bounded main queue shared by its copies, so each main batch
+/// reaches one copy. Each named info input with links gets one queue per copy,
+/// and every link into it sends to all of them, so every copy sees the whole
+/// info stream. Main links become outputs on their port, error links error
+/// outputs; either kind may feed a main or an info input.
 fn wire(p: &Pipeline, stats: &[Arc<Stats>]) -> Vec<Vec<NodeIo>> {
     let index = |id: &str| p.nodes.iter().position(|n| n.id == id);
-    let mut senders = Vec::with_capacity(p.nodes.len());
-    let mut receivers = Vec::with_capacity(p.nodes.len());
+    let copies = |n: &smeltd_spec::Node| n.copies.max(1) as usize;
+    let mut main_tx = Vec::with_capacity(p.nodes.len());
+    let mut main_rx = Vec::with_capacity(p.nodes.len());
+    // Per node: (input name, one channel per copy).
+    let mut info: Vec<Vec<InfoQueue>> = Vec::with_capacity(p.nodes.len());
     for n in &p.nodes {
-        let fed = p.links.iter().any(|l| l.to == n.id);
-        let (tx, rx) = if fed {
+        let into = || p.links.iter().filter(|l| l.to == n.id);
+        let (tx, rx) = if into().any(|l| l.input.is_none()) {
             let (tx, rx) = async_channel::bounded(LINK_CAPACITY);
             (Some(tx), Some(rx))
         } else {
             (None, None)
         };
-        senders.push(tx);
-        receivers.push(rx);
+        main_tx.push(tx);
+        main_rx.push(rx);
+        let mut queues: Vec<InfoQueue> = Vec::new();
+        for name in into().filter_map(|l| l.input.as_deref()) {
+            if !queues.iter().any(|(q, _)| &**q == name) {
+                let chans = (0..copies(n))
+                    .map(|_| async_channel::bounded(LINK_CAPACITY))
+                    .collect();
+                queues.push((name.into(), chans));
+            }
+        }
+        info.push(queues);
     }
     let mut outputs: Vec<Vec<Output>> = p
         .nodes
         .iter()
         .zip(stats)
         .map(|(n, s)| {
-            (0..n.copies.max(1))
+            (0..copies(n))
                 .map(|_| Output::new(n.movement, s.clone()))
                 .collect()
         })
@@ -204,35 +225,69 @@ fn wire(p: &Pipeline, stats: &[Arc<Stats>]) -> Vec<Vec<NodeIo>> {
         let (Some(from), Some(to)) = (index(&l.from), index(&l.to)) else {
             continue;
         };
-        if let Some(tx) = &senders[to] {
-            for out in &mut outputs[from] {
-                match l.kind {
-                    LinkKind::Main => out.connect(l.port.as_deref(), tx.clone()),
-                    LinkKind::Error => out.connect_error(tx.clone()),
-                }
+        let txs: Vec<_> = match l.input.as_deref() {
+            None => main_tx[to].iter().cloned().collect(),
+            Some(name) => info[to]
+                .iter()
+                .find(|(q, _)| &**q == name)
+                .map(|(_, chans)| chans.iter().map(|(tx, _)| tx.clone()).collect())
+                .unwrap_or_default(),
+        };
+        for out in &mut outputs[from] {
+            match l.kind {
+                LinkKind::Main => out.connect_all(l.port.as_deref(), txs.clone()),
+                LinkKind::Error => out.connect_error(txs.clone()),
             }
         }
     }
-    // Only the links hold senders now, so a node's input ends when all of its
+    // Only the links hold senders now, so an input ends when all of its
     // upstream nodes are done.
-    drop(senders);
+    drop(main_tx);
+    let mut info_rx: Vec<Vec<Vec<NamedRx>>> = info
+        .into_iter()
+        .zip(&p.nodes)
+        .map(|(queues, n)| {
+            let mut per_copy: Vec<Vec<_>> = (0..copies(n)).map(|_| Vec::new()).collect();
+            for (name, chans) in queues {
+                for (c, (_, rx)) in chans.into_iter().enumerate() {
+                    per_copy[c].push((name.clone(), rx));
+                }
+            }
+            per_copy
+        })
+        .collect();
     p.nodes
         .iter()
-        .zip(receivers)
+        .enumerate()
+        .zip(main_rx)
         .zip(outputs)
-        .zip(stats)
-        .map(|(((n, rx), outputs), stats)| {
+        .map(|(((i, n), rx), outputs)| {
+            let stats = &stats[i];
             outputs
                 .into_iter()
-                .map(|output| NodeIo {
+                .zip(std::mem::take(&mut info_rx[i]))
+                .map(|(output, streams)| NodeIo {
                     step: n.id.as_str().into(),
                     input: Input::new(rx.clone(), stats.clone()),
+                    info: InfoInputs::new(
+                        streams
+                            .into_iter()
+                            .map(|(name, rx)| (name, Input::new(Some(rx), stats.clone())))
+                            .collect(),
+                        stats.clone(),
+                    ),
                     output,
                 })
                 .collect()
         })
         .collect()
 }
+
+/// One info queue of one copy: input name and its receiving end.
+type NamedRx = (Box<str>, Receiver<RecordBatch>);
+
+/// One named info input of a node: its name and a channel per copy.
+type InfoQueue = (Box<str>, Vec<(Sender<RecordBatch>, Receiver<RecordBatch>)>);
 
 /// Whole milliseconds, saturating (a run longer than ~584 million years is fine).
 fn millis(d: Duration) -> u64 {

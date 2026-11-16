@@ -32,6 +32,9 @@ pub type ConfigMap = BTreeMap<String, serde_json::Value>;
 /// Builds a runnable node from its raw config (see [`NodeSpec::build`]).
 type BuildFn = fn(&ConfigMap) -> Result<Box<dyn Node>, Diagnostic>;
 
+/// Output ports of a node for its raw config, `None` when the config doesn't read.
+type OutputsFn = fn(&ConfigMap) -> Option<Vec<String>>;
+
 /// Type-erased handle to one registered step type. Plain `fn` pointers keep it
 /// `Copy` and allocation-free; the generic work happens at registration time.
 #[derive(Clone, Copy)]
@@ -43,8 +46,10 @@ struct Entry {
     build: Option<BuildFn>,
     /// Adds the config's schema to the generator and returns a reference to it.
     schema: fn(&mut SchemaGenerator) -> schemars::Schema,
-    /// Named output ports (nodes only, see [`NodeSpec::OUTPUTS`]).
-    outputs: &'static [&'static str],
+    /// Named output ports for a config (nodes only, see [`NodeSpec::outputs`]).
+    outputs: OutputsFn,
+    /// Named extra inputs (nodes only, see [`NodeSpec::INPUTS`]).
+    inputs: &'static [&'static str],
 }
 
 impl Entry {
@@ -54,7 +59,12 @@ impl Entry {
             check: |config| build_node::<N>(config).map(drop),
             build: Some(build_node::<N>),
             schema: |g| g.subschema_for::<N::Config>(),
-            outputs: N::OUTPUTS,
+            outputs: |config| {
+                read_config::<N::Config>(config)
+                    .ok()
+                    .map(|c| N::outputs(&c))
+            },
+            inputs: N::INPUTS,
         }
     }
 
@@ -64,7 +74,8 @@ impl Entry {
             check: check_config::<T::Config>,
             build: None,
             schema: |g| g.subschema_for::<T::Config>(),
-            outputs: &[],
+            outputs: |_| Some(Vec::new()),
+            inputs: &[],
         }
     }
 }
