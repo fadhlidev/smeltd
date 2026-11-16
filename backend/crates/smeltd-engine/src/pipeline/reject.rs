@@ -167,7 +167,7 @@ mod tests {
         let col: ArrayRef = Arc::new(StringArray::from(vec!["a", "b"]));
         let schema = Schema::new_with_metadata(
             vec![Field::new("s", DataType::Utf8, true)],
-            std::collections::HashMap::from([("k".to_owned(), "v".to_owned())]),
+            arrow_schema::Metadata::new().with("k", "v"),
         );
         let b = RecordBatch::try_new(Arc::new(schema), vec![col]).expect("batch");
         let out = rejected_batch(&b, &[Rejection::new(1, "c", "m")]).expect("rejected");
