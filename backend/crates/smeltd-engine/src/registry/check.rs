@@ -42,6 +42,7 @@ impl Registry {
                 }
                 out.extend(self.check_ports(p));
                 out.extend(self.check_inputs(p));
+                out.extend(self.check_copies(p));
             }
             Definition::Workflow(w) => {
                 for (i, t) in w.tasks.iter().enumerate() {
@@ -143,6 +144,32 @@ impl Registry {
             }
         }
         out
+    }
+
+    /// Flags `copies` above 1 on node types that only work as one copy.
+    fn check_copies(&self, p: &Pipeline) -> Vec<Diagnostic> {
+        p.nodes
+            .iter()
+            .enumerate()
+            .filter(|(_, n)| {
+                n.copies > 1
+                    && self
+                        .nodes
+                        .get(n.node_type.as_str())
+                        .is_some_and(|e| e.single_copy)
+            })
+            .map(|(i, n)| {
+                Diagnostic::error(format!(
+                    "Node \"{}\" runs as a single copy. Remove \"copies\".",
+                    n.id
+                ))
+                .with_detail(format!(
+                    "`{}` nodes keep an order or read whole inputs, so copies would repeat or reorder records",
+                    n.node_type
+                ))
+                .at_path(KeyPath::root().key("nodes").index(i).key("copies"))
+            })
+            .collect()
     }
 
     /// Checks each link's `input` against its target node's named inputs.
@@ -371,6 +398,38 @@ mod tests {
                     "links[1].input"
                 ),
             ]
+        );
+    }
+
+    /// Single-copy node types refuse `copies` above 1.
+    #[test]
+    fn checks_copies() {
+        let src = |copies: u32| {
+            format!(
+                "apiVersion: smeltd/v1\nkind: Pipeline\nname: p\nnodes:\n  - {{ id: e, type: echo }}\n  - {{ id: a, type: append_streams, copies: {copies} }}\n  - {{ id: r, type: repeat, times: 1, copies: 4 }}\nlinks: [{{from: e, to: a, input: head}}, {{from: a, to: r}}]\n"
+            )
+        };
+        let check = |s: &str| {
+            let mut r = registry();
+            r.register_node::<crate::nodes::append_streams::AppendStreams>();
+            r.diagnose(&Definition::parse(s).expect("parses"))
+                .into_iter()
+                .filter(Diagnostic::is_error)
+                .map(|d| {
+                    (
+                        d.summary,
+                        d.location.path.map(|p| p.to_string()).unwrap_or_default(),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(check(&src(1)), []);
+        assert_eq!(
+            check(&src(2)),
+            [(
+                "Node \"a\" runs as a single copy. Remove \"copies\".".into(),
+                "nodes[1].copies".into()
+            )]
         );
     }
 

@@ -30,6 +30,10 @@ pub trait NodeSpec {
     /// with `input:`; links without it feed the main input. Every copy of the
     /// node receives the whole info stream.
     const INPUTS: &'static [&'static str] = &[];
+    /// True when the node only works as one copy, e.g. because it keeps an
+    /// order or reads whole info streams that copies would each repeat.
+    /// `copies` above 1 is then a definition error.
+    const SINGLE_COPY: bool = false;
 
     /// Output ports for this config. Defaults to [`NodeSpec::OUTPUTS`];
     /// override it when the ports depend on the config (e.g. one per switch case).

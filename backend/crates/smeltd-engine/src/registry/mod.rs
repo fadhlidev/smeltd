@@ -58,6 +58,8 @@ struct Entry {
     outputs: OutputsFn,
     /// Named extra inputs (nodes only, see [`NodeSpec::INPUTS`]).
     inputs: &'static [&'static str],
+    /// Whether the node refuses `copies` above 1 (see [`NodeSpec::SINGLE_COPY`]).
+    single_copy: bool,
 }
 
 impl Entry {
@@ -74,6 +76,7 @@ impl Entry {
                     .map(|c| N::outputs(&c))
             },
             inputs: N::INPUTS,
+            single_copy: N::SINGLE_COPY,
         }
     }
 
@@ -86,6 +89,7 @@ impl Entry {
             schema: |g| g.subschema_for::<T::Config>(),
             outputs: |_| Some(Vec::new()),
             inputs: &[],
+            single_copy: false,
         }
     }
 }
@@ -298,7 +302,14 @@ mod tests {
         let r = Registry::builtin();
         assert_eq!(
             r.node_types().collect::<Vec<_>>(),
-            ["generate_records", "write_to_log"]
+            [
+                "abort_pipeline",
+                "append_streams",
+                "data_grid",
+                "dummy",
+                "generate_records",
+                "write_to_log"
+            ]
         );
         assert_eq!(
             r.task_types().collect::<Vec<_>>(),

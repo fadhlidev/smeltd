@@ -1,6 +1,10 @@
 //! Built-in pipeline node types, one file each (config, implementation, tests).
 //! [`register`] adds them all to a registry.
 
+pub mod abort_pipeline;
+pub mod append_streams;
+pub mod data_grid;
+pub mod dummy;
 pub mod generate_records;
 pub mod write_to_log;
 
@@ -8,7 +12,11 @@ use crate::registry::Registry;
 
 /// Adds every built-in node type to `r`.
 pub(crate) fn register(r: &mut Registry) {
-    r.register_node::<generate_records::GenerateRecords>()
+    r.register_node::<abort_pipeline::AbortPipeline>()
+        .register_node::<append_streams::AppendStreams>()
+        .register_node::<data_grid::DataGrid>()
+        .register_node::<dummy::Dummy>()
+        .register_node::<generate_records::GenerateRecords>()
         .register_node::<write_to_log::WriteToLog>();
 }
 
@@ -69,3 +77,6 @@ pub(crate) mod testing {
         Ok(batches)
     }
 }
+
+#[cfg(test)]
+mod e2e_tests;
