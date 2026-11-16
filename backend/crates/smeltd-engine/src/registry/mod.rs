@@ -307,7 +307,9 @@ mod tests {
                 "append_streams",
                 "data_grid",
                 "dummy",
+                "filter_records",
                 "generate_records",
+                "switch",
                 "write_to_log"
             ]
         );

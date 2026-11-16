@@ -5,7 +5,10 @@ pub mod abort_pipeline;
 pub mod append_streams;
 pub mod data_grid;
 pub mod dummy;
+pub mod filter_records;
 pub mod generate_records;
+mod route;
+pub mod switch;
 pub mod write_to_log;
 
 use crate::registry::Registry;
@@ -16,7 +19,9 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<append_streams::AppendStreams>()
         .register_node::<data_grid::DataGrid>()
         .register_node::<dummy::Dummy>()
+        .register_node::<filter_records::FilterRecords>()
         .register_node::<generate_records::GenerateRecords>()
+        .register_node::<switch::Switch>()
         .register_node::<write_to_log::WriteToLog>();
 }
 

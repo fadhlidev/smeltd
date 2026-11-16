@@ -39,6 +39,14 @@ arrow-schema = "60"
 arrow-cast = { version = "60", default-features = false }
 # Row picking (`take`) to split rejected records off a batch.
 arrow-select = { version = "60", default-features = false }
+# Comparison kernels (`eq`, `lt`, ...) for record conditions.
+arrow-ord = { version = "60", default-features = false }
+# Boolean kernels (`and`, `or`, `not`, `is_null`) to combine conditions.
+arrow-arith = { version = "60", default-features = false }
+# Text kernels (`like`, `contains`, `regexp_is_match`) for record conditions.
+arrow-string = { version = "60", default-features = false }
+# Compiled once per node for `matches` conditions; already pulled in by arrow-string.
+regex = { version = "1.13", default-features = false, features = ["std", "unicode", "perf"] }
 # Multi-consumer queue: copies of a node share one input.
 async-channel = "2.5"
 # Date/time patterns (`%d/%m/%Y`); already pulled in by arrow.
@@ -60,6 +68,8 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 
 # test-only
 insta = { version = "1.49", features = ["json"] }
+# Property tests for parsers, conditions and conversions.
+proptest = "1.12"
 jsonschema = { version = "0.61", default-features = false }
 http-body-util = "0.1"
 tower = { version = "0.5", features = ["util"] }

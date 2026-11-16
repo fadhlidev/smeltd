@@ -233,6 +233,12 @@ impl Output {
         self.send_on(None, batch).await
     }
 
+    /// True when at least one link leaves from `port`, so a node can skip
+    /// preparing records nobody receives.
+    pub fn is_linked(&self, port: &str) -> bool {
+        self.links.iter().any(|l| l.port.as_deref() == Some(port))
+    }
+
     /// Like [`Output::send`], for the links leaving from the named `port`.
     pub async fn send_to(&mut self, port: &str, batch: RecordBatch) -> bool {
         self.send_on(Some(port), batch).await
@@ -332,6 +338,8 @@ mod tests {
         assert_eq!(ra.recv().await.ok().map(|b| b.num_rows()), Some(3));
         assert_eq!(rb.recv().await.ok().map(|b| b.num_rows()), Some(3));
         assert_eq!(ry.recv().await.ok().map(|b| b.num_rows()), Some(2));
+        assert!(out.is_linked("yes"));
+        assert!(!out.is_linked("no"));
         assert_eq!(stats.records_out(), 5);
         // No link on this port: an end node keeps going, and nothing is counted.
         assert!(out.send_to("no", batch(1)).await);

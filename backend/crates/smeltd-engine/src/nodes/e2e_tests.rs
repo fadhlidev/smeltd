@@ -65,3 +65,80 @@ async fn abort_fails_the_run() {
     assert_eq!(e.summary, "Too many.");
     assert_eq!(r.steps[1].status, StepStatus::Failed);
 }
+
+/// `filter_records` splits a grid by its condition; every record lands on
+/// exactly one port.
+#[tokio::test]
+async fn filter_splits_records() {
+    let r = run(
+        "[{ id: grid, type: data_grid, fields: [{ name: age, type: integer }],
+            rows: [[\"17\"], [\"30\"], [null], [\"18\"]] },
+          { id: adults, type: filter_records,
+            condition: { field: age, op: ge, value: 18 } },
+          { id: yes, type: dummy }, { id: no, type: dummy }]",
+        "[{ from: grid, to: adults }, { from: adults, port: \"true\", to: yes },
+          { from: adults, port: \"false\", to: no }]",
+    )
+    .await;
+    assert_eq!(r.status, RunStatus::Succeeded, "{:?}", r.first_error());
+    let c = counts(&r);
+    assert_eq!(c[1], ("adults", StepStatus::Succeeded, 4, 4));
+    assert_eq!(c[2], ("yes", StepStatus::Succeeded, 2, 0));
+    assert_eq!(c[3], ("no", StepStatus::Succeeded, 2, 0));
+}
+
+/// `switch` sends each record to its case's port, the rest to `default`;
+/// an unlinked case port drops its records.
+#[tokio::test]
+async fn switch_routes_records() {
+    let r = run(
+        "[{ id: gen, type: generate_records, limit: 3000, fields: [{ name: c, value: ID }] },
+          { id: grid, type: data_grid, fields: [{ name: c }], rows: [[NL], [US], [null]] },
+          { id: both, type: append_streams },
+          { id: sw, type: switch, field: c, cases: [
+              { port: asia, values: [ID, SG] }, { port: eu, values: [NL] }] },
+          { id: asia, type: dummy }, { id: other, type: dummy }]",
+        "[{ from: gen, to: both, input: head }, { from: grid, to: both, input: tail },
+          { from: both, to: sw }, { from: sw, port: asia, to: asia },
+          { from: sw, port: default, to: other }]",
+    )
+    .await;
+    assert_eq!(r.status, RunStatus::Succeeded, "{:?}", r.first_error());
+    let c = counts(&r);
+    assert_eq!(c[3], ("sw", StepStatus::Succeeded, 3003, 3002));
+    assert_eq!(c[4], ("asia", StepStatus::Succeeded, 3000, 0));
+    assert_eq!(c[5], ("other", StepStatus::Succeeded, 2, 0));
+}
+
+/// Validation knows the ports: `switch` lists its case ports and `default`,
+/// and a bad condition is reported before anything runs.
+#[test]
+fn validation_checks_ports_and_conditions() {
+    let load = |nodes: &str, links: &str| {
+        let src = format!(
+            "apiVersion: smeltd/v1\nkind: Pipeline\nname: p\nnodes: {nodes}\nlinks: {links}\n"
+        );
+        Registry::builtin()
+            .load(&src)
+            .err()
+            .map(|e| e.to_string())
+            .unwrap_or_default()
+    };
+    let bad_port = load(
+        "[{ id: g, type: generate_records, limit: 1 },
+          { id: sw, type: switch, field: c, cases: [{ port: a, values: [x] }] },
+          { id: d, type: dummy }]",
+        "[{ from: g, to: sw }, { from: sw, port: b, to: d }]",
+    );
+    assert!(bad_port.contains("\"b\""), "{bad_port}");
+    assert!(bad_port.contains("default"), "{bad_port}");
+    let bad_regex = load(
+        "[{ id: g, type: generate_records, limit: 1 },
+          { id: f, type: filter_records, condition: { field: x, op: matches, value: \"(\" } }]",
+        "[{ from: g, to: f }]",
+    );
+    assert!(
+        bad_regex.contains("not a valid regular expression"),
+        "{bad_regex}"
+    );
+}
