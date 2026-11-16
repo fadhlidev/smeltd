@@ -142,3 +142,24 @@ fn validation_checks_ports_and_conditions() {
         "{bad_regex}"
     );
 }
+
+/// `select_values` retypes a field; the bad record goes down the error link
+/// and the rest goes on renamed.
+#[tokio::test]
+async fn select_values_retypes_and_rejects() {
+    let r = run(
+        "[{ id: grid, type: data_grid, fields: [{ name: a }, { name: b }],
+            rows: [[\"1\", x], [\"oops\", y], [\"3\", z]] },
+          { id: tidy, type: select_values,
+            fields: [{ name: a, rename: n, type: integer }] },
+          { id: ok, type: dummy }, { id: bad, type: dummy }]",
+        "[{ from: grid, to: tidy }, { from: tidy, to: ok },
+          { from: tidy, to: bad, kind: error }]",
+    )
+    .await;
+    assert_eq!(r.status, RunStatus::Succeeded, "{:?}", r.first_error());
+    let c = counts(&r);
+    assert_eq!(c[1], ("tidy", StepStatus::Succeeded, 3, 2));
+    assert_eq!(c[2], ("ok", StepStatus::Succeeded, 2, 0));
+    assert_eq!(c[3], ("bad", StepStatus::Succeeded, 1, 0));
+}

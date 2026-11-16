@@ -8,6 +8,7 @@ pub mod dummy;
 pub mod filter_records;
 pub mod generate_records;
 mod route;
+pub mod select_values;
 pub mod switch;
 pub mod write_to_log;
 
@@ -21,6 +22,7 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<dummy::Dummy>()
         .register_node::<filter_records::FilterRecords>()
         .register_node::<generate_records::GenerateRecords>()
+        .register_node::<select_values::SelectValues>()
         .register_node::<switch::Switch>()
         .register_node::<write_to_log::WriteToLog>();
 }

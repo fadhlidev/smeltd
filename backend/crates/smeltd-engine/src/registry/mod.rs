@@ -309,6 +309,7 @@ mod tests {
                 "dummy",
                 "filter_records",
                 "generate_records",
+                "select_values",
                 "switch",
                 "write_to_log"
             ]
