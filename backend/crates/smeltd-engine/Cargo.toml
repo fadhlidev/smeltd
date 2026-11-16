@@ -18,7 +18,8 @@ arrow-schema.workspace = true
 arrow-cast.workspace = true
 arrow-select.workspace = true
 async-channel.workspace = true
-chrono.workspace = true
+chrono = { workspace = true, features = ["clock"] }
+uuid.workspace = true
 ssfmt.workspace = true
 format_num_pattern.workspace = true
 tokio.workspace = true

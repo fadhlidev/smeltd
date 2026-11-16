@@ -45,6 +45,16 @@ pub enum Command {
     Run {
         /// Definition file to run.
         file: PathBuf,
+        /// Value for `${NAME}`, as `NAME=VALUE`. Repeat for more. Wins over
+        /// the environment file and process environment variables.
+        #[arg(short = 'p', long = "param", value_name = "NAME=VALUE", value_parser = parse_param)]
+        params: Vec<(String, String)>,
+        /// Environment to use: reads `<project>/env/<NAME>.yaml`.
+        #[arg(short = 'e', long = "env", env = "SMELTD_ENV", value_name = "NAME")]
+        env: Option<String>,
+        /// Project folder (`${project.dir}`, home of `env/`).
+        #[arg(long, env = "SMELTD_PROJECT", default_value = ".")]
+        project: PathBuf,
     },
     /// Validate definition files without running them.
     Validate {
@@ -60,6 +70,19 @@ pub enum Command {
         #[arg(long, env = "SMELTD_BIND", default_value = "127.0.0.1:8080")]
         bind: SocketAddr,
     },
+}
+
+/// Splits a `--param` value at its first `=`.
+///
+/// # Errors
+/// A plain message when there is no `=` or the name is empty.
+fn parse_param(s: &str) -> Result<(String, String), String> {
+    match s.split_once('=') {
+        Some((name, value)) if !name.trim().is_empty() => {
+            Ok((name.trim().to_owned(), value.to_owned()))
+        }
+        _ => Err(format!("expected NAME=VALUE, got `{s}`")),
+    }
 }
 
 #[cfg(test)]
@@ -83,8 +106,49 @@ mod tests {
     #[test]
     fn parses_run() {
         let cli = parse(&["run", "a.pipeline.yaml"]).expect("parse");
-        assert!(matches!(cli.command, Command::Run { file } if file.ends_with("a.pipeline.yaml")));
+        assert!(
+            matches!(cli.command, Command::Run { file, params, .. } if file.ends_with("a.pipeline.yaml") && params.is_empty())
+        );
         assert!(parse(&["run"]).is_err());
+    }
+
+    /// `--param` repeats and splits at the first `=`; `--env` and `--project`
+    /// are read too.
+    #[test]
+    fn parses_run_values() {
+        let cli = parse(&[
+            "run",
+            "a.yaml",
+            "-p",
+            "A=1",
+            "--param",
+            "B=x=y",
+            "--param",
+            "C=",
+            "--env",
+            "dev",
+            "--project",
+            "/proj",
+        ])
+        .expect("parse");
+        let Command::Run {
+            params,
+            env,
+            project,
+            ..
+        } = cli.command
+        else {
+            panic!("run");
+        };
+        let pairs: Vec<(&str, &str)> = params
+            .iter()
+            .map(|(a, b)| (a.as_str(), b.as_str()))
+            .collect();
+        assert_eq!(pairs, [("A", "1"), ("B", "x=y"), ("C", "")]);
+        assert_eq!(env.as_deref(), Some("dev"));
+        assert_eq!(project, PathBuf::from("/proj"));
+        assert!(parse(&["run", "a.yaml", "-p", "novalue"]).is_err());
+        assert!(parse(&["run", "a.yaml", "-p", "=1"]).is_err());
     }
 
     /// `validate` takes one or more files and rejects none.

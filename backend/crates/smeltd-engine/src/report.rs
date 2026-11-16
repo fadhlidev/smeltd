@@ -56,6 +56,8 @@ pub struct StepReport {
 /// output of `smeltd run`.
 #[derive(Debug, Clone, Serialize)]
 pub struct RunReport {
+    /// Unique id of the run (`${run.id}`).
+    pub run_id: String,
     /// Name of the definition that ran.
     pub name: String,
     /// `"pipeline"` or `"workflow"`.
@@ -110,6 +112,7 @@ mod tests {
     #[test]
     fn serialises_to_stable_json() {
         let report = RunReport {
+            run_id: "r1".into(),
             name: "demo".into(),
             kind: "pipeline",
             status: RunStatus::Failed,
@@ -119,7 +122,7 @@ mod tests {
         assert_eq!(
             serde_json::to_value(&report).expect("serialise"),
             serde_json::json!({
-                "name": "demo", "kind": "pipeline", "status": "failed", "duration_ms": 3,
+                "run_id": "r1", "name": "demo", "kind": "pipeline", "status": "failed", "duration_ms": 3,
                 "steps": [{
                     "id": "a", "type": "t", "status": "failed", "records_in": 0,
                     "records_out": 2, "records_error": 1, "duration_ms": 1,

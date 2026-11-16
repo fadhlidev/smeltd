@@ -26,6 +26,7 @@ use serde::de::{self, Deserializer};
 use serde::{Deserialize, Serialize};
 use smeltd_core::{Diagnostic, KeyPath, ValueType};
 
+use crate::vars::is_identifier;
 use crate::{shape, suggest};
 
 /// Keys of the full form. Any of them (or a close typo) selects the full form.
@@ -100,6 +101,66 @@ impl<'de> Deserialize<'de> for Param {
     }
 }
 
+impl Param {
+    /// Turns a value given for parameter `name` into the declared type.
+    /// Text (from the command line, an environment file or an environment
+    /// variable) is parsed for numbers and booleans; scalars become text for
+    /// text-like types; `null` fits every type.
+    ///
+    /// # Errors
+    /// A plain problem, without location, when the value can't be read as the
+    /// declared type.
+    pub fn accept(
+        &self,
+        name: &str,
+        v: serde_json::Value,
+    ) -> Result<serde_json::Value, Diagnostic> {
+        coerce(self.ty, v).map_err(|v| {
+            Diagnostic::error(format!(
+                "Parameter \"{name}\" must be {}, but it is {}.",
+                type_wording(self.ty),
+                json_wording(&v)
+            ))
+            .with_detail(format!(
+                "param `{name}`: `{v}` is not a valid {}",
+                type_name(self.ty)
+            ))
+        })
+    }
+}
+
+/// [`Param::accept`] without the wording: the converted value, or the
+/// original back when it doesn't fit.
+fn coerce(ty: ValueType, v: serde_json::Value) -> Result<serde_json::Value, serde_json::Value> {
+    use serde_json::Value as J;
+    let text = |s: &str| s.trim().to_owned();
+    match (ty, v) {
+        (_, J::Null) => Ok(J::Null),
+        (ValueType::Json, J::String(s)) => Ok(serde_json::from_str(&s).unwrap_or(J::String(s))),
+        (ValueType::Integer, J::String(s)) => text(&s)
+            .parse::<i64>()
+            .map(J::from)
+            .map_err(|_| J::String(s)),
+        (ValueType::Number, J::String(s)) => text(&s)
+            .parse::<f64>()
+            .ok()
+            .and_then(serde_json::Number::from_f64)
+            .map(J::Number)
+            .ok_or(J::String(s)),
+        (ValueType::Boolean, J::String(s)) => match text(&s).as_str() {
+            "true" => Ok(J::Bool(true)),
+            "false" => Ok(J::Bool(false)),
+            _ => Err(J::String(s)),
+        },
+        (
+            ValueType::String | ValueType::Date | ValueType::Timestamp | ValueType::Binary,
+            v @ (J::Number(_) | J::Bool(_)),
+        ) => Ok(J::String(v.to_string())),
+        (ty, v) if default_fits(ty, &v) => Ok(v),
+        (_, v) => Err(v),
+    }
+}
+
 /// Reads one parameter declaration. Problem paths are relative to the parameter.
 ///
 /// # Errors
@@ -136,7 +197,15 @@ pub(crate) fn check_params(params: &BTreeMap<String, Param>) -> Vec<Diagnostic> 
     let mut out = Vec::new();
     for (name, p) in params {
         let at = KeyPath::root().key("params").key(name);
-        if !is_identifier(name) {
+        if crate::vars::BUILTINS.contains(&name.as_str()) {
+            out.push(
+                Diagnostic::error(format!(
+                    "\"{name}\" is a built-in variable, so it can't be a parameter name. Pick another name."
+                ))
+                .with_detail(format!("param `{name}`: name is reserved for `${{{name}}}`"))
+                .at_path(at.clone()),
+            );
+        } else if !is_identifier(name) {
             out.push(
                 Diagnostic::error(format!(
                     "\"{name}\" can't be used as a parameter name. Use letters, digits and \"_\", and don't start with a digit."
@@ -169,15 +238,6 @@ pub(crate) fn check_params(params: &BTreeMap<String, Param>) -> Vec<Diagnostic> 
         }
     }
     out
-}
-
-/// True for names usable in `${NAME}`: an ASCII letter or `_`, then letters, digits or `_`.
-fn is_identifier(name: &str) -> bool {
-    let mut chars = name.chars();
-    chars
-        .next()
-        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
-        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
 /// Shape check of a default against its declared type.
@@ -397,6 +457,48 @@ R: { type: integer, required: true }\n_x1: y";
             );
         }
         assert_eq!(errs("1A: x\n2B: y").len(), 2);
+    }
+
+    /// Built-in names like `today` are reserved.
+    #[test]
+    fn rejects_builtin_names() {
+        assert_eq!(
+            errs("today: x"),
+            [
+                "\"today\" is a built-in variable, so it can't be a parameter name. Pick another name."
+            ]
+        );
+    }
+
+    /// Given values are read as the declared type.
+    #[test]
+    fn accepts_values_as_their_type() {
+        let p = |ty: &str| {
+            parse(&format!("A: {{ type: {ty} }}"))
+                .remove("A")
+                .expect("A")
+        };
+        let ok = |ty: &str, v: serde_json::Value| p(ty).accept("A", v).expect("fits");
+        assert_eq!(ok("integer", json!(" 7 ")), json!(7));
+        assert_eq!(ok("integer", json!(7)), json!(7));
+        assert_eq!(ok("number", json!("1.5")), json!(1.5));
+        assert_eq!(ok("boolean", json!("true")), json!(true));
+        assert_eq!(ok("boolean", json!("false")), json!(false));
+        assert_eq!(ok("string", json!(5)), json!("5"));
+        assert_eq!(ok("date", json!(true)), json!("true"));
+        assert_eq!(ok("json", json!("[1]")), json!([1]));
+        assert_eq!(ok("json", json!("plain")), json!("plain"));
+        assert_eq!(ok("big_number", json!("1.25")), json!("1.25"));
+        assert_eq!(ok("integer", json!(null)), json!(null));
+        let bad = |ty: &str, v| p(ty).accept("A", v).expect_err("bad").summary;
+        assert_eq!(
+            bad("integer", json!("x")),
+            "Parameter \"A\" must be a whole number, but it is the text \"x\"."
+        );
+        assert!(bad("number", json!("nan?")).contains("a number"));
+        assert!(bad("boolean", json!("yes")).contains("true or false"));
+        assert!(bad("string", json!([1])).contains("a list"));
+        assert!(bad("integer", json!(1.5)).contains("the number 1.5"));
     }
 
     /// An empty map is fine.

@@ -1,22 +1,42 @@
-//! Run execution endpoint. It delegates to [`smeltd_engine::run`] so API runs
-//! and CLI runs behave identically.
+//! Run execution endpoint. It delegates to [`smeltd_engine::run_with`] so API
+//! runs and CLI runs behave identically.
 
+use std::collections::BTreeMap;
+
+use axum::extract::Query;
 use axum::routing::post;
 use axum::{Json, Router};
-use smeltd_engine::{Registry, RunReport};
+use smeltd_engine::{Registry, RunContext, RunReport};
 use tokio_util::sync::CancellationToken;
 
 use crate::error::ApiError;
 
 /// Checks the YAML body like `/validate` does, runs it, and returns the report.
-/// If the client goes away the run's tasks are dropped with the request.
-async fn create_run(body: String) -> Result<Json<RunReport>, ApiError> {
+/// Query parameters are the run's values for `${NAME}` (`?ROWS=10`), like
+/// `smeltd run --param`. If the client goes away the run's tasks are dropped
+/// with the request.
+async fn create_run(
+    Query(params): Query<BTreeMap<String, String>>,
+    body: String,
+) -> Result<Json<RunReport>, ApiError> {
     let registry = Registry::builtin();
     let def = registry.load(&body)?;
+    let ctx = RunContext::new().with_params(
+        params
+            .into_iter()
+            .map(|(k, v)| (k, serde_json::Value::String(v))),
+    );
     let cancel = CancellationToken::new();
-    Ok(Json(
-        smeltd_engine::run_with(&registry, &def, &cancel).await?,
-    ))
+    let report = smeltd_engine::run_with(&registry, &def, &ctx, &cancel)
+        .await
+        .map_err(|e| match e {
+            smeltd_core::Error::InvalidDefinition(mut ds) => {
+                smeltd_spec::source::fill_locations(&body, &mut ds);
+                smeltd_core::Error::InvalidDefinition(ds)
+            }
+            other => other,
+        })?;
+    Ok(Json(report))
 }
 
 /// Routes mounted under `/api/v1`.
@@ -38,6 +58,24 @@ mod tests {
         assert_eq!(body["status"], "succeeded");
         assert_eq!(body["kind"], "pipeline");
         assert_eq!(body["steps"][1]["records_in"], 3, "{body}");
+    }
+
+    /// Query parameters fill `${NAME}`; a missing required one is a 422 at
+    /// its line.
+    #[tokio::test]
+    async fn query_values_fill_params() {
+        let doc = PIPELINE.replace("limit: 3", "limit: '${N}'").replace(
+            "nodes:",
+            "params:\n  N: { type: integer, required: true }\nnodes:",
+        );
+        let (status, body) = call(Method::POST, "/api/v1/runs?N=5", &doc).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["steps"][1]["records_in"], 5, "{body}");
+        let (status, body) = call(Method::POST, "/api/v1/runs", &doc).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        let issue = &body["error"]["issues"][0];
+        assert_eq!(issue["location"]["path"], "params.N", "{body}");
+        assert!(issue["location"]["line"].is_u64(), "{body}");
     }
 
     /// A node config problem is caught before running, with its place in the file.

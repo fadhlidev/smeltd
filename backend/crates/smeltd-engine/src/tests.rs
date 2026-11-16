@@ -27,7 +27,13 @@ fn registry() -> Registry {
 
 /// Runs `def` with [`registry`] and a fresh cancel token.
 async fn go(def: &Definition) -> Result<RunReport> {
-    run_with(&registry(), def, &CancellationToken::new()).await
+    run_with(&registry(), def, &quiet(), &CancellationToken::new()).await
+}
+
+/// Run context without process environment variables, so tests don't depend
+/// on the machine.
+fn quiet() -> RunContext {
+    RunContext::new().with_process_env(std::iter::empty::<(String, String)>())
 }
 
 /// Records flow source to sink through a pass-through, and every step counts them.
@@ -110,7 +116,7 @@ async fn failing_copy_fails_the_node() {
         "[{ id: gen, type: generate_records, limit: 10 }, { id: bad, type: fail, copies: 3 }]",
         "[{ from: gen, to: bad }]",
     );
-    let report = run_with(&r, &def, &CancellationToken::new())
+    let report = run_with(&r, &def, &quiet(), &CancellationToken::new())
         .await
         .expect("run");
     assert_eq!(report.steps[1].status, StepStatus::Failed);
@@ -129,7 +135,7 @@ async fn error_link_catches_rejected_records() {
         "[{ from: gen, to: check }, { from: check, to: good },
           { from: check, to: bad, kind: error }]",
     );
-    let report = run_with(&r, &def, &CancellationToken::new())
+    let report = run_with(&r, &def, &quiet(), &CancellationToken::new())
         .await
         .expect("run");
     assert_eq!(
@@ -156,7 +162,7 @@ async fn rejection_without_error_link_fails_the_run() {
           { id: good, type: echo }]",
         "[{ from: gen, to: check }, { from: check, to: good }]",
     );
-    let report = run_with(&r, &def, &CancellationToken::new())
+    let report = run_with(&r, &def, &quiet(), &CancellationToken::new())
         .await
         .expect("run");
     assert_eq!(report.status, RunStatus::Failed);
@@ -246,7 +252,7 @@ async fn failure_cancels_the_rest() {
           { id: bad, type: fail }, { id: slow, type: echo }]",
         "[{ from: gen, to: bad }, { from: gen, to: slow }]",
     );
-    let report = run_with(&r, &def, &CancellationToken::new())
+    let report = run_with(&r, &def, &quiet(), &CancellationToken::new())
         .await
         .expect("run");
     assert_eq!(report.status, RunStatus::Failed);
@@ -271,7 +277,9 @@ async fn cancels_on_request() {
         tokio::time::sleep(Duration::from_millis(20)).await;
         stopper.cancel();
     });
-    let report = run_with(&registry(), &def, &cancel).await.expect("run");
+    let report = run_with(&registry(), &def, &quiet(), &cancel)
+        .await
+        .expect("run");
     assert_eq!(report.status, RunStatus::Cancelled);
     assert!(
         report
@@ -320,4 +328,68 @@ async fn checks_before_running() {
     };
     let d = ds.iter().next().expect("one problem");
     assert_eq!(d.summary, "Node \"a\": Missing \"limit\".");
+}
+
+/// Pipeline with a `ROWS` integer parameter feeding the generator's limit.
+fn with_rows_param(param: &str) -> Definition {
+    raw(&format!(
+        "apiVersion: smeltd/v1\nkind: Pipeline\nname: p\nparams:\n  ROWS: {param}\n\
+         nodes:\n  - {{ id: g, type: generate_records, limit: '${{ROWS}}' }}\n  - {{ id: l, type: write_to_log }}\n\
+         links: [{{ from: g, to: l }}]\n"
+    ))
+}
+
+/// `${NAME}` in a config takes the parameter's default, or the value given
+/// for the run, converted to the declared type.
+#[tokio::test]
+async fn expands_variables_in_configs() {
+    let def = with_rows_param("{ type: integer, default: 3 }");
+    let report = go(&def).await.expect("run");
+    assert_eq!(report.steps[1].records_in, 3);
+    let ctx = quiet().with_params([("ROWS".to_owned(), serde_json::json!("7"))]);
+    let report = run_with(&registry(), &def, &ctx, &CancellationToken::new())
+        .await
+        .expect("run");
+    assert_eq!(report.steps[1].records_in, 7);
+    assert_eq!(report.run_id, ctx.run_id);
+}
+
+/// A value that doesn't fit the config after expansion is reported at its key.
+#[tokio::test]
+async fn checks_configs_after_expansion() {
+    let def = with_rows_param("{ type: integer, required: true }");
+    let Err(Error::InvalidDefinition(ds)) = go(&def).await else {
+        panic!("missing required param expected");
+    };
+    let d = ds.first_error().expect("error");
+    assert!(d.summary.contains("\"ROWS\" is required"), "{}", d.summary);
+    let def = with_rows_param("'-1'");
+    let Err(Error::InvalidDefinition(ds)) = go(&def).await else {
+        panic!("bad limit expected");
+    };
+    let d = ds.first_error().expect("error");
+    assert_eq!(
+        d.location.path.as_ref().map(ToString::to_string).as_deref(),
+        Some("nodes[0].limit")
+    );
+}
+
+/// A reference nobody gives a value fails before anything runs.
+#[tokio::test]
+async fn unknown_variable_fails_the_run() {
+    let def = pipeline("[{ id: l, type: write_to_log, level: '${LEVEL}' }]", "[]");
+    let Err(Error::InvalidDefinition(ds)) = go(&def).await else {
+        panic!("missing variable expected");
+    };
+    let d = ds.first_error().expect("error");
+    assert!(
+        d.summary
+            .starts_with("Node \"l\": \"${LEVEL}\" has no value."),
+        "{}",
+        d.summary
+    );
+    assert_eq!(
+        d.location.path.as_ref().map(ToString::to_string).as_deref(),
+        Some("nodes[0].level")
+    );
 }

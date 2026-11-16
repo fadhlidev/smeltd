@@ -1,0 +1,188 @@
+//! Values for `${...}` references in step configs, and the per-run context
+//! they come from.
+//!
+//! A `${NAME}` takes the first value found in this order:
+//! 1. the value given for the run (`smeltd run --param NAME=...`, API query),
+//! 2. the environment file (`env/<name>.yaml`) chosen for the run,
+//! 3. the process environment,
+//! 4. the parameter's `default`.
+//!
+//! Declared parameters are converted to their type; a required parameter with
+//! no value stops the run. Built-ins (`${run.id}`, `${today}`, ...) can't be
+//! overridden. Parsing lives in [`smeltd_spec::vars`]; this module only
+//! decides values.
+
+mod expand;
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+use chrono::{DateTime, FixedOffset, Local};
+use serde_json::Value;
+
+pub(crate) use expand::{awaits_value, prepare};
+
+/// Everything a run's `${...}` references can read, besides the definition.
+#[derive(Debug, Clone)]
+pub struct RunContext {
+    /// Unique id of this run (time-ordered UUID v7), also in the report.
+    pub run_id: String,
+    /// When the run started, in local time. `${today}` is its date.
+    started: DateTime<FixedOffset>,
+    /// Values given for the run, by name. Highest priority.
+    params: BTreeMap<String, Value>,
+    /// Name of the chosen environment (`${env.name}`), if any.
+    env_name: Option<String>,
+    /// Variables of the chosen environment file.
+    env_vars: BTreeMap<String, Value>,
+    /// Process environment variables.
+    process_env: BTreeMap<String, String>,
+    /// Project folder (`${project.dir}`), if known.
+    project_dir: Option<PathBuf>,
+}
+
+impl Default for RunContext {
+    /// Same as [`RunContext::new`].
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl RunContext {
+    /// A new run: fresh id, started now, reading the process environment, no
+    /// given values and no environment file.
+    pub fn new() -> Self {
+        Self {
+            run_id: uuid::Uuid::now_v7().to_string(),
+            started: Local::now().fixed_offset(),
+            params: BTreeMap::new(),
+            env_name: None,
+            env_vars: BTreeMap::new(),
+            process_env: std::env::vars().collect(),
+            project_dir: None,
+        }
+    }
+
+    /// Sets the values given for this run (they win over everything else).
+    #[must_use]
+    pub fn with_params(mut self, params: impl IntoIterator<Item = (String, Value)>) -> Self {
+        self.params = params.into_iter().collect();
+        self
+    }
+
+    /// Chooses an environment: its name and the variables of its file.
+    #[must_use]
+    pub fn with_env(mut self, name: impl Into<String>, vars: BTreeMap<String, Value>) -> Self {
+        self.env_name = Some(name.into());
+        self.env_vars = vars;
+        self
+    }
+
+    /// Replaces the process environment (tests, or callers that filter it).
+    #[must_use]
+    pub fn with_process_env(mut self, vars: impl IntoIterator<Item = (String, String)>) -> Self {
+        self.process_env = vars.into_iter().collect();
+        self
+    }
+
+    /// Sets the project folder.
+    #[must_use]
+    pub fn with_project_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.project_dir = Some(dir.into());
+        self
+    }
+
+    /// Sets the start time (tests: makes `${today}` predictable).
+    #[must_use]
+    pub fn with_started(mut self, started: DateTime<FixedOffset>) -> Self {
+        self.started = started;
+        self
+    }
+
+    /// The value of built-in `name` for a run of `run_name`, or `None` when
+    /// it isn't a built-in or has no value for this run (no project, no
+    /// environment).
+    fn builtin(&self, name: &str, run_name: &str) -> Option<Value> {
+        let date = self.started.date_naive();
+        let text = match name {
+            "run.id" => self.run_id.clone(),
+            "run.name" => run_name.to_owned(),
+            "run.started" => self.started.to_rfc3339(),
+            "today" => date.format("%Y-%m-%d").to_string(),
+            "yesterday" => date.pred_opt()?.format("%Y-%m-%d").to_string(),
+            "project.dir" => self.project_dir.as_ref()?.to_string_lossy().into_owned(),
+            "env.name" => self.env_name.clone()?,
+            _ => return None,
+        };
+        Some(Value::String(text))
+    }
+
+    /// The value given for `name` from outside the definition: run value,
+    /// then environment file, then process environment.
+    fn given(&self, name: &str) -> Option<Value> {
+        self.params
+            .get(name)
+            .or_else(|| self.env_vars.get(name))
+            .cloned()
+            .or_else(|| self.process_env.get(name).cloned().map(Value::String))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    /// A context with a fixed start and nothing from the process.
+    fn ctx() -> RunContext {
+        let started = DateTime::parse_from_rfc3339("2026-03-01T08:30:00+07:00").expect("time");
+        RunContext::new()
+            .with_process_env([("P".to_owned(), "proc".to_owned())])
+            .with_started(started)
+    }
+
+    /// Built-ins read the run; project and environment ones need a value.
+    #[test]
+    fn builtins() {
+        let c = ctx();
+        let b = |c: &RunContext, n| c.builtin(n, "demo");
+        assert_eq!(b(&c, "today"), Some(json!("2026-03-01")));
+        assert_eq!(b(&c, "yesterday"), Some(json!("2026-02-28")));
+        assert_eq!(
+            b(&c, "run.started"),
+            Some(json!("2026-03-01T08:30:00+07:00"))
+        );
+        assert_eq!(b(&c, "run.name"), Some(json!("demo")));
+        assert_eq!(b(&c, "run.id"), Some(json!(c.run_id)));
+        assert_eq!(b(&c, "project.dir"), None);
+        assert_eq!(b(&c, "env.name"), None);
+        assert_eq!(b(&c, "nope"), None);
+        let c = c.with_project_dir("/p").with_env("dev", BTreeMap::new());
+        assert_eq!(b(&c, "project.dir"), Some(json!("/p")));
+        assert_eq!(b(&c, "env.name"), Some(json!("dev")));
+    }
+
+    /// Run values beat the environment file, which beats the process.
+    #[test]
+    fn given_values_in_order() {
+        let env = BTreeMap::from([("E".to_owned(), json!(1)), ("P".to_owned(), json!(2))]);
+        let c = ctx()
+            .with_env("dev", env)
+            .with_params([("E".to_owned(), json!("run"))]);
+        assert_eq!(c.given("E"), Some(json!("run")));
+        assert_eq!(c.given("P"), Some(json!(2)));
+        let c = ctx();
+        assert_eq!(c.given("P"), Some(json!("proc")));
+        assert_eq!(c.given("X"), None);
+    }
+
+    /// Every run gets its own time-ordered id.
+    #[test]
+    fn run_ids_are_unique_v7() {
+        let (a, b) = (RunContext::default(), RunContext::new());
+        assert_ne!(a.run_id, b.run_id);
+        let id = uuid::Uuid::parse_str(&a.run_id).expect("uuid");
+        assert_eq!(id.get_version_num(), 7);
+    }
+}

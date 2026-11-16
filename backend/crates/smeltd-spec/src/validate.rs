@@ -18,6 +18,7 @@ use crate::graph::check_graph;
 use crate::model::Definition;
 use crate::params::check_params;
 use crate::suggest;
+use crate::vars::check_templates;
 
 /// The words a kind uses for its parts, so messages read naturally for both.
 struct Terms {
@@ -55,6 +56,7 @@ impl Definition {
         if let Self::Pipeline(p) = self {
             out.extend(check_copies(p));
         }
+        out.extend(check_templates(self));
         let ids = unique_ids(&v);
         let refs = check_references(&v);
         let sound = ids.is_empty() && refs.is_empty();

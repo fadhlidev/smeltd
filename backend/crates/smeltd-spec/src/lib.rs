@@ -9,8 +9,10 @@
 //! structural checks and `graph` the graph-shape rules it calls.
 //! Problems are reported as [`smeltd_core::Diagnostic`]s: [`shape`] words serde
 //! errors for humans, [`suggest`] adds "did you mean" hints and [`source`]
-//! maps key paths back to lines and columns.
+//! maps key paths back to lines and columns. [`vars`] reads `${...}` references
+//! in step configs.
 
+pub mod env_file;
 mod graph;
 pub mod load;
 pub mod model;
@@ -19,6 +21,7 @@ pub mod shape;
 pub mod source;
 pub mod suggest;
 pub mod validate;
+pub mod vars;
 
 pub use model::{
     Definition, Edge, EdgeCondition, Link, LinkKind, Movement, Node, Pipeline, Task, Workflow,

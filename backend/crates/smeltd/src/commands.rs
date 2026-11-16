@@ -22,7 +22,19 @@ pub async fn dispatch(
     err: &mut impl Write,
 ) -> anyhow::Result<()> {
     match command {
-        Command::Run { file } => run(&file, out, err).await,
+        Command::Run {
+            file,
+            params,
+            env,
+            project,
+        } => {
+            let opts = RunOptions {
+                params,
+                env,
+                project,
+            };
+            run(&file, &opts, out, err).await
+        }
         Command::Validate { files } => validate(&files, out, err),
         Command::Schema => schema(out),
         Command::Serve { bind } => {
@@ -31,11 +43,65 @@ pub async fn dispatch(
     }
 }
 
-/// Loads `file`, runs it, and prints the report as pretty JSON. If the file
-/// has problems, every one is written to `err` before failing. Ctrl-C cancels
-/// the run; the report then says `cancelled`. A failed run prints its report
-/// too, then fails with the first step error.
-async fn run(file: &Path, out: &mut impl Write, err: &mut impl Write) -> anyhow::Result<()> {
+/// Where a run's `${...}` values come from, as given on the command line.
+#[derive(Debug, Default)]
+struct RunOptions {
+    /// `--param NAME=VALUE` pairs.
+    params: Vec<(String, String)>,
+    /// `--env NAME`: reads `<project>/env/<NAME>.yaml`.
+    env: Option<String>,
+    /// `--project DIR`.
+    project: PathBuf,
+}
+
+impl RunOptions {
+    /// The run context: given values, the environment file if any, the
+    /// process environment and the project folder.
+    ///
+    /// # Errors
+    /// The environment file can't be read ([`Error::Io`]) or has problems
+    /// ([`Error::InvalidDefinition`]); the path is returned for reporting.
+    fn context(&self) -> Result<smeltd_engine::RunContext, (PathBuf, Error)> {
+        let project = std::path::absolute(&self.project).unwrap_or_else(|_| self.project.clone());
+        let given = self
+            .params
+            .iter()
+            .map(|(k, v)| (k.clone(), serde_json::Value::String(v.clone())));
+        let mut ctx = smeltd_engine::RunContext::new()
+            .with_params(given)
+            .with_project_dir(&project);
+        if let Some(name) = &self.env {
+            let path = project.join("env").join(format!("{name}.yaml"));
+            let src = std::fs::read_to_string(&path).map_err(|e| (path.clone(), e.into()))?;
+            let vars = smeltd_spec::env_file::parse_env_file(&src)
+                .map_err(|ds| (path.clone(), Error::InvalidDefinition(ds)))?;
+            ctx = ctx.with_env(name, vars);
+        }
+        Ok(ctx)
+    }
+}
+
+/// Loads `file`, runs it with the values from `opts`, and prints the report
+/// as pretty JSON. If the file has problems, every one is written to `err`
+/// (with its line) before failing. Ctrl-C cancels the run; the report then
+/// says `cancelled`. A failed run prints its report too, then fails with the
+/// first step error.
+async fn run(
+    file: &Path,
+    opts: &RunOptions,
+    out: &mut impl Write,
+    err: &mut impl Write,
+) -> anyhow::Result<()> {
+    let ctx = match opts.context() {
+        Ok(ctx) => ctx,
+        Err((path, Error::InvalidDefinition(ds))) => {
+            render::issues(&path, &ds, err)?;
+            anyhow::bail!("{} can't be used: {}", path.display(), render::counts(&ds))
+        }
+        Err((path, e)) => {
+            return Err(e).with_context(|| format!("Can't read {}", path.display()));
+        }
+    };
     let registry = Registry::builtin();
     let cancel = tokio_util::sync::CancellationToken::new();
     let on_ctrl_c = cancel.clone();
@@ -46,7 +112,9 @@ async fn run(file: &Path, out: &mut impl Write, err: &mut impl Write) -> anyhow:
     });
     let result = match std::fs::read_to_string(file) {
         Ok(src) => match registry.load(&src) {
-            Ok(def) => smeltd_engine::run_with(&registry, &def, &cancel).await,
+            Ok(def) => smeltd_engine::run_with(&registry, &def, &ctx, &cancel)
+                .await
+                .map_err(|e| with_lines(e, &src)),
             Err(e) => Err(e),
         },
         Err(e) => Err(e.into()),
@@ -69,6 +137,17 @@ async fn run(file: &Path, out: &mut impl Write, err: &mut impl Write) -> anyhow:
             anyhow::bail!("{} can't run: {}", file.display(), render::counts(&ds))
         }
         Err(e) => Err(e).with_context(|| format!("Can't run {}", file.display())),
+    }
+}
+
+/// Adds line and column to the problems of a run error, from the file's text.
+fn with_lines(e: Error, src: &str) -> Error {
+    match e {
+        Error::InvalidDefinition(mut ds) => {
+            smeltd_spec::source::fill_locations(src, &mut ds);
+            Error::InvalidDefinition(ds)
+        }
+        other => other,
     }
 }
 
@@ -138,6 +217,19 @@ mod tests {
         path
     }
 
+    /// `run FILE` with `--param` pairs and no environment.
+    fn run_cmd(file: PathBuf, params: &[(&str, &str)]) -> Command {
+        Command::Run {
+            file,
+            params: params
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect(),
+            env: None,
+            project: ".".into(),
+        }
+    }
+
     /// Runs `dispatch` and returns its result plus captured stdout and stderr.
     async fn capture(command: Command) -> (anyhow::Result<()>, String, String) {
         let (mut out, mut err) = (Vec::new(), Vec::new());
@@ -149,10 +241,7 @@ mod tests {
     /// `run` prints a JSON report with status `succeeded`.
     #[tokio::test]
     async fn run_prints_report() {
-        let (result, out, _) = capture(Command::Run {
-            file: example("hello.pipeline.yaml"),
-        })
-        .await;
+        let (result, out, _) = capture(run_cmd(example("hello.pipeline.yaml"), &[])).await;
         result.expect("run");
         let json: serde_json::Value = serde_json::from_str(&out).expect("json");
         assert_eq!(json["status"], "succeeded");
@@ -166,7 +255,7 @@ mod tests {
             "cfg.pipeline.yaml",
             "apiVersion: smeltd/v1\nkind: Pipeline\nname: p\nnodes:\n  - { id: g, type: generate_records }\n",
         );
-        let (result, _, err) = capture(Command::Run { file: file.clone() }).await;
+        let (result, _, err) = capture(run_cmd(file.clone(), &[])).await;
         assert!(result.is_err());
         assert!(
             err.starts_with("error: Node \"g\": Missing \"limit\"."),
@@ -178,10 +267,7 @@ mod tests {
     /// Workflows can't run yet and say so.
     #[tokio::test]
     async fn run_workflow_is_not_supported_yet() {
-        let (result, _, _) = capture(Command::Run {
-            file: example("hello.workflow.yaml"),
-        })
-        .await;
+        let (result, _, _) = capture(run_cmd(example("hello.workflow.yaml"), &[])).await;
         let msg = format!("{:#}", result.expect_err("workflow"));
         assert!(msg.contains("Can't run"), "{msg}");
     }
@@ -189,10 +275,7 @@ mod tests {
     /// `run` on a missing file names the file in the error chain.
     #[tokio::test]
     async fn run_missing_file_has_context() {
-        let (result, _, _) = capture(Command::Run {
-            file: "nope.yaml".into(),
-        })
-        .await;
+        let (result, _, _) = capture(run_cmd("nope.yaml".into(), &[])).await;
         assert!(format!("{:#}", result.expect_err("missing")).contains("Can't run nope.yaml"));
     }
 
@@ -203,7 +286,7 @@ mod tests {
             "bad.pipeline.yaml",
             "apiVersion: v0\nkind: Pipeline\nname: p\nnodes: []\n",
         );
-        let (result, out, err) = capture(Command::Run { file: file.clone() }).await;
+        let (result, out, err) = capture(run_cmd(file.clone(), &[])).await;
         let msg = result.expect_err("bad").to_string();
         assert!(msg.ends_with("can't run: 1 error"), "{msg}");
         assert!(out.is_empty());
@@ -216,6 +299,59 @@ mod tests {
             "{err}"
         );
         assert!(err.contains("  cause: unsupported apiVersion"), "{err}");
+    }
+
+    /// Pipeline whose generator limit is the `ROWS` parameter.
+    const ROWS: &str = "apiVersion: smeltd/v1\nkind: Pipeline\nname: p\nparams:\n  ROWS: { type: integer, required: true }\nnodes:\n  - { id: g, type: generate_records, limit: '${ROWS}' }\n  - { id: l, type: write_to_log }\nlinks: [{ from: g, to: l }]\n";
+
+    /// `--param` values reach the configs; a missing required one points at
+    /// its line.
+    #[tokio::test]
+    async fn run_uses_params() {
+        let file = temp("rows.pipeline.yaml", ROWS);
+        let (result, out, _) = capture(run_cmd(file.clone(), &[("ROWS", "4")])).await;
+        result.expect("run");
+        let json: serde_json::Value = serde_json::from_str(&out).expect("json");
+        assert_eq!(json["steps"][1]["records_in"], 4);
+        assert!(json["run_id"].as_str().is_some_and(|s| s.len() == 36));
+        let (result, _, err) = capture(run_cmd(file.clone(), &[])).await;
+        assert!(result.is_err());
+        assert!(
+            err.starts_with("error: Parameter \"ROWS\" is required."),
+            "{err}"
+        );
+        assert!(err.contains(&format!("{}:5:", file.display())), "{err}");
+    }
+
+    /// `--env` reads `<project>/env/<name>.yaml`; a missing or broken file is
+    /// reported with its path.
+    #[tokio::test]
+    async fn run_reads_env_file() {
+        let file = temp("envrows.pipeline.yaml", ROWS);
+        let project = file.parent().expect("dir").join("proj");
+        std::fs::create_dir_all(project.join("env")).expect("dir");
+        std::fs::write(project.join("env/dev.yaml"), "ROWS: 2\n").expect("write");
+        std::fs::write(project.join("env/bad.yaml"), "1x: 2\n").expect("write");
+        let cmd = |env: &str| Command::Run {
+            file: file.clone(),
+            params: vec![],
+            env: Some(env.to_owned()),
+            project: project.clone(),
+        };
+        let (result, out, _) = capture(cmd("dev")).await;
+        result.expect("run");
+        let json: serde_json::Value = serde_json::from_str(&out).expect("json");
+        assert_eq!(json["steps"][1]["records_in"], 2);
+        let (result, _, err) = capture(cmd("bad")).await;
+        let msg = result.expect_err("bad").to_string();
+        assert!(msg.contains("bad.yaml can't be used: 1 error"), "{msg}");
+        assert!(err.contains("bad.yaml:1:"), "{err}");
+        let (result, _, _) = capture(cmd("nope")).await;
+        let msg = format!("{:#}", result.expect_err("missing"));
+        assert!(
+            msg.contains("Can't read") && msg.contains("nope.yaml"),
+            "{msg}"
+        );
     }
 
     /// `validate` prints one `ok` line per valid file.

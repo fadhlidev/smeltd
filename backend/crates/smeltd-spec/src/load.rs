@@ -106,7 +106,7 @@ fn unreachable_load() -> smeltd_core::Error {
 
 /// One YAML syntax error as a diagnostic: the library's user-facing wording,
 /// its position, and the developer wording as detail.
-fn syntax(e: &serde_saphyr::Error) -> Diagnostic {
+pub(crate) fn syntax(e: &serde_saphyr::Error) -> Diagnostic {
     let plain = e.without_snippet().to_string();
     let user = e.render_with_formatter(&serde_saphyr::UserMessageFormatter);
     let mut d = Diagnostic::error(format!(

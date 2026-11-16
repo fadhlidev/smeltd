@@ -9,6 +9,7 @@ use smeltd_core::{Diagnostic, Diagnostics, KeyPath, Result};
 use smeltd_spec::{Definition, LinkKind, Pipeline, source, suggest};
 
 use super::Registry;
+use crate::vars::awaits_value;
 
 impl Registry {
     /// Every problem in `def`: structure and graph first, then step types,
@@ -31,6 +32,11 @@ impl Registry {
                 for (i, n) in p.nodes.iter().enumerate() {
                     let at = KeyPath::root().key("nodes").index(i);
                     if let Err(d) = self.check_node_config(&n.id, &n.node_type, &n.config) {
+                        // A key holding `${...}` is checked by the run, once
+                        // its value is known.
+                        if awaits_value(&n.config, &d) {
+                            continue;
+                        }
                         out.push(d.under(&at));
                     }
                 }
@@ -41,6 +47,9 @@ impl Registry {
                 for (i, t) in w.tasks.iter().enumerate() {
                     let at = KeyPath::root().key("tasks").index(i);
                     if let Err(d) = self.check_task_config(&t.id, &t.task_type, &t.config) {
+                        if awaits_value(&t.config, &d) {
+                            continue;
+                        }
                         out.push(d.under(&at));
                     }
                 }

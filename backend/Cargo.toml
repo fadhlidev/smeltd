@@ -43,6 +43,8 @@ arrow-select = { version = "60", default-features = false }
 async-channel = "2.5"
 # Date/time patterns (`%d/%m/%Y`); already pulled in by arrow.
 chrono = { version = "0.4", default-features = false, features = ["alloc"] }
+# Run ids (`${run.id}`): v7 is time-ordered, so ids sort by start time.
+uuid = { version = "1.29", features = ["v7"] }
 # Spreadsheet-style number masks (`#,##0.00`) for writing numbers as text.
 ssfmt = { version = "0.1.2", default-features = false }
 # Reads numbers written with custom decimal/thousands separators.
