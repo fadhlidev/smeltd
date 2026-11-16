@@ -117,6 +117,60 @@ async fn failing_copy_fails_the_node() {
     assert_eq!(report.status, RunStatus::Failed);
 }
 
+/// Rejected records leave through the error link with their error fields;
+/// the rest go on as normal and the run succeeds.
+#[tokio::test]
+async fn error_link_catches_rejected_records() {
+    let mut r = registry();
+    r.register_node::<test_steps::RejectOdd>();
+    let def = pipeline(
+        "[{ id: gen, type: generate_records, limit: 10, fields: [{ name: x, value: hi }] },
+          { id: check, type: reject_odd, copies: 2 },
+          { id: good, type: echo }, { id: bad, type: echo }]",
+        "[{ from: gen, to: check }, { from: check, to: good },
+          { from: check, to: bad, kind: error }]",
+    );
+    let report = run_with(&r, &def, &CancellationToken::new())
+        .await
+        .expect("run");
+    assert_eq!(
+        report.status,
+        RunStatus::Succeeded,
+        "{:?}",
+        report.first_error()
+    );
+    let check = &report.steps[1];
+    assert_eq!(
+        (check.records_in, check.records_out, check.records_error),
+        (10, 5, 5)
+    );
+    assert_eq!(report.steps[2].records_in, 5);
+    assert_eq!(report.steps[3].records_in, 5);
+}
+
+/// Without an error link a rejected record fails the node and the run.
+#[tokio::test]
+async fn rejection_without_error_link_fails_the_run() {
+    let mut r = registry();
+    r.register_node::<test_steps::RejectOdd>();
+    let def = pipeline(
+        "[{ id: gen, type: generate_records, limit: 10 }, { id: check, type: reject_odd },
+          { id: good, type: echo }]",
+        "[{ from: gen, to: check }, { from: check, to: good }]",
+    );
+    let report = run_with(&r, &def, &CancellationToken::new())
+        .await
+        .expect("run");
+    assert_eq!(report.status, RunStatus::Failed);
+    let err = report.first_error().expect("error");
+    assert_eq!(err.location.step.as_deref(), Some("check"));
+    assert!(
+        err.summary.starts_with("5 records failed"),
+        "{}",
+        err.summary
+    );
+}
+
 /// Two upstream nodes feed one input; it ends once both are done.
 #[tokio::test]
 async fn fans_in() {

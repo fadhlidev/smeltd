@@ -8,11 +8,15 @@
 //! A run ends when every node has returned. The first node that fails cancels
 //! the rest, and so does the caller's [`CancellationToken`].
 //!
+//! Records a node rejects go down its error links (`kind: error`) with the
+//! error fields added; a node that rejects records without one fails.
+//!
 //! Modules: [`node`] has the [`Node`] trait, [`io`] the channel ends and record
-//! counters a node works with.
+//! counters a node works with, [`reject`] the rejected-record format.
 
 pub mod io;
 mod node;
+pub mod reject;
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -24,6 +28,7 @@ use tokio_util::sync::CancellationToken;
 
 pub use io::{Input, NodeIo, Output, Stats};
 pub use node::{BATCH_ROWS, LINK_CAPACITY, Node, NodeFuture};
+pub use reject::{ERROR_CODE, ERROR_FIELD, ERROR_MESSAGE, Rejection};
 
 use crate::registry::Registry;
 use crate::report::{StepReport, StepStatus};
@@ -135,6 +140,7 @@ pub(crate) async fn execute(
                 status,
                 records_in: stats.records_in(),
                 records_out: stats.records_out(),
+                records_error: stats.records_error(),
                 duration_ms: millis(took),
                 error,
             }
@@ -164,20 +170,16 @@ fn build(registry: &Registry, p: &Pipeline) -> Result<Vec<Vec<Box<dyn Node>>>> {
     }
 }
 
-/// Creates one bounded queue per node that has incoming main links, shared by
-/// the node's copies, and connects every main link's sender to every copy of
-/// its source node. Returns each node's copies, in order.
-///
-/// Error links are not wired yet: no node rejects records so far.
+/// Creates one bounded queue per node that has incoming links, shared by the
+/// node's copies, and connects every link's sender to every copy of its source
+/// node: main links as outputs, error links as error outputs. Returns each
+/// node's copies, in order.
 fn wire(p: &Pipeline, stats: &[Arc<Stats>]) -> Vec<Vec<NodeIo>> {
     let index = |id: &str| p.nodes.iter().position(|n| n.id == id);
     let mut senders = Vec::with_capacity(p.nodes.len());
     let mut receivers = Vec::with_capacity(p.nodes.len());
     for n in &p.nodes {
-        let fed = p
-            .links
-            .iter()
-            .any(|l| l.kind == LinkKind::Main && l.to == n.id);
+        let fed = p.links.iter().any(|l| l.to == n.id);
         let (tx, rx) = if fed {
             let (tx, rx) = async_channel::bounded(LINK_CAPACITY);
             (Some(tx), Some(rx))
@@ -197,14 +199,17 @@ fn wire(p: &Pipeline, stats: &[Arc<Stats>]) -> Vec<Vec<NodeIo>> {
                 .collect()
         })
         .collect();
-    for l in p.links.iter().filter(|l| l.kind == LinkKind::Main) {
+    for l in &p.links {
         // Links were checked before running, so both ends exist.
         let (Some(from), Some(to)) = (index(&l.from), index(&l.to)) else {
             continue;
         };
         if let Some(tx) = &senders[to] {
             for out in &mut outputs[from] {
-                out.connect(l.port.as_deref(), tx.clone());
+                match l.kind {
+                    LinkKind::Main => out.connect(l.port.as_deref(), tx.clone()),
+                    LinkKind::Error => out.connect_error(tx.clone()),
+                }
             }
         }
     }

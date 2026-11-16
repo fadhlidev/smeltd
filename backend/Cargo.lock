@@ -1676,6 +1676,7 @@ dependencies = [
  "arrow-array",
  "arrow-cast",
  "arrow-schema",
+ "arrow-select",
  "async-channel",
  "chrono",
  "format_num_pattern",

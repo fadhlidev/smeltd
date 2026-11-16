@@ -10,7 +10,7 @@ use serde::Deserialize;
 use smeltd_core::Diagnostic;
 
 use super::{NodeSpec, Registry, TaskSpec};
-use crate::pipeline::{Node, NodeFuture, NodeIo};
+use crate::pipeline::{Node, NodeFuture, NodeIo, Rejection};
 
 /// Forwards every batch it receives.
 pub struct PassThrough;
@@ -145,6 +145,48 @@ impl Node for Failing {
     /// Returns an error straight away.
     fn run(self: Box<Self>, _: NodeIo) -> NodeFuture {
         Box::pin(async { Err(Diagnostic::error("This node always fails.")) })
+    }
+}
+
+/// Node that rejects every odd row of each batch and forwards the even ones
+/// (not in [`registry`], like [`Fail`]).
+pub struct RejectOdd;
+
+/// Runnable [`RejectOdd`].
+struct OddRejecter;
+
+impl Node for OddRejecter {
+    /// Splits each batch into even rows (sent on) and odd rows (rejected).
+    fn run(self: Box<Self>, mut io: NodeIo) -> NodeFuture {
+        Box::pin(async move {
+            while let Some(b) = io.input.recv().await {
+                let rows = b.num_rows();
+                let even: Vec<u32> = (0..rows).step_by(2).map(|i| i as u32).collect();
+                let odd: Vec<Rejection> = (1..rows)
+                    .step_by(2)
+                    .map(|i| Rejection::new(i, "odd", "odd row"))
+                    .collect();
+                let keep = arrow_select::take::take_record_batch(
+                    &b,
+                    &arrow_array::UInt32Array::from(even),
+                )
+                .map_err(|e| Diagnostic::error("take").with_detail(e.to_string()))?;
+                if !io.output.reject(&b, &odd).await? || !io.output.send(keep).await {
+                    break;
+                }
+            }
+            Ok(())
+        })
+    }
+}
+
+impl NodeSpec for RejectOdd {
+    const TYPE: &'static str = "reject_odd";
+    type Config = FailConfig;
+
+    /// Always builds.
+    fn build(_: Self::Config) -> Result<Box<dyn Node>, Diagnostic> {
+        Ok(Box::new(OddRejecter))
     }
 }
 

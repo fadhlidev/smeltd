@@ -6,7 +6,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use arrow_array::RecordBatch;
 use async_channel::{Receiver, Sender};
+use smeltd_core::Diagnostic;
 use smeltd_spec::Movement;
+
+use super::reject::{Rejection, rejected_batch, uncaught};
 
 /// Records that went in and out of one node. Updated by [`Input`] and
 /// [`Output`], read by the executor once the node is done.
@@ -16,6 +19,8 @@ pub struct Stats {
     records_in: AtomicU64,
     /// Records sent, counted once per batch however many links receive it.
     records_out: AtomicU64,
+    /// Records rejected down an error link.
+    records_error: AtomicU64,
 }
 
 impl Stats {
@@ -27,6 +32,11 @@ impl Stats {
     /// Records sent so far.
     pub fn records_out(&self) -> u64 {
         self.records_out.load(Ordering::Relaxed)
+    }
+
+    /// Records rejected so far.
+    pub fn records_error(&self) -> u64 {
+        self.records_error.load(Ordering::Relaxed)
     }
 
     /// Adds `n` to a counter. Relaxed is enough: totals are read after the
@@ -90,6 +100,8 @@ pub struct Output {
     movement: Movement,
     /// Turn counter for [`Movement::Distribute`].
     turn: usize,
+    /// Error links; every one gets every rejected batch.
+    errors: Vec<OutLink>,
     /// Counter for `records_out`.
     stats: Arc<Stats>,
 }
@@ -101,6 +113,7 @@ impl Output {
             links: Vec::new(),
             movement,
             turn: 0,
+            errors: Vec::new(),
             stats,
         }
     }
@@ -112,6 +125,48 @@ impl Output {
             tx,
             open: true,
         });
+    }
+
+    /// Adds an error link.
+    pub(crate) fn connect_error(&mut self, tx: Sender<RecordBatch>) {
+        self.errors.push(OutLink {
+            port: None,
+            tx,
+            open: true,
+        });
+    }
+
+    /// Sends the `rows` of `batch` the node could not handle down every error
+    /// link, with the error fields added (see [`super::reject`]). Rejected
+    /// records count as errors, not as output. Returns `false` when error links
+    /// exist but none is listening any more. An empty `rows` sends nothing.
+    ///
+    /// # Errors
+    /// When the node has no error link (the rejection fails the node, naming
+    /// the first problem), or a rejection points past the batch.
+    pub async fn reject(
+        &mut self,
+        batch: &RecordBatch,
+        rows: &[Rejection],
+    ) -> Result<bool, Diagnostic> {
+        if rows.is_empty() {
+            return Ok(true);
+        }
+        if self.errors.is_empty() {
+            return Err(uncaught(rows));
+        }
+        let rejected = rejected_batch(batch, rows)?;
+        let mut delivered = false;
+        for link in &mut self.errors {
+            if link.open && link.tx.send(rejected.clone()).await.is_err() {
+                link.open = false;
+            }
+            delivered |= link.open;
+        }
+        if delivered {
+            Stats::add(&self.stats.records_error, rows.len());
+        }
+        Ok(delivered)
     }
 
     /// Sends `batch` to every link of the single output, waiting while a
@@ -205,6 +260,7 @@ mod tests {
     use arrow_array::{ArrayRef, Int64Array};
 
     use super::*;
+    use crate::pipeline::reject::{ERROR_CODE, ERROR_FIELD, ERROR_MESSAGE};
 
     /// One-column batch with `n` rows.
     fn batch(n: i64) -> RecordBatch {
@@ -261,6 +317,115 @@ mod tests {
         assert!(input.recv().await.is_none());
         assert_eq!(stats.records_in(), 4);
         assert!(Input::new(None, stats).recv().await.is_none());
+    }
+
+    /// Text values of column `name`, nulls as `None`.
+    fn texts(b: &RecordBatch, name: &str) -> Vec<Option<String>> {
+        let col = b.column_by_name(name).expect("column");
+        let col = col
+            .as_any()
+            .downcast_ref::<arrow_array::StringArray>()
+            .expect("utf8");
+        col.iter().map(|v| v.map(str::to_owned)).collect()
+    }
+
+    /// Rejected rows go down every error link with the three error fields
+    /// added, and are counted as errors, not as output.
+    #[tokio::test]
+    async fn rejects_to_error_links() {
+        let stats = Arc::new(Stats::default());
+        let mut out = Output::new(Movement::Distribute, stats.clone());
+        let (e1, r1) = async_channel::bounded(4);
+        let (e2, r2) = async_channel::bounded(4);
+        out.connect_error(e1);
+        out.connect_error(e2);
+        let rows = [
+            Rejection::new(1, "bad_value", "not a number").on_field("n"),
+            Rejection::new(3, "too_big", "over the limit"),
+        ];
+        assert_eq!(out.reject(&batch(4), &rows).await, Ok(true));
+        for rx in [r1, r2] {
+            let got = rx.try_recv().expect("rejected batch");
+            assert_eq!(got.num_rows(), 2);
+            let n = got
+                .column(0)
+                .as_any()
+                .downcast_ref::<Int64Array>()
+                .expect("n");
+            assert_eq!(n.values(), &[1, 3]);
+            assert_eq!(
+                texts(&got, ERROR_CODE),
+                [Some("bad_value".into()), Some("too_big".into())]
+            );
+            assert_eq!(
+                texts(&got, ERROR_MESSAGE),
+                [Some("not a number".into()), Some("over the limit".into())]
+            );
+            assert_eq!(texts(&got, ERROR_FIELD), [Some("n".into()), None]);
+        }
+        assert_eq!((stats.records_out(), stats.records_error()), (0, 2));
+        // Nothing to reject: no batch is sent.
+        assert_eq!(out.reject(&batch(4), &[]).await, Ok(true));
+    }
+
+    /// Records rejected twice keep one set of error fields, holding the latest error.
+    #[tokio::test]
+    async fn rejecting_again_replaces_error_fields() {
+        let mut out = Output::new(Movement::Copy, Arc::default());
+        let (e, r) = async_channel::bounded(4);
+        out.connect_error(e);
+        let first = [Rejection::new(0, "a", "first")];
+        out.reject(&batch(1), &first).await.expect("first");
+        let once = r.try_recv().expect("batch");
+        out.reject(&once, &[Rejection::new(0, "b", "second")])
+            .await
+            .expect("second");
+        let twice = r.try_recv().expect("batch");
+        assert_eq!(twice.num_columns(), 4, "{:?}", twice.schema());
+        assert_eq!(texts(&twice, ERROR_CODE), [Some("b".into())]);
+    }
+
+    /// Without an error link a rejection is a node failure that names the
+    /// first problem; a closed error link means nobody listens any more.
+    #[tokio::test]
+    async fn rejecting_without_error_link_fails() {
+        let stats = Arc::new(Stats::default());
+        let mut out = Output::new(Movement::Copy, stats.clone());
+        let rows = [
+            Rejection::new(0, "bad_value", "\"n\" is not a number").on_field("n"),
+            Rejection::new(1, "bad_value", "x"),
+        ];
+        let err = out.reject(&batch(2), &rows).await.expect_err("no link");
+        assert_eq!(
+            err.summary,
+            "2 records failed and there is no error link to catch them. First problem: \"n\" is not a number"
+        );
+        assert_eq!(
+            err.detail.as_deref(),
+            Some("error_code=bad_value, error_field=n, row 0 of the batch")
+        );
+        assert_eq!(stats.records_error(), 0);
+
+        let (e, r) = async_channel::bounded(4);
+        out.connect_error(e);
+        drop(r);
+        assert_eq!(out.reject(&batch(2), &rows[..1]).await, Ok(false));
+    }
+
+    /// A rejection pointing past the batch is a bug in the node, reported as such.
+    #[tokio::test]
+    async fn rejecting_a_missing_row_fails() {
+        let mut out = Output::new(Movement::Copy, Arc::default());
+        let (e, _r) = async_channel::bounded(4);
+        out.connect_error(e);
+        let err = out
+            .reject(&batch(2), &[Rejection::new(5, "x", "y")])
+            .await
+            .expect_err("out of range");
+        assert_eq!(
+            err.summary,
+            "This node rejected a record that does not exist."
+        );
     }
 
     /// With distribute, links take turns and a closed link is skipped.

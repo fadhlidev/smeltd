@@ -37,6 +37,8 @@ arrow-array = "60"
 arrow-schema = "60"
 # Value formatting for log and preview output.
 arrow-cast = { version = "60", default-features = false }
+# Row picking (`take`) to split rejected records off a batch.
+arrow-select = { version = "60", default-features = false }
 # Multi-consumer queue: copies of a node share one input.
 async-channel = "2.5"
 # Date/time patterns (`%d/%m/%Y`); already pulled in by arrow.

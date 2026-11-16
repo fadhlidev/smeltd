@@ -43,6 +43,8 @@ pub struct StepReport {
     pub records_in: u64,
     /// Records sent.
     pub records_out: u64,
+    /// Records rejected down an error link.
+    pub records_error: u64,
     /// Wall time from start to end of the step.
     pub duration_ms: u64,
     /// Why the step failed, worded for the user.
@@ -98,6 +100,7 @@ mod tests {
             status,
             records_in: 0,
             records_out: 2,
+            records_error: 1,
             duration_ms: 1,
             error: (status == StepStatus::Failed).then(|| Diagnostic::error("boom")),
         }
@@ -119,7 +122,7 @@ mod tests {
                 "name": "demo", "kind": "pipeline", "status": "failed", "duration_ms": 3,
                 "steps": [{
                     "id": "a", "type": "t", "status": "failed", "records_in": 0,
-                    "records_out": 2, "duration_ms": 1,
+                    "records_out": 2, "records_error": 1, "duration_ms": 1,
                     "error": { "severity": "error", "summary": "boom" }
                 }]
             })
