@@ -36,7 +36,7 @@ pub use node::{BATCH_ROWS, LINK_CAPACITY, Node, NodeFuture};
 pub use reject::{ERROR_CODE, ERROR_FIELD, ERROR_MESSAGE, Rejection};
 
 use crate::registry::Registry;
-use crate::report::{StepReport, StepStatus};
+use crate::report::{StepReport, StepStatus, throughput};
 
 /// How one node's task ended. Variants are ordered from best to worst.
 enum Outcome {
@@ -146,6 +146,12 @@ pub(crate) async fn execute(
                 records_in: stats.records_in(),
                 records_out: stats.records_out(),
                 records_error: stats.records_error(),
+                records_per_sec: throughput(
+                    stats.records_in(),
+                    stats.records_out(),
+                    stats.records_error(),
+                    took,
+                ),
                 duration_ms: millis(took),
                 error,
             }

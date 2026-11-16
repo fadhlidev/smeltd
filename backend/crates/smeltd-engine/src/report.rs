@@ -1,5 +1,7 @@
 //! Run outcome types returned by the engine and serialised by the API and CLI.
 
+use std::time::Duration;
+
 use serde::Serialize;
 use smeltd_core::Diagnostic;
 
@@ -45,11 +47,26 @@ pub struct StepReport {
     pub records_out: u64,
     /// Records rejected down an error link.
     pub records_error: u64,
+    /// Records handled per second of the step's wall time: the busier of
+    /// records in and records out + error (so sources and end nodes both
+    /// show a rate), one decimal. 0 when the step took no measurable time.
+    pub records_per_sec: f64,
     /// Wall time from start to end of the step.
     pub duration_ms: u64,
     /// Why the step failed, worded for the user.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<Diagnostic>,
+}
+
+/// [`StepReport::records_per_sec`] from a step's counters and wall time.
+pub fn throughput(records_in: u64, records_out: u64, records_error: u64, took: Duration) -> f64 {
+    let secs = took.as_secs_f64();
+    if secs == 0.0 {
+        return 0.0;
+    }
+    #[allow(clippy::cast_precision_loss)] // Counts beyond 2^53 lose only digits nobody reads.
+    let records = records_in.max(records_out.saturating_add(records_error)) as f64;
+    (records / secs * 10.0).round() / 10.0
 }
 
 /// Summary of one run. This is the JSON body of `POST /api/v1/runs` and the
@@ -103,6 +120,7 @@ mod tests {
             records_in: 0,
             records_out: 2,
             records_error: 1,
+            records_per_sec: 2500.5,
             duration_ms: 1,
             error: (status == StepStatus::Failed).then(|| Diagnostic::error("boom")),
         }
@@ -125,7 +143,8 @@ mod tests {
                 "run_id": "r1", "name": "demo", "kind": "pipeline", "status": "failed", "duration_ms": 3,
                 "steps": [{
                     "id": "a", "type": "t", "status": "failed", "records_in": 0,
-                    "records_out": 2, "records_error": 1, "duration_ms": 1,
+                    "records_out": 2, "records_error": 1, "records_per_sec": 2500.5,
+                    "duration_ms": 1,
                     "error": { "severity": "error", "summary": "boom" }
                 }]
             })
@@ -138,6 +157,19 @@ mod tests {
             report.first_error().map(|d| d.summary.as_str()),
             Some("boom")
         );
+    }
+
+    /// Rate uses the busier side of the node and the exact wall time.
+    #[test]
+    #[allow(clippy::float_cmp)] // Rounded to one decimal, so exact.
+    fn rate_per_second() {
+        assert_eq!(throughput(1000, 0, 0, Duration::from_millis(500)), 2000.0);
+        assert_eq!(throughput(10, 7, 2, Duration::from_secs(1)), 10.0);
+        assert_eq!(throughput(0, 30, 3, Duration::from_secs(2)), 16.5);
+        assert_eq!(throughput(3, 0, 0, Duration::from_micros(1500)), 2000.0);
+        assert_eq!(throughput(1, 0, 0, Duration::from_secs(3)), 0.3);
+        assert_eq!(throughput(5, 5, 0, Duration::ZERO), 0.0);
+        assert_eq!(throughput(0, 0, 0, Duration::from_secs(1)), 0.0);
     }
 
     /// Failure beats cancellation, which beats success.

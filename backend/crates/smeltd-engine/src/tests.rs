@@ -106,6 +106,9 @@ async fn copies_share_the_input() {
     let mid = &report.steps[1];
     assert_eq!((mid.records_in, mid.records_out), (100_000, 100_000));
     assert_eq!(report.steps[2].records_in, 100_000);
+    for s in &report.steps {
+        assert!(s.records_per_sec > 0.0, "{}: {}", s.id, s.records_per_sec);
+    }
 }
 
 /// One failing copy fails the node and the run.
