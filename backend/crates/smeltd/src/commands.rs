@@ -13,6 +13,7 @@ use smeltd_engine::Registry;
 use smeltd_engine::secrets::{Secrets, StoreLocation};
 
 use crate::cli::{Command, SecretCommand};
+use crate::exit::{Exit, Failure};
 use crate::render;
 
 /// Runs one parsed subcommand. `store` is where the secret store lives;
@@ -108,7 +109,7 @@ fn definition_dir(file: &Path) -> PathBuf {
 /// as pretty JSON. If the file has problems, every one is written to `err`
 /// (with its line) before failing. Ctrl-C cancels the run; the report then
 /// says `cancelled`. A failed run prints its report too, then fails with the
-/// first step error.
+/// first step error. Exit codes are set as described in [`crate::exit`].
 async fn run(
     file: &Path,
     opts: &RunOptions,
@@ -119,7 +120,8 @@ async fn run(
         Ok(ctx) => ctx.with_definition_dir(definition_dir(file)),
         Err((path, Error::InvalidDefinition(ds))) => {
             render::issues(&path, &ds, err)?;
-            anyhow::bail!("{} can't be used: {}", path.display(), render::counts(&ds))
+            let msg = format!("{} can't be used: {}", path.display(), render::counts(&ds));
+            return Err(Failure::error(Exit::Invalid, msg));
         }
         Err((path, e)) if path == opts.store.file => {
             return Err(e)
@@ -129,7 +131,6 @@ async fn run(
             return Err(e).with_context(|| format!("Can't read {}", path.display()));
         }
     };
-    let registry = Registry::builtin();
     let cancel = tokio_util::sync::CancellationToken::new();
     let on_ctrl_c = cancel.clone();
     let ctrl_c = tokio::spawn(async move {
@@ -137,31 +138,54 @@ async fn run(
             on_ctrl_c.cancel();
         }
     });
+    let result = run_until(file, &ctx, &cancel, out, err).await;
+    ctrl_c.abort();
+    result
+}
+
+/// Body of [`run`] once the context is ready: loads, runs until done or
+/// `cancel`, prints the report and turns its status into the result.
+async fn run_until(
+    file: &Path,
+    ctx: &smeltd_engine::RunContext,
+    cancel: &tokio_util::sync::CancellationToken,
+    out: &mut impl Write,
+    err: &mut impl Write,
+) -> anyhow::Result<()> {
+    let registry = Registry::builtin();
     let result = match std::fs::read_to_string(file) {
         Ok(src) => match registry.load(&src) {
-            Ok(def) => smeltd_engine::run_with(&registry, &def, &ctx, &cancel)
+            Ok(def) => smeltd_engine::run_with(&registry, &def, ctx, cancel)
                 .await
                 .map_err(|e| with_lines(e, &src)),
             Err(e) => Err(e),
         },
         Err(e) => Err(e.into()),
     };
-    ctrl_c.abort();
     match result {
         Ok(report) => {
             writeln!(out, "{}", serde_json::to_string_pretty(&report)?)?;
             match (report.status, report.first_error()) {
                 (smeltd_engine::RunStatus::Succeeded, _) => Ok(()),
+                (smeltd_engine::RunStatus::Cancelled, _) => Err(Failure::error(
+                    Exit::Cancelled,
+                    format!("{} was cancelled.", file.display()),
+                )),
                 (_, Some(d)) => {
                     render::issues(file, &std::iter::once(d.clone()).collect(), err)?;
-                    anyhow::bail!("{} failed: {}", file.display(), d.summary)
+                    let msg = format!("{} failed: {}", file.display(), d.summary);
+                    Err(Failure::error(Exit::Failed, msg))
                 }
-                (status, None) => anyhow::bail!("{} {status:?}", file.display()),
+                (_, None) => Err(Failure::error(
+                    Exit::Failed,
+                    format!("{} failed.", file.display()),
+                )),
             }
         }
         Err(Error::InvalidDefinition(ds)) => {
             render::issues(file, &ds, err)?;
-            anyhow::bail!("{} can't run: {}", file.display(), render::counts(&ds))
+            let msg = format!("{} can't run: {}", file.display(), render::counts(&ds));
+            Err(Failure::error(Exit::Invalid, msg))
         }
         Err(e) => Err(e).with_context(|| format!("Can't run {}", file.display())),
     }
@@ -248,7 +272,8 @@ fn validate(files: &[PathBuf], out: &mut impl Write, err: &mut impl Write) -> an
         !files.is_empty(),
         "No files given. Pass one or more definition files."
     );
-    let mut failed = 0;
+    // Unreadable files exit 1, files with problems 2.
+    let (mut failed, mut unreadable) = (0, 0);
     for file in files {
         let src = match std::fs::read_to_string(file) {
             Ok(src) => src,
@@ -259,6 +284,7 @@ fn validate(files: &[PathBuf], out: &mut impl Write, err: &mut impl Write) -> an
                     file.display()
                 )?;
                 failed += 1;
+                unreadable += 1;
                 continue;
             }
         };
@@ -270,13 +296,20 @@ fn validate(files: &[PathBuf], out: &mut impl Write, err: &mut impl Write) -> an
             writeln!(out, "ok  {}", file.display())?;
         }
     }
-    anyhow::ensure!(
-        failed == 0,
+    if failed == 0 {
+        return Ok(());
+    }
+    let msg = format!(
         "{failed} of {} file{} can't be used. See the problems above.",
         files.len(),
         if files.len() == 1 { "" } else { "s" }
     );
-    Ok(())
+    let exit = if unreadable == failed {
+        Exit::Failed
+    } else {
+        Exit::Invalid
+    };
+    Err(Failure::error(exit, msg))
 }
 
 #[cfg(test)]
@@ -387,6 +420,48 @@ mod tests {
         assert_eq!(definition_dir(Path::new("/a/w.yaml")), Path::new("/a"));
     }
 
+    /// A cancelled run prints its report and exits 130.
+    #[tokio::test]
+    async fn run_cancelled_exits_130() {
+        let file = temp(
+            "cancel.pipeline.yaml",
+            "apiVersion: smeltd/v1\nkind: Pipeline\nname: p\nnodes:\n  - { id: g, type: generate_records, limit: 100000000 }\n  - { id: l, type: write_to_log }\nlinks: [{ from: g, to: l }]\n",
+        );
+        let cancel = tokio_util::sync::CancellationToken::new();
+        cancel.cancel();
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let ctx = smeltd_engine::RunContext::new();
+        let result = run_until(&file, &ctx, &cancel, &mut out, &mut err).await;
+        assert_eq!(crate::exit::code(&result), 130);
+        assert!(
+            result
+                .expect_err("cancelled")
+                .to_string()
+                .ends_with("was cancelled.")
+        );
+        let report: serde_json::Value = serde_json::from_slice(&out).expect("json");
+        assert_eq!(report["status"], "cancelled");
+    }
+
+    /// A run whose step fails exits 1 and names the step's problem.
+    #[tokio::test]
+    async fn run_failed_exits_1() {
+        let file = temp(
+            "fails.workflow.yaml",
+            "apiVersion: smeltd/v1\nkind: Workflow\nname: w\ntasks:\n  - { id: s, type: start }\n  - { id: a, type: abort, message: stop }\nedges: [{ from: s, to: a }]\n",
+        );
+        let (result, out, err) = capture(run_cmd(file.clone(), &[])).await;
+        assert_eq!(crate::exit::code(&result), 1);
+        assert!(
+            result
+                .expect_err("failed")
+                .to_string()
+                .ends_with("failed: stop")
+        );
+        assert!(out.contains("\"failed\""), "{out}");
+        assert!(err.starts_with("error: stop"), "{err}");
+    }
+
     /// `run` on a missing file names the file in the error chain.
     #[tokio::test]
     async fn run_missing_file_has_context() {
@@ -402,6 +477,7 @@ mod tests {
             "apiVersion: v0\nkind: Pipeline\nname: p\nnodes: []\n",
         );
         let (result, out, err) = capture(run_cmd(file.clone(), &[])).await;
+        assert_eq!(crate::exit::code(&result), 2);
         let msg = result.expect_err("bad").to_string();
         assert!(msg.ends_with("can't run: 1 error"), "{msg}");
         assert!(out.is_empty());
@@ -430,7 +506,7 @@ mod tests {
         assert_eq!(json["steps"][1]["records_in"], 4);
         assert!(json["run_id"].as_str().is_some_and(|s| s.len() == 36));
         let (result, _, err) = capture(run_cmd(file.clone(), &[])).await;
-        assert!(result.is_err());
+        assert_eq!(crate::exit::code(&result), 2);
         assert!(
             err.starts_with("error: Parameter \"ROWS\" is required."),
             "{err}"
@@ -458,10 +534,12 @@ mod tests {
         let json: serde_json::Value = serde_json::from_str(&out).expect("json");
         assert_eq!(json["steps"][1]["records_in"], 2);
         let (result, _, err) = capture(cmd("bad")).await;
+        assert_eq!(crate::exit::code(&result), 2);
         let msg = result.expect_err("bad").to_string();
         assert!(msg.contains("bad.yaml can't be used: 1 error"), "{msg}");
         assert!(err.contains("bad.yaml:1:"), "{err}");
         let (result, _, _) = capture(cmd("nope")).await;
+        assert_eq!(crate::exit::code(&result), 1);
         let msg = format!("{:#}", result.expect_err("missing"));
         assert!(
             msg.contains("Can't read") && msg.contains("nope.yaml"),
@@ -606,8 +684,12 @@ mod tests {
             example("hello.workflow.yaml"),
         ];
         let (result, out, err) = capture(Command::Validate { files }).await;
+        assert_eq!(crate::exit::code(&result), 2, "a file has problems");
         let msg = result.expect_err("bad").to_string();
         assert_eq!(msg, "2 of 4 files can't be used. See the problems above.");
+        let missing = vec![PathBuf::from("gone.yaml")];
+        let (result, _, _) = capture(Command::Validate { files: missing }).await;
+        assert_eq!(crate::exit::code(&result), 1, "only unreadable files");
         assert_eq!(out.lines().count(), 2, "{out}");
         assert!(
             err.contains("error: Can't read this file.\n  --> bad.yaml\n  cause: "),

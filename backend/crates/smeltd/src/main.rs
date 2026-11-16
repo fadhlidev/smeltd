@@ -1,18 +1,21 @@
 //! `smeltd` binary: CLI runner and API server in one executable.
 //!
 //! Modules: [`cli`] defines the arguments, [`logging`] sets up tracing,
-//! [`commands`] runs each subcommand and [`render`] prints problems found in files.
+//! [`commands`] runs each subcommand, [`render`] prints problems found in files
+//! and [`exit`] picks the process exit code.
 
 mod cli;
 mod commands;
+mod exit;
 mod logging;
 mod render;
 
 use clap::Parser;
 
-/// Parses the arguments, sets up logging, and dispatches the subcommand.
+/// Parses the arguments, sets up logging, dispatches the subcommand, and
+/// exits with the code from [`exit::code`] (bad arguments exit 2 via clap).
 #[tokio::main]
-async fn main() -> anyhow::Result<()> {
+async fn main() -> std::process::ExitCode {
     let cli = cli::Cli::parse();
     logging::init(cli.log_format, cli.log_level);
     let mut store = smeltd_engine::secrets::StoreLocation::from_env();
@@ -22,12 +25,16 @@ async fn main() -> anyhow::Result<()> {
     if let Some(file) = cli.master_key_file {
         store.key_file = file;
     }
-    commands::dispatch(
+    let result = commands::dispatch(
         cli.command,
         &store,
         &mut std::io::stdin().lock(),
         &mut std::io::stdout(),
         &mut std::io::stderr(),
     )
-    .await
+    .await;
+    if let Err(e) = &result {
+        eprintln!("Error: {e:#}");
+    }
+    std::process::ExitCode::from(exit::code(&result))
 }
