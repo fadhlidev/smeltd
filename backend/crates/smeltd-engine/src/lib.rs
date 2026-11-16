@@ -14,6 +14,7 @@ pub mod secrets;
 pub mod tasks;
 pub mod types;
 pub mod vars;
+pub mod workflow;
 
 use std::time::Instant;
 
@@ -46,52 +47,42 @@ pub async fn run(def: &Definition) -> Result<RunReport> {
 /// checked again once expanded. Cancelling `cancel` stops every step; the
 /// report then says `cancelled`.
 ///
+/// Pipelines run as a graph of nodes (see [`pipeline`]); workflows run their
+/// tasks along edges (see [`workflow`]).
+///
 /// A step that fails while running doesn't make this an error: the report has
 /// status `failed` and the step's problem.
 ///
 /// # Errors
 /// [`Error::InvalidDefinition`] if the definition has problems or no steps, a
 /// parameter or reference has no fitting value, or an expanded config doesn't
-/// fit; [`Error::NotImplemented`] for workflows, which can't run yet.
+/// fit.
 pub async fn run_with(
     registry: &Registry,
     def: &Definition,
     ctx: &RunContext,
     cancel: &CancellationToken,
 ) -> Result<RunReport> {
-    def.diagnose().into_result()?;
-    let ready = vars::prepare(def, ctx).map_err(Error::InvalidDefinition)?;
+    let ready = prepare(registry, def, ctx)?;
     let def = &ready.def;
-    let mut checked = registry.check_steps(def);
-    ready.hide(&mut checked);
-    checked.into_result()?;
-    let (kind, steps) = (def.kind(), def.step_count());
-    if steps == 0 {
-        let what = if kind == "pipeline" { "nodes" } else { "tasks" };
-        return Err(Error::from(
-            Diagnostic::error(format!(
-                "There is nothing to run. Add at least one step under \"{what}\"."
-            ))
-            .with_detail("definition has no steps"),
-        ));
-    }
-    let Definition::Pipeline(p) = def else {
-        return Err(Error::NotImplemented("running workflows"));
-    };
+    let kind = def.kind();
     let span = tracing::info_span!("run", run_id = %ctx.run_id, name = def.name(), kind);
     async {
-        tracing::info!(steps, "run started");
+        tracing::info!(steps = def.step_count(), "run started");
         let started = Instant::now();
-        let mut steps = pipeline::execute(registry, p, cancel).await?;
-        for e in steps.iter_mut().filter_map(|s| s.error.as_mut()) {
-            ready.hide_diagnostic(e);
-        }
-        steps.iter().for_each(log_step);
+        let (steps, status) = match def {
+            Definition::Pipeline(p) => {
+                let steps = run_pipeline(registry, p, &ready, cancel).await?;
+                let status = RunReport::status_of(&steps);
+                (steps, status)
+            }
+            Definition::Workflow(w) => workflow::execute(registry, w, ctx, cancel, &ready).await?,
+        };
         let report = RunReport {
             run_id: ctx.run_id.clone(),
             name: def.name().to_owned(),
             kind,
-            status: RunReport::status_of(&steps),
+            status,
             duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
             steps,
         };
@@ -104,6 +95,56 @@ pub async fn run_with(
     }
     .instrument(span)
     .await
+}
+
+/// Checks `def`, fills in its `${...}` references from `ctx` and checks the
+/// expanded configs; secret values are hidden from every problem.
+///
+/// # Errors
+/// [`Error::InvalidDefinition`] as described on [`run_with`].
+pub(crate) fn prepare(
+    registry: &Registry,
+    def: &Definition,
+    ctx: &RunContext,
+) -> Result<vars::Prepared> {
+    def.diagnose().into_result()?;
+    let ready = vars::prepare(def, ctx).map_err(Error::InvalidDefinition)?;
+    let mut checked = registry.check_steps(&ready.def);
+    ready.hide(&mut checked);
+    checked.into_result()?;
+    if ready.def.step_count() == 0 {
+        let what = if ready.def.kind() == "pipeline" {
+            "nodes"
+        } else {
+            "tasks"
+        };
+        return Err(Error::from(
+            Diagnostic::error(format!(
+                "There is nothing to run. Add at least one step under \"{what}\"."
+            ))
+            .with_detail("definition has no steps"),
+        ));
+    }
+    Ok(ready)
+}
+
+/// Runs a prepared pipeline and logs every node; problems have secret
+/// values hidden. Also used by the `run_pipeline` task.
+///
+/// # Errors
+/// [`Error::InvalidDefinition`] if a node can't be built.
+pub(crate) async fn run_pipeline(
+    registry: &Registry,
+    p: &smeltd_spec::Pipeline,
+    ready: &vars::Prepared,
+    cancel: &CancellationToken,
+) -> Result<Vec<StepReport>> {
+    let mut steps = pipeline::execute(registry, p, cancel).await?;
+    for e in steps.iter_mut().filter_map(|s| s.error.as_mut()) {
+        ready.hide_diagnostic(e);
+    }
+    steps.iter().for_each(log_step);
+    Ok(steps)
 }
 
 /// Logs what one step did: `info` when it succeeded or was skipped, `warn`

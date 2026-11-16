@@ -320,6 +320,7 @@ expression: registry().json_schema()
           "then": {
             "$ref": "#/$defs/WaitConfig",
             "properties": {
+              "for_each_record": true,
               "id": true,
               "type": true
             },
@@ -329,6 +330,10 @@ expression: registry().json_schema()
       ],
       "description": "One unit of work inside a workflow.",
       "properties": {
+        "for_each_record": {
+          "description": "Run the task once per record of the previous task's result, one\nrecord at a time, stopping at the first run that fails.",
+          "type": "boolean"
+        },
         "id": {
           "description": "Unique id within the workflow. Edges refer to it.",
           "type": "string"

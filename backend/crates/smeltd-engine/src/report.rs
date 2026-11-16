@@ -27,7 +27,7 @@ pub enum StepStatus {
     Failed,
     /// Stopped because the run was cancelled or another step failed.
     Cancelled,
-    /// Not run (workflow tasks until the workflow executor exists).
+    /// Not run: no edge led to this workflow task.
     Skipped,
 }
 
@@ -74,8 +74,12 @@ pub struct StepReport {
     /// records in and records out + error (so sources and end nodes both
     /// show a rate), one decimal. 0 when the step took no measurable time.
     pub records_per_sec: f64,
-    /// Wall time from start to end of the step.
+    /// Wall time from start to end of the step (all runs, for tasks).
     pub duration_ms: u64,
+    /// Workflow tasks only: how many times the task ran (loops and
+    /// `for_each_record` count every run; 0 when skipped).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub runs: Option<u32>,
     /// Why the step failed, worded for the user.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<Diagnostic>,
@@ -145,6 +149,7 @@ mod tests {
             records_error: 1,
             records_per_sec: 2500.5,
             duration_ms: 1,
+            runs: None,
             error: (status == StepStatus::Failed).then(|| Diagnostic::error("boom")),
         }
     }

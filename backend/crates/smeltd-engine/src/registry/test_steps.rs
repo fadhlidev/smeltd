@@ -11,6 +11,7 @@ use smeltd_core::Diagnostic;
 
 use super::{NodeSpec, Registry, TaskSpec};
 use crate::pipeline::{Node, NodeFuture, NodeIo, Rejection};
+use crate::workflow::{Task, TaskContext, TaskFuture, TaskResult};
 
 /// Forwards every batch it receives.
 pub struct PassThrough;
@@ -196,9 +197,115 @@ pub struct WaitConfig {
     pub seconds: f64,
 }
 
+/// Runnable [`Wait`]: sleeps, then succeeds.
+struct Sleeping(std::time::Duration);
+
+impl Task for Sleeping {
+    /// Sleeps for the configured time.
+    fn run(&self, _: TaskContext) -> TaskFuture {
+        let d = self.0;
+        Box::pin(async move {
+            tokio::time::sleep(d).await;
+            Ok(TaskResult::default())
+        })
+    }
+}
+
 impl TaskSpec for Wait {
     const TYPE: &'static str = "wait";
     type Config = WaitConfig;
+
+    /// Keeps the duration.
+    fn build(c: WaitConfig) -> Result<Box<dyn Task>, Diagnostic> {
+        Ok(Box::new(Sleeping(std::time::Duration::from_secs_f64(
+            c.seconds,
+        ))))
+    }
+}
+
+/// Task that succeeds `from` times, then fails on every later run.
+pub struct Countdown;
+
+/// Config of [`Countdown`].
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CountdownConfig {
+    /// Successful runs before it starts failing.
+    pub from: u32,
+}
+
+/// Runnable [`Countdown`]: runs left before failing.
+struct Counting(std::sync::atomic::AtomicU32);
+
+impl Task for Counting {
+    /// Succeeds while runs are left, then fails.
+    fn run(&self, _: TaskContext) -> TaskFuture {
+        use std::sync::atomic::Ordering::SeqCst;
+        let left = self.0.try_update(SeqCst, SeqCst, |n| n.checked_sub(1));
+        Box::pin(async move {
+            match left {
+                Ok(_) => Ok(TaskResult::default()),
+                Err(_) => Err(Diagnostic::error("Countdown reached zero.")),
+            }
+        })
+    }
+}
+
+impl TaskSpec for Countdown {
+    const TYPE: &'static str = "countdown";
+    type Config = CountdownConfig;
+
+    /// Starts the counter.
+    fn build(c: CountdownConfig) -> Result<Box<dyn Task>, Diagnostic> {
+        Ok(Box::new(Counting(c.from.into())))
+    }
+}
+
+/// Task whose result holds `rows` records (one `n` column, split in two batches).
+pub struct Emit;
+
+/// Config of [`Emit`].
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EmitConfig {
+    /// Records to hand on.
+    pub rows: i64,
+}
+
+/// Runnable [`Emit`].
+struct Emitting(i64);
+
+impl Task for Emitting {
+    /// Hands on `0..rows` as two batches.
+    fn run(&self, _: TaskContext) -> TaskFuture {
+        let rows = self.0;
+        Box::pin(async move {
+            let batch = |r: std::ops::Range<i64>| {
+                arrow_array::RecordBatch::try_from_iter([(
+                    "n",
+                    std::sync::Arc::new(arrow_array::Int64Array::from_iter_values(r))
+                        as arrow_array::ArrayRef,
+                )])
+                .expect("batch")
+            };
+            let half = rows / 2;
+            Ok(TaskResult {
+                records: vec![batch(0..half), batch(half..rows)],
+                records_out: u64::try_from(rows).unwrap_or(0),
+                ..TaskResult::default()
+            })
+        })
+    }
+}
+
+impl TaskSpec for Emit {
+    const TYPE: &'static str = "emit";
+    type Config = EmitConfig;
+
+    /// Keeps the count.
+    fn build(c: EmitConfig) -> Result<Box<dyn Task>, Diagnostic> {
+        Ok(Box::new(Emitting(c.rows)))
+    }
 }
 
 /// Registry with [`Echo`], [`Branch`], [`Repeat`] and [`Wait`].
@@ -217,12 +324,15 @@ pub fn register(r: &mut Registry) {
 }
 
 /// Adds the fake nodes kept out of [`registry`] (so schema snapshots stay
-/// stable): [`Route`], [`Lookup`], [`Fail`] and [`RejectOdd`].
+/// stable): [`Route`], [`Lookup`], [`Fail`], [`RejectOdd`], [`Countdown`]
+/// and [`Emit`].
 pub fn register_extra(r: &mut Registry) {
     r.register_node::<Route>()
         .register_node::<Lookup>()
         .register_node::<Fail>()
-        .register_node::<RejectOdd>();
+        .register_node::<RejectOdd>()
+        .register_task::<Countdown>()
+        .register_task::<Emit>();
 }
 
 /// Node that fails as soon as it runs (not in [`registry`], to keep schema

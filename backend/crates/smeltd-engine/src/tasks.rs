@@ -1,15 +1,20 @@
-//! Built-in workflow task types. Only their configs exist so far: files using
-//! them can be checked, and running a workflow says it isn't supported yet.
+//! Built-in workflow task types.
+
+mod run_pipeline;
 
 use schemars::JsonSchema;
 use serde::Deserialize;
+use smeltd_core::Diagnostic;
+
+pub use run_pipeline::{RunPipeline, RunPipelineConfig};
 
 use crate::registry::{Registry, TaskSpec};
+use crate::workflow::{Task, TaskContext, TaskFuture, TaskResult};
 
-/// `start`: where a workflow begins.
+/// `start`: where a workflow begins. Does nothing itself.
 pub struct Start;
 
-/// `success`: ends the workflow as succeeded.
+/// `success`: marks a branch as finished well. Does nothing itself.
 pub struct Success;
 
 /// Config of tasks that take no settings.
@@ -17,33 +22,37 @@ pub struct Success;
 #[serde(deny_unknown_fields)]
 pub struct NoConfig {}
 
+/// Runnable form of tasks that only succeed ([`Start`], [`Success`]).
+struct Nothing;
+
+impl Task for Nothing {
+    /// Succeeds at once with an empty result.
+    fn run(&self, _: TaskContext) -> TaskFuture {
+        Box::pin(async { Ok(TaskResult::default()) })
+    }
+}
+
 impl TaskSpec for Start {
     const TYPE: &'static str = "start";
     type Config = NoConfig;
+
+    /// Nothing to set up.
+    fn build(_: NoConfig) -> Result<Box<dyn Task>, Diagnostic> {
+        Ok(Box::new(Nothing))
+    }
 }
 
 impl TaskSpec for Success {
     const TYPE: &'static str = "success";
     type Config = NoConfig;
+
+    /// Nothing to set up.
+    fn build(_: NoConfig) -> Result<Box<dyn Task>, Diagnostic> {
+        Ok(Box::new(Nothing))
+    }
 }
 
-/// `run_pipeline`: runs a pipeline file.
-pub struct RunPipeline;
-
-/// Config of [`RunPipeline`].
-#[derive(Debug, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct RunPipelineConfig {
-    /// Pipeline file, relative to this workflow file.
-    pub pipeline: String,
-}
-
-impl TaskSpec for RunPipeline {
-    const TYPE: &'static str = "run_pipeline";
-    type Config = RunPipelineConfig;
-}
-
-/// `abort`: ends the workflow as failed.
+/// `abort`: stops the whole workflow as failed.
 pub struct Abort;
 
 /// Config of [`Abort`].
@@ -55,9 +64,33 @@ pub struct AbortConfig {
     pub message: Option<String>,
 }
 
+/// Runnable [`Abort`]: fails with its message and stops the workflow.
+struct Aborting(String);
+
+impl Task for Aborting {
+    /// Fails with the configured message.
+    fn run(&self, _: TaskContext) -> TaskFuture {
+        let message = self.0.clone();
+        Box::pin(async move { Err(Diagnostic::error(message).with_detail("workflow aborted")) })
+    }
+
+    /// An abort ends the workflow; no edge is followed.
+    fn aborts(&self) -> bool {
+        true
+    }
+}
+
 impl TaskSpec for Abort {
     const TYPE: &'static str = "abort";
     type Config = AbortConfig;
+
+    /// Keeps the message, with a default when none is given.
+    fn build(c: AbortConfig) -> Result<Box<dyn Task>, Diagnostic> {
+        let message = c
+            .message
+            .unwrap_or_else(|| "The workflow was stopped by this task.".to_owned());
+        Ok(Box::new(Aborting(message)))
+    }
 }
 
 /// Adds every built-in task type to `r`.

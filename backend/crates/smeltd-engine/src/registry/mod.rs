@@ -24,13 +24,19 @@ use smeltd_spec::{shape, suggest};
 
 pub use spec::{NodeSpec, TaskSpec};
 
+use std::sync::Arc;
+
 use crate::pipeline::Node;
+use crate::workflow::Task;
 
 /// Config map of a node or task, as parsed from YAML (every key except `id`/`type`).
 pub type ConfigMap = BTreeMap<String, serde_json::Value>;
 
 /// Builds a runnable node from its raw config (see [`NodeSpec::build`]).
 type BuildFn = fn(&ConfigMap) -> Result<Box<dyn Node>, Diagnostic>;
+
+/// Builds a runnable task from its raw config (see [`TaskSpec::build`]).
+type TaskBuildFn = fn(&ConfigMap) -> Result<Box<dyn Task>, Diagnostic>;
 
 /// Output ports of a node for its raw config, `None` when the config doesn't read.
 type OutputsFn = fn(&ConfigMap) -> Option<Vec<String>>;
@@ -44,6 +50,8 @@ struct Entry {
     check: fn(&ConfigMap) -> Result<(), Diagnostic>,
     /// Builds the runnable node (nodes only).
     build: Option<BuildFn>,
+    /// Builds the runnable task (tasks only).
+    build_task: Option<TaskBuildFn>,
     /// Adds the config's schema to the generator and returns a reference to it.
     schema: fn(&mut SchemaGenerator) -> schemars::Schema,
     /// Named output ports for a config (nodes only, see [`NodeSpec::outputs`]).
@@ -58,6 +66,7 @@ impl Entry {
         Self {
             check: |config| build_node::<N>(config).map(drop),
             build: Some(build_node::<N>),
+            build_task: None,
             schema: |g| g.subschema_for::<N::Config>(),
             outputs: |config| {
                 read_config::<N::Config>(config)
@@ -71,8 +80,9 @@ impl Entry {
     /// Builds the entry for task type `T`.
     fn task<T: TaskSpec>() -> Self {
         Self {
-            check: check_config::<T::Config>,
+            check: |config| build_task::<T>(config).map(drop),
             build: None,
+            build_task: Some(build_task::<T>),
             schema: |g| g.subschema_for::<T::Config>(),
             outputs: |_| Some(Vec::new()),
             inputs: &[],
@@ -171,6 +181,25 @@ impl Registry {
         check_in(&self.tasks, "Task", id, task_type, config)
     }
 
+    /// Builds the runnable task for `task_type` from its config.
+    ///
+    /// # Errors
+    /// Same as [`Registry::check_task_config`].
+    pub fn build_task(
+        &self,
+        id: &str,
+        task_type: &str,
+        config: &ConfigMap,
+    ) -> Result<Arc<dyn Task>, Diagnostic> {
+        let entry = lookup(&self.tasks, "Task", id, task_type)?;
+        let build = entry
+            .build_task
+            .expect("task entries always have a build fn");
+        build(config)
+            .map(Arc::from)
+            .map_err(|d| in_step(d, "Task", id, task_type))
+    }
+
     /// JSON Schema (draft 2020-12) of the whole file format, with every registered
     /// node and task config wired in by `type`.
     pub fn json_schema(&self) -> serde_json::Value {
@@ -235,9 +264,9 @@ fn build_node<N: NodeSpec>(config: &ConfigMap) -> Result<Box<dyn Node>, Diagnost
     N::build(read_config::<N::Config>(config)?)
 }
 
-/// Checks that `config` reads as `C` (tasks, which have no build step yet).
-fn check_config<C: DeserializeOwned>(config: &ConfigMap) -> Result<(), Diagnostic> {
-    read_config::<C>(config).map(drop)
+/// Reads `config` as `T::Config` and builds the task from it.
+fn build_task<T: TaskSpec>(config: &ConfigMap) -> Result<Box<dyn Task>, Diagnostic> {
+    T::build(read_config::<T::Config>(config)?)
 }
 
 /// Deserialises `config` as `C`, describing the first mismatch in plain words

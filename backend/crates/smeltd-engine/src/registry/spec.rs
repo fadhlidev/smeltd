@@ -9,6 +9,7 @@ use serde::de::DeserializeOwned;
 use smeltd_core::Diagnostic;
 
 use crate::pipeline::Node;
+use crate::workflow::Task;
 
 /// A pipeline node type (`type:` of an entry under `nodes:`).
 ///
@@ -54,4 +55,11 @@ pub trait TaskSpec {
     const TYPE: &'static str;
     /// Typed task config: every YAML key of the task except `id` and `type`.
     type Config: DeserializeOwned + JsonSchema;
+
+    /// Turns a config into a runnable task. Same rules as [`NodeSpec::build`]:
+    /// cheap, no side effects, problems relative to the task.
+    ///
+    /// # Errors
+    /// A [`Diagnostic`] whose key path is relative to the task.
+    fn build(config: Self::Config) -> Result<Box<dyn Task>, Diagnostic>;
 }

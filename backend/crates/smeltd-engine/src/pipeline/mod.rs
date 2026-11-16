@@ -162,6 +162,7 @@ pub(crate) async fn execute(
                     took,
                 ),
                 duration_ms: millis(took),
+                runs: None,
                 error,
             }
         })

@@ -302,12 +302,14 @@ async fn runs_with_builtins() {
     assert_eq!(run(&def).await.expect("run").steps[1].records_in, 1);
 }
 
-/// Workflows are checked, then refused until their executor exists.
+/// Workflows run through the same entry point.
 #[tokio::test]
-async fn workflows_are_not_runnable_yet() {
+async fn runs_workflows() {
     let def =
         raw("apiVersion: smeltd/v1\nkind: Workflow\nname: w\ntasks: [{ id: s, type: start }]\n");
-    assert!(matches!(go(&def).await, Err(Error::NotImplemented(_))));
+    let r = go(&def).await.expect("run");
+    assert_eq!((r.kind, r.status), ("workflow", RunStatus::Succeeded));
+    assert_eq!(r.steps[0].runs, Some(1));
 }
 
 /// A definition with zero steps can't run.

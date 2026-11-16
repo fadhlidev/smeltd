@@ -20,7 +20,7 @@ use std::path::PathBuf;
 use chrono::{DateTime, FixedOffset, Local};
 use serde_json::Value;
 
-pub(crate) use expand::{awaits_value, prepare};
+pub(crate) use expand::{Prepared, awaits_value, prepare};
 
 use crate::secrets::Secrets;
 
@@ -45,6 +45,8 @@ pub struct RunContext {
     process_env: BTreeMap<String, String>,
     /// Project folder (`${project.dir}`), if known.
     project_dir: Option<PathBuf>,
+    /// Folder of the file being run, if it came from a file.
+    definition_dir: Option<PathBuf>,
     /// Where `${secret:NAME}` values come from.
     secrets: Secrets,
 }
@@ -68,6 +70,7 @@ impl RunContext {
             env_vars: BTreeMap::new(),
             process_env: BTreeMap::new(),
             project_dir: None,
+            definition_dir: None,
             secrets: Secrets::new(std::env::vars(), None),
         }
         .with_process_env(std::env::vars())
@@ -113,6 +116,22 @@ impl RunContext {
     pub fn with_project_dir(mut self, dir: impl Into<PathBuf>) -> Self {
         self.project_dir = Some(dir.into());
         self
+    }
+
+    /// Sets the folder of the file being run; relative file names in step
+    /// configs (e.g. `run_pipeline`'s `pipeline`) start there.
+    #[must_use]
+    pub fn with_definition_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.definition_dir = Some(dir.into());
+        self
+    }
+
+    /// Where relative file names in step configs start: the folder of the
+    /// file being run, else the project folder.
+    pub fn base_dir(&self) -> Option<&std::path::Path> {
+        self.definition_dir
+            .as_deref()
+            .or(self.project_dir.as_deref())
     }
 
     /// Sets the start time (tests: makes `${today}` predictable).
@@ -163,6 +182,17 @@ mod tests {
         RunContext::new()
             .with_process_env([("P".to_owned(), "proc".to_owned())])
             .with_started(started)
+    }
+
+    /// Relative files start at the definition's folder, else the project's.
+    #[test]
+    fn base_dir_prefers_the_definition() {
+        let c = ctx();
+        assert_eq!(c.base_dir(), None);
+        let c = c.with_project_dir("/p");
+        assert_eq!(c.base_dir(), Some(std::path::Path::new("/p")));
+        let c = c.with_definition_dir("/p/flows");
+        assert_eq!(c.base_dir(), Some(std::path::Path::new("/p/flows")));
     }
 
     /// Built-ins read the run; project and environment ones need a value.

@@ -163,6 +163,10 @@ pub struct Task {
     /// Registry id of the task implementation (e.g. `run_pipeline`).
     #[serde(rename = "type")]
     pub task_type: String,
+    /// Run the task once per record of the previous task's result, one
+    /// record at a time, stopping at the first run that fails.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub for_each_record: bool,
     /// Task-specific config, validated against the task's JSON Schema.
     #[serde(flatten)]
     pub config: BTreeMap<String, serde_json::Value>,
@@ -192,6 +196,18 @@ pub enum EdgeCondition {
     OnSuccess,
     /// Fires only if the source task failed.
     OnFailure,
+}
+
+impl EdgeCondition {
+    /// Whether an edge with this condition fires after a task that
+    /// succeeded (`true`) or failed (`false`).
+    pub fn fires(self, succeeded: bool) -> bool {
+        match self {
+            Self::Always => true,
+            Self::OnSuccess => succeeded,
+            Self::OnFailure => !succeeded,
+        }
+    }
 }
 
 impl Definition {
@@ -337,6 +353,36 @@ mod tests {
             (3.into(), "distribute".into())
         );
         assert!(serde_saphyr::from_str::<Node>("{ id: a, type: x, movement: shuffle }").is_err());
+    }
+
+    /// Each condition fires on the outcomes it names.
+    #[test]
+    fn edge_conditions_fire() {
+        let fires = |c: EdgeCondition| (c.fires(true), c.fires(false));
+        assert_eq!(fires(EdgeCondition::Always), (true, true));
+        assert_eq!(fires(EdgeCondition::OnSuccess), (true, false));
+        assert_eq!(fires(EdgeCondition::OnFailure), (false, true));
+    }
+
+    /// `for_each_record` defaults to off, isn't config, and is written only when on.
+    #[test]
+    fn for_each_record_is_a_task_key() {
+        let t: Task = serde_saphyr::from_str("{ id: a, type: x }").expect("task");
+        assert!(!t.for_each_record);
+        assert!(
+            serde_json::to_value(&t)
+                .expect("json")
+                .get("for_each_record")
+                .is_none()
+        );
+        let t: Task = serde_saphyr::from_str("{ id: a, type: x, for_each_record: true, n: 1 }")
+            .expect("task");
+        assert!(t.for_each_record);
+        assert_eq!(t.config.len(), 1);
+        assert_eq!(
+            serde_json::to_value(&t).expect("json")["for_each_record"],
+            true
+        );
     }
 
     /// Serialising omits an empty layout and keeps camelCase `apiVersion`.

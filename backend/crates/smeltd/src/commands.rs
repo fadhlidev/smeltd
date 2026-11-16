@@ -97,6 +97,13 @@ impl RunOptions {
     }
 }
 
+/// Folder holding `file`, absolute when possible: where relative file names
+/// in its step configs (e.g. `run_pipeline`) start.
+fn definition_dir(file: &Path) -> PathBuf {
+    let file = std::path::absolute(file).unwrap_or_else(|_| file.to_path_buf());
+    file.parent().map(Path::to_path_buf).unwrap_or_default()
+}
+
 /// Loads `file`, runs it with the values from `opts`, and prints the report
 /// as pretty JSON. If the file has problems, every one is written to `err`
 /// (with its line) before failing. Ctrl-C cancels the run; the report then
@@ -109,7 +116,7 @@ async fn run(
     err: &mut impl Write,
 ) -> anyhow::Result<()> {
     let ctx = match opts.context() {
-        Ok(ctx) => ctx,
+        Ok(ctx) => ctx.with_definition_dir(definition_dir(file)),
         Err((path, Error::InvalidDefinition(ds))) => {
             render::issues(&path, &ds, err)?;
             anyhow::bail!("{} can't be used: {}", path.display(), render::counts(&ds))
@@ -341,12 +348,43 @@ mod tests {
         assert!(err.contains(&format!("{}:5:", file.display())), "{err}");
     }
 
-    /// Workflows can't run yet and say so.
+    /// Workflows run; their pipelines are found next to the workflow file,
+    /// whatever the current folder.
     #[tokio::test]
-    async fn run_workflow_is_not_supported_yet() {
-        let (result, _, _) = capture(run_cmd(example("hello.workflow.yaml"), &[])).await;
-        let msg = format!("{:#}", result.expect_err("workflow"));
-        assert!(msg.contains("Can't run"), "{msg}");
+    async fn run_workflow_runs_its_pipelines() {
+        let (result, out, _) = capture(run_cmd(example("hello.workflow.yaml"), &[])).await;
+        result.expect("workflow");
+        let report: serde_json::Value = serde_json::from_str(&out).expect("json");
+        assert_eq!(report["kind"], "workflow");
+        assert_eq!(report["status"], "succeeded");
+        let status: Vec<_> = report["steps"]
+            .as_array()
+            .expect("steps")
+            .iter()
+            .map(|s| {
+                (
+                    s["id"].as_str().unwrap_or(""),
+                    s["status"].as_str().unwrap_or(""),
+                )
+            })
+            .collect();
+        assert_eq!(
+            status,
+            [
+                ("start", "succeeded"),
+                ("hello", "succeeded"),
+                ("done", "succeeded"),
+                ("failed", "skipped")
+            ]
+        );
+    }
+
+    /// A file name without a folder runs from the current one.
+    #[test]
+    fn definition_dir_is_absolute() {
+        let here = std::env::current_dir().expect("cwd");
+        assert_eq!(definition_dir(Path::new("w.yaml")), here);
+        assert_eq!(definition_dir(Path::new("/a/w.yaml")), Path::new("/a"));
     }
 
     /// `run` on a missing file names the file in the error chain.
