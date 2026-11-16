@@ -37,6 +37,8 @@ arrow-array = "60"
 arrow-schema = "60"
 # Value formatting for log and preview output.
 arrow-cast = { version = "60", default-features = false }
+# Multi-consumer queue: copies of a node share one input.
+async-channel = "2.5"
 # Date/time patterns (`%d/%m/%Y`); already pulled in by arrow.
 chrono = { version = "0.4", default-features = false, features = ["alloc"] }
 # Spreadsheet-style number masks (`#,##0.00`) for writing numbers as text.

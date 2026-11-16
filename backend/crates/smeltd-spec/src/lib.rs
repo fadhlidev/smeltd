@@ -20,7 +20,9 @@ pub mod source;
 pub mod suggest;
 pub mod validate;
 
-pub use model::{Definition, Edge, EdgeCondition, Link, LinkKind, Node, Pipeline, Task, Workflow};
+pub use model::{
+    Definition, Edge, EdgeCondition, Link, LinkKind, Movement, Node, Pipeline, Task, Workflow,
+};
 pub use params::Param;
 
 /// Only accepted `apiVersion` today. Bump it and add a migration when the format changes.

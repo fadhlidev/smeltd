@@ -18,9 +18,10 @@ pub(crate) mod testing {
     use std::sync::Arc;
 
     use arrow_array::RecordBatch;
+    use async_channel::Receiver;
     use serde::de::DeserializeOwned;
     use smeltd_core::Diagnostic;
-    use tokio::sync::mpsc;
+    use smeltd_spec::Movement;
 
     use crate::pipeline::{Input, Node, NodeIo, Output, Stats};
 
@@ -31,10 +32,10 @@ pub(crate) mod testing {
 
     /// Node io whose output feeds the returned receiver. `input` is the
     /// receiver the node reads from, if any.
-    pub fn io(input: Option<mpsc::Receiver<RecordBatch>>) -> (NodeIo, mpsc::Receiver<RecordBatch>) {
+    pub fn io(input: Option<Receiver<RecordBatch>>) -> (NodeIo, Receiver<RecordBatch>) {
         let stats = Arc::new(Stats::default());
-        let (tx, rx) = mpsc::channel(1024);
-        let mut output = Output::new(stats.clone());
+        let (tx, rx) = async_channel::bounded(1024);
+        let mut output = Output::new(Movement::Copy, stats.clone());
         output.connect(None, tx);
         let io = NodeIo {
             step: "test".into(),
@@ -51,13 +52,13 @@ pub(crate) mod testing {
         input: Vec<RecordBatch>,
     ) -> Result<Vec<RecordBatch>, Diagnostic> {
         let rx = (!input.is_empty()).then(|| {
-            let (tx, rx) = mpsc::channel(input.len());
+            let (tx, rx) = async_channel::bounded(input.len());
             for b in input {
                 tx.try_send(b).expect("capacity fits");
             }
             rx
         });
-        let (io, mut out) = io(rx);
+        let (io, out) = io(rx);
         node.run(io).await?;
         let mut batches = Vec::new();
         while let Ok(b) = out.try_recv() {

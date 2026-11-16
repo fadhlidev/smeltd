@@ -1,0 +1,26 @@
+apiVersion: smeltd/v1
+kind: Pipeline
+name: parallel
+description: Splits records between two loggers and runs one of them in 4 copies
+tags: [example]
+nodes:
+  - id: gen
+    type: generate_records
+    limit: 100000
+    movement: distribute
+    fields:
+      - { name: id, type: integer, value: 1 }
+  - id: left
+    type: write_to_log
+    level: debug
+    copies: 4
+  - id: right
+    type: write_to_log
+    level: debug
+links:
+  - { from: gen, to: left }
+  - { from: gen, to: right }
+layout:
+  gen: [80, 120]
+  left: [300, 60]
+  right: [300, 180]

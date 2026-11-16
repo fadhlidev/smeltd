@@ -52,6 +52,9 @@ impl Definition {
         let mut out = Diagnostics::new();
         out.extend(check_api_version(v.api));
         out.extend(check_params(self.params()));
+        if let Self::Pipeline(p) = self {
+            out.extend(check_copies(p));
+        }
         let ids = unique_ids(&v);
         let refs = check_references(&v);
         let sound = ids.is_empty() && refs.is_empty();
@@ -119,6 +122,21 @@ fn check_api_version(api: &str) -> Option<Diagnostic> {
         ))
         .at_path(KeyPath::root().key("apiVersion"))
     })
+}
+
+/// Rejects `copies: 0`: a node that never runs would silently drop its input.
+fn check_copies(p: &crate::Pipeline) -> Vec<Diagnostic> {
+    p.nodes
+        .iter()
+        .enumerate()
+        .filter(|(_, n)| n.copies == 0)
+        .map(|(i, n)| {
+            Diagnostic::error(format!("Node \"{}\" needs at least 1 copy to run.", n.id))
+                .with_detail(format!("nodes[{i}].copies is 0"))
+                .at_step(&n.id)
+                .at_path(KeyPath::root().key("nodes").index(i).key("copies"))
+        })
+        .collect()
 }
 
 /// Reports every repeated step id, pointing at each repeat (not the first use).
@@ -224,6 +242,22 @@ mod tests {
             let ps = problems(&format!("{base}{bad}"));
             assert_eq!(ps[0].2, "params.1X", "{ps:?}");
         }
+    }
+
+    /// `copies: 0` is an error pointing at the key.
+    #[test]
+    fn rejects_zero_copies() {
+        let p = problems(
+            "apiVersion: smeltd/v1\nkind: Pipeline\nname: p\nnodes:\n  - { id: a, type: x, copies: 0 }\n",
+        );
+        assert_eq!(
+            p,
+            [(
+                "Node \"a\" needs at least 1 copy to run.".to_owned(),
+                "nodes[0].copies is 0".to_owned(),
+                "nodes[0].copies".to_owned()
+            )]
+        );
     }
 
     /// Every duplicate id is reported at the repeat, with both positions in the detail.

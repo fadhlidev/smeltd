@@ -16,6 +16,7 @@ tracing.workspace = true
 arrow-array.workspace = true
 arrow-schema.workspace = true
 arrow-cast.workspace = true
+async-channel.workspace = true
 chrono.workspace = true
 ssfmt.workspace = true
 format_num_pattern.workspace = true

@@ -1,6 +1,5 @@
 ---
 source: crates/smeltd-engine/src/registry/schema.rs
-assertion_line: 119
 expression: registry().json_schema()
 ---
 {
@@ -109,6 +108,21 @@ expression: registry().json_schema()
         }
       ]
     },
+    "Movement": {
+      "description": "How a node hands records to the links leaving one output.",
+      "oneOf": [
+        {
+          "const": "copy",
+          "description": "Every link gets every record.",
+          "type": "string"
+        },
+        {
+          "const": "distribute",
+          "description": "Links take turns: each batch of records goes to one link only.",
+          "type": "string"
+        }
+      ]
+    },
     "Node": {
       "additionalProperties": true,
       "allOf": [
@@ -126,7 +140,9 @@ expression: registry().json_schema()
           "then": {
             "$ref": "#/$defs/EchoConfig",
             "properties": {
+              "copies": true,
               "id": true,
+              "movement": true,
               "type": true
             },
             "unevaluatedProperties": false
@@ -146,7 +162,9 @@ expression: registry().json_schema()
           "then": {
             "$ref": "#/$defs/EchoConfig",
             "properties": {
+              "copies": true,
               "id": true,
+              "movement": true,
               "type": true
             },
             "unevaluatedProperties": false
@@ -166,7 +184,9 @@ expression: registry().json_schema()
           "then": {
             "$ref": "#/$defs/RepeatConfig",
             "properties": {
+              "copies": true,
               "id": true,
+              "movement": true,
               "type": true
             },
             "unevaluatedProperties": false
@@ -175,9 +195,19 @@ expression: registry().json_schema()
       ],
       "description": "One processing step inside a pipeline.",
       "properties": {
+        "copies": {
+          "description": "How many instances run side by side. They share the incoming records,\nso each record is handled by exactly one of them.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": "integer"
+        },
         "id": {
           "description": "Unique id within the pipeline. Links refer to it.",
           "type": "string"
+        },
+        "movement": {
+          "$ref": "#/$defs/Movement",
+          "description": "How records leave when several links share an output."
         },
         "type": {
           "description": "Registry id of the node implementation (e.g. `generate_records`).",

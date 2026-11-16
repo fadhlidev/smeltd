@@ -55,9 +55,44 @@ pub struct Node {
     /// Registry id of the node implementation (e.g. `generate_records`).
     #[serde(rename = "type")]
     pub node_type: String,
+    /// How many instances run side by side. They share the incoming records,
+    /// so each record is handled by exactly one of them.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    #[schemars(range(min = 1))]
+    pub copies: u32,
+    /// How records leave when several links share an output.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub movement: Movement,
     /// Node-specific config, validated against the node's JSON Schema.
     #[serde(flatten)]
     pub config: BTreeMap<String, serde_json::Value>,
+}
+
+/// Default for [`Node::copies`].
+fn one() -> u32 {
+    1
+}
+
+/// Leaves `copies: 1` out of written files.
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference
+fn is_one(n: &u32) -> bool {
+    *n == 1
+}
+
+/// Leaves default values out of written files.
+fn is_default<T: Default + PartialEq>(v: &T) -> bool {
+    *v == T::default()
+}
+
+/// How a node hands records to the links leaving one output.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Movement {
+    /// Every link gets every record.
+    #[default]
+    Copy,
+    /// Links take turns: each batch of records goes to one link only.
+    Distribute,
 }
 
 /// Directed record channel between two nodes.
@@ -275,6 +310,27 @@ mod tests {
         assert_eq!(p.tags, ["sales", "daily"]);
         let w = raw(&format!("{WORKFLOW}{extra}"));
         assert_eq!(w.params()["A"].default, Some(serde_json::json!("x")));
+    }
+
+    /// `copies` and `movement` default to 1 / copy, are not part of `config`,
+    /// and are written back only when set to something else.
+    #[test]
+    fn copies_and_movement() {
+        let n: Node = serde_saphyr::from_str("{ id: a, type: x }").expect("node");
+        assert_eq!((n.copies, n.movement), (1, Movement::Copy));
+        let json = serde_json::to_value(&n).expect("serialise");
+        assert!(json.get("copies").is_none() && json.get("movement").is_none());
+
+        let n: Node = serde_saphyr::from_str("{ id: a, type: x, copies: 3, movement: distribute }")
+            .expect("node");
+        assert_eq!((n.copies, n.movement), (3, Movement::Distribute));
+        assert!(n.config.is_empty());
+        let json = serde_json::to_value(&n).expect("serialise");
+        assert_eq!(
+            (json["copies"].clone(), json["movement"].clone()),
+            (3.into(), "distribute".into())
+        );
+        assert!(serde_saphyr::from_str::<Node>("{ id: a, type: x, movement: shuffle }").is_err());
     }
 
     /// Serialising omits an empty layout and keeps camelCase `apiVersion`.

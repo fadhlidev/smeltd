@@ -70,6 +70,53 @@ async fn fans_out() {
     assert_eq!(report.steps[0].records_out, 5, "counted once per batch");
 }
 
+/// With `movement: distribute` each batch goes to one link only.
+#[tokio::test]
+async fn distributes_between_links() {
+    let def = pipeline(
+        "[{ id: gen, type: generate_records, limit: 40000, movement: distribute },
+          { id: a, type: echo }, { id: b, type: echo }]",
+        "[{ from: gen, to: a }, { from: gen, to: b }]",
+    );
+    let report = go(&def).await.expect("run");
+    let ins: Vec<u64> = report.steps.iter().map(|s| s.records_in).collect();
+    assert_eq!(ins[1] + ins[2], 40000, "every record handled once");
+    assert!(ins[1] > 0 && ins[2] > 0, "both links used: {ins:?}");
+}
+
+/// Copies share their input, so each record is handled once, and the report
+/// sums every copy.
+#[tokio::test]
+async fn copies_share_the_input() {
+    let def = pipeline(
+        "[{ id: gen, type: generate_records, limit: 100000 },
+          { id: mid, type: echo, copies: 4 },
+          { id: log, type: write_to_log, level: debug }]",
+        "[{ from: gen, to: mid }, { from: mid, to: log }]",
+    );
+    let report = go(&def).await.expect("run");
+    assert_eq!(report.status, RunStatus::Succeeded);
+    let mid = &report.steps[1];
+    assert_eq!((mid.records_in, mid.records_out), (100_000, 100_000));
+    assert_eq!(report.steps[2].records_in, 100_000);
+}
+
+/// One failing copy fails the node and the run.
+#[tokio::test]
+async fn failing_copy_fails_the_node() {
+    let mut r = registry();
+    r.register_node::<test_steps::Fail>();
+    let def = pipeline(
+        "[{ id: gen, type: generate_records, limit: 10 }, { id: bad, type: fail, copies: 3 }]",
+        "[{ from: gen, to: bad }]",
+    );
+    let report = run_with(&r, &def, &CancellationToken::new())
+        .await
+        .expect("run");
+    assert_eq!(report.steps[1].status, StepStatus::Failed);
+    assert_eq!(report.status, RunStatus::Failed);
+}
+
 /// Two upstream nodes feed one input; it ends once both are done.
 #[tokio::test]
 async fn fans_in() {

@@ -2,6 +2,9 @@
 //! becomes a bounded channel, so a slow node makes its upstream wait
 //! (backpressure) instead of piling records up in memory.
 //!
+//! A node with `copies: N` runs as N tasks that share one input queue, so the
+//! records are split between them. Its report sums all copies.
+//!
 //! A run ends when every node has returned. The first node that fails cancels
 //! the rest, and so does the caller's [`CancellationToken`].
 //!
@@ -16,7 +19,6 @@ use std::time::{Duration, Instant};
 
 use smeltd_core::{Diagnostic, Diagnostics, Error, KeyPath, Result};
 use smeltd_spec::{LinkKind, Pipeline};
-use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
@@ -26,14 +28,25 @@ pub use node::{BATCH_ROWS, LINK_CAPACITY, Node, NodeFuture};
 use crate::registry::Registry;
 use crate::report::{StepReport, StepStatus};
 
-/// How one node's task ended.
+/// How one node's task ended. Variants are ordered from best to worst.
 enum Outcome {
     /// `run` returned `Ok`.
     Done,
-    /// `run` returned a problem.
-    Failed(Diagnostic),
     /// Stopped by the cancel token before it finished.
     Cancelled,
+    /// `run` returned a problem.
+    Failed(Diagnostic),
+}
+
+impl Outcome {
+    /// Rank used to keep the worst outcome over a node's copies.
+    fn rank(&self) -> u8 {
+        match self {
+            Self::Done => 0,
+            Self::Cancelled => 1,
+            Self::Failed(_) => 2,
+        }
+    }
 }
 
 /// Runs `p` to completion and returns one report per node, in file order.
@@ -51,26 +64,29 @@ pub(crate) async fn execute(
     let ios = wire(p, &stats);
 
     let mut tasks = JoinSet::new();
-    let mut slots = std::collections::HashMap::with_capacity(nodes.len());
-    for (i, (node, io)) in nodes.into_iter().zip(ios).enumerate() {
-        let cancel = cancel.clone();
-        let handle = tasks.spawn(async move {
-            let started = Instant::now();
-            let outcome = tokio::select! {
-                result = node.run(io) => match result {
-                    // Upstream nodes stop sending when the run is cancelled, so
-                    // a node that ends after that saw only part of the data.
-                    Ok(()) if cancel.is_cancelled() => Outcome::Cancelled,
-                    Ok(()) => Outcome::Done,
-                    Err(d) => Outcome::Failed(d),
-                },
-                () = cancel.cancelled() => Outcome::Cancelled,
-            };
-            (outcome, started.elapsed())
-        });
-        slots.insert(handle.id(), i);
+    let mut slots = std::collections::HashMap::new();
+    for (i, copies) in nodes.into_iter().zip(ios).enumerate() {
+        for (node, io) in copies.0.into_iter().zip(copies.1) {
+            let cancel = cancel.clone();
+            let handle = tasks.spawn(async move {
+                let started = Instant::now();
+                let outcome = tokio::select! {
+                    result = node.run(io) => match result {
+                        // Upstream nodes stop sending when the run is cancelled, so
+                        // a node that ends after that saw only part of the data.
+                        Ok(()) if cancel.is_cancelled() => Outcome::Cancelled,
+                        Ok(()) => Outcome::Done,
+                        Err(d) => Outcome::Failed(d),
+                    },
+                    () = cancel.cancelled() => Outcome::Cancelled,
+                };
+                (outcome, started.elapsed())
+            });
+            slots.insert(handle.id(), i);
+        }
     }
 
+    // Worst outcome and longest time over a node's copies.
     let mut ends: Vec<Option<(Outcome, Duration)>> = p.nodes.iter().map(|_| None).collect();
     while let Some(joined) = tasks.join_next_with_id().await {
         let (slot, end) = match joined {
@@ -89,7 +105,17 @@ pub(crate) async fn execute(
         if matches!(end.0, Outcome::Failed(_)) {
             cancel.cancel();
         }
-        ends[slot] = Some(end);
+        ends[slot] = Some(match ends[slot].take() {
+            None => end,
+            Some((was, took)) => {
+                let worst = if end.0.rank() > was.rank() {
+                    end.0
+                } else {
+                    was
+                };
+                (worst, took.max(end.1))
+            }
+        });
     }
 
     Ok(p.nodes
@@ -116,13 +142,18 @@ pub(crate) async fn execute(
         .collect())
 }
 
-/// Builds every node, collecting every config problem with its full key path.
-fn build(registry: &Registry, p: &Pipeline) -> Result<Vec<Box<dyn Node>>> {
+/// Builds every copy of every node, collecting every config problem with its
+/// full key path. Copies are built from the same config, so only the first
+/// copy's problems are reported.
+fn build(registry: &Registry, p: &Pipeline) -> Result<Vec<Vec<Box<dyn Node>>>> {
     let mut nodes = Vec::with_capacity(p.nodes.len());
     let mut problems = Diagnostics::new();
     for (i, n) in p.nodes.iter().enumerate() {
-        match registry.build_node(&n.id, &n.node_type, &n.config) {
-            Ok(node) => nodes.push(node),
+        let built: std::result::Result<Vec<_>, _> = (0..n.copies.max(1))
+            .map(|_| registry.build_node(&n.id, &n.node_type, &n.config))
+            .collect();
+        match built {
+            Ok(copies) => nodes.push(copies),
             Err(d) => problems.push(d.under(&KeyPath::root().key("nodes").index(i))),
         }
     }
@@ -133,11 +164,12 @@ fn build(registry: &Registry, p: &Pipeline) -> Result<Vec<Box<dyn Node>>> {
     }
 }
 
-/// Creates one bounded channel per node that has incoming main links, and
-/// connects every main link's sender to its source node's output.
+/// Creates one bounded queue per node that has incoming main links, shared by
+/// the node's copies, and connects every main link's sender to every copy of
+/// its source node. Returns each node's copies, in order.
 ///
 /// Error links are not wired yet: no node rejects records so far.
-fn wire(p: &Pipeline, stats: &[Arc<Stats>]) -> Vec<NodeIo> {
+fn wire(p: &Pipeline, stats: &[Arc<Stats>]) -> Vec<Vec<NodeIo>> {
     let index = |id: &str| p.nodes.iter().position(|n| n.id == id);
     let mut senders = Vec::with_capacity(p.nodes.len());
     let mut receivers = Vec::with_capacity(p.nodes.len());
@@ -147,7 +179,7 @@ fn wire(p: &Pipeline, stats: &[Arc<Stats>]) -> Vec<NodeIo> {
             .iter()
             .any(|l| l.kind == LinkKind::Main && l.to == n.id);
         let (tx, rx) = if fed {
-            let (tx, rx) = mpsc::channel(LINK_CAPACITY);
+            let (tx, rx) = async_channel::bounded(LINK_CAPACITY);
             (Some(tx), Some(rx))
         } else {
             (None, None)
@@ -155,14 +187,25 @@ fn wire(p: &Pipeline, stats: &[Arc<Stats>]) -> Vec<NodeIo> {
         senders.push(tx);
         receivers.push(rx);
     }
-    let mut outputs: Vec<Output> = stats.iter().map(|s| Output::new(s.clone())).collect();
+    let mut outputs: Vec<Vec<Output>> = p
+        .nodes
+        .iter()
+        .zip(stats)
+        .map(|(n, s)| {
+            (0..n.copies.max(1))
+                .map(|_| Output::new(n.movement, s.clone()))
+                .collect()
+        })
+        .collect();
     for l in p.links.iter().filter(|l| l.kind == LinkKind::Main) {
         // Links were checked before running, so both ends exist.
         let (Some(from), Some(to)) = (index(&l.from), index(&l.to)) else {
             continue;
         };
         if let Some(tx) = &senders[to] {
-            outputs[from].connect(l.port.as_deref(), tx.clone());
+            for out in &mut outputs[from] {
+                out.connect(l.port.as_deref(), tx.clone());
+            }
         }
     }
     // Only the links hold senders now, so a node's input ends when all of its
@@ -173,10 +216,15 @@ fn wire(p: &Pipeline, stats: &[Arc<Stats>]) -> Vec<NodeIo> {
         .zip(receivers)
         .zip(outputs)
         .zip(stats)
-        .map(|(((n, rx), output), stats)| NodeIo {
-            step: n.id.as_str().into(),
-            input: Input::new(rx, stats.clone()),
-            output,
+        .map(|(((n, rx), outputs), stats)| {
+            outputs
+                .into_iter()
+                .map(|output| NodeIo {
+                    step: n.id.as_str().into(),
+                    input: Input::new(rx.clone(), stats.clone()),
+                    output,
+                })
+                .collect()
         })
         .collect()
 }

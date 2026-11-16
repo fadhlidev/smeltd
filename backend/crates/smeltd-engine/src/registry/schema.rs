@@ -78,11 +78,18 @@ fn attach(step_schema: &mut Map<String, Value>, step_refs: &[(&'static str, Valu
     if step_refs.is_empty() {
         return;
     }
+    // `unevaluatedProperties` only sees keys named inside the rule, so the
+    // step's own keys (`id`, `type`, `copies`, ...) are listed there too.
+    let own: Map<String, Value> = step_schema
+        .get("properties")
+        .and_then(Value::as_object)
+        .map(|p| p.keys().map(|k| (k.clone(), Value::Bool(true))).collect())
+        .unwrap_or_default();
     let rules: Vec<Value> = step_refs
         .iter()
         .map(|(id, config)| {
             let mut then = json!({
-                "properties": { "id": true, "type": true },
+                "properties": own,
                 "unevaluatedProperties": false,
             });
             // Merge the config schema (normally just `$ref`) into the `then` object.

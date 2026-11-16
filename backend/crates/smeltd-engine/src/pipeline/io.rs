@@ -5,7 +5,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use arrow_array::RecordBatch;
-use tokio::sync::mpsc;
+use async_channel::{Receiver, Sender};
+use smeltd_spec::Movement;
 
 /// Records that went in and out of one node. Updated by [`Input`] and
 /// [`Output`], read by the executor once the node is done.
@@ -45,24 +46,25 @@ pub struct NodeIo {
     pub output: Output,
 }
 
-/// Receiving end shared by every link into a node.
+/// Receiving end shared by every link into a node. Copies of a node share
+/// one queue, so each batch reaches exactly one copy.
 pub struct Input {
     /// `None` when nothing links into the node (a source).
-    rx: Option<mpsc::Receiver<RecordBatch>>,
+    rx: Option<Receiver<RecordBatch>>,
     /// Counter for `records_in`.
     stats: Arc<Stats>,
 }
 
 impl Input {
     /// Builds an input. `rx` is `None` for nodes without incoming links.
-    pub(crate) fn new(rx: Option<mpsc::Receiver<RecordBatch>>, stats: Arc<Stats>) -> Self {
+    pub(crate) fn new(rx: Option<Receiver<RecordBatch>>, stats: Arc<Stats>) -> Self {
         Self { rx, stats }
     }
 
     /// Next batch, or `None` once every upstream node is done (right away for
     /// a node without inputs).
     pub async fn recv(&mut self) -> Option<RecordBatch> {
-        let batch = self.rx.as_mut()?.recv().await?;
+        let batch = self.rx.as_ref()?.recv().await.ok()?;
         Stats::add(&self.stats.records_in, batch.num_rows());
         Some(batch)
     }
@@ -73,31 +75,38 @@ struct OutLink {
     /// Port the link leaves from, `None` for the node's single output.
     port: Option<Box<str>>,
     /// Channel into the target node.
-    tx: mpsc::Sender<RecordBatch>,
+    tx: Sender<RecordBatch>,
     /// False once the target stopped reading.
     open: bool,
 }
 
-/// Sending side of a node. Every link on a port gets every batch: batches are
-/// reference counted, so the copy is cheap.
+/// Sending side of a node. With [`Movement::Copy`] every link on a port gets
+/// every batch (batches are reference counted, so the copy is cheap); with
+/// [`Movement::Distribute`] the links on a port take turns.
 pub struct Output {
     /// Outgoing main links.
     links: Vec<OutLink>,
+    /// How batches spread over the links of one port.
+    movement: Movement,
+    /// Turn counter for [`Movement::Distribute`].
+    turn: usize,
     /// Counter for `records_out`.
     stats: Arc<Stats>,
 }
 
 impl Output {
     /// Builds an output with no links.
-    pub(crate) fn new(stats: Arc<Stats>) -> Self {
+    pub(crate) fn new(movement: Movement, stats: Arc<Stats>) -> Self {
         Self {
             links: Vec::new(),
+            movement,
+            turn: 0,
             stats,
         }
     }
 
     /// Adds a link leaving from `port` (`None` = the single output).
-    pub(crate) fn connect(&mut self, port: Option<&str>, tx: mpsc::Sender<RecordBatch>) {
+    pub(crate) fn connect(&mut self, port: Option<&str>, tx: Sender<RecordBatch>) {
         self.links.push(OutLink {
             port: port.map(Into::into),
             tx,
@@ -120,21 +129,72 @@ impl Output {
 
     /// Shared body of `send` and `send_to`.
     async fn send_on(&mut self, port: Option<&str>, batch: RecordBatch) -> bool {
-        let rows = batch.num_rows();
-        let mut any = false;
-        let mut listening = false;
-        for link in self.links.iter_mut().filter(|l| l.port.as_deref() == port) {
-            any = true;
-            if link.open && link.tx.send(batch.clone()).await.is_err() {
-                link.open = false;
-            }
-            listening |= link.open;
+        // Counted instead of collected: this runs once per batch, so no allocation.
+        let on_port = self
+            .links
+            .iter()
+            .filter(|l| l.port.as_deref() == port)
+            .count();
+        if on_port == 0 {
+            // End node, or nothing linked to this port: nothing to count.
+            return true;
         }
+        let rows = batch.num_rows();
+        let delivered = match self.movement {
+            Movement::Copy => {
+                let mut any = false;
+                for i in 0..self.links.len() {
+                    if self.links[i].port.as_deref() == port {
+                        any |= self.deliver(i, batch.clone()).await;
+                    }
+                }
+                any
+            }
+            Movement::Distribute => self.deliver_to_next(port, on_port, batch).await,
+        };
         // Only records that went down a link count as sent, so end nodes show 0.
-        if any {
+        if delivered {
             Stats::add(&self.stats.records_out, rows);
         }
-        listening || !any
+        delivered
+    }
+
+    /// Sends to the next open link of `port` in turn (`on_port` links there),
+    /// skipping links whose target stopped reading. Returns `false` when none
+    /// is open.
+    async fn deliver_to_next(
+        &mut self,
+        port: Option<&str>,
+        on_port: usize,
+        batch: RecordBatch,
+    ) -> bool {
+        for _ in 0..on_port {
+            let nth = self.turn % on_port;
+            self.turn = self.turn.wrapping_add(1);
+            let Some(i) = self
+                .links
+                .iter()
+                .enumerate()
+                .filter(|(_, l)| l.port.as_deref() == port)
+                .nth(nth)
+                .map(|(i, _)| i)
+            else {
+                return false;
+            };
+            if self.deliver(i, batch.clone()).await {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Sends one batch down link `i`, marking it closed if its target is gone.
+    async fn deliver(&mut self, i: usize, batch: RecordBatch) -> bool {
+        let link = &mut self.links[i];
+        if link.open && link.tx.send(batch).await.is_err() {
+            link.open = false;
+        }
+        link.open
     }
 }
 
@@ -156,18 +216,18 @@ mod tests {
     #[tokio::test]
     async fn sends_to_matching_links() {
         let stats = Arc::new(Stats::default());
-        let mut out = Output::new(stats.clone());
-        let (a, mut ra) = mpsc::channel(4);
-        let (b, mut rb) = mpsc::channel(4);
-        let (y, mut ry) = mpsc::channel(4);
+        let mut out = Output::new(Movement::Copy, stats.clone());
+        let (a, ra) = async_channel::bounded(4);
+        let (b, rb) = async_channel::bounded(4);
+        let (y, ry) = async_channel::bounded(4);
         out.connect(None, a);
         out.connect(None, b);
         out.connect(Some("yes"), y);
         assert!(out.send(batch(3)).await);
         assert!(out.send_to("yes", batch(2)).await);
-        assert_eq!(ra.recv().await.map(|b| b.num_rows()), Some(3));
-        assert_eq!(rb.recv().await.map(|b| b.num_rows()), Some(3));
-        assert_eq!(ry.recv().await.map(|b| b.num_rows()), Some(2));
+        assert_eq!(ra.recv().await.ok().map(|b| b.num_rows()), Some(3));
+        assert_eq!(rb.recv().await.ok().map(|b| b.num_rows()), Some(3));
+        assert_eq!(ry.recv().await.ok().map(|b| b.num_rows()), Some(2));
         assert_eq!(stats.records_out(), 5);
         // No link on this port: an end node keeps going, and nothing is counted.
         assert!(out.send_to("no", batch(1)).await);
@@ -177,9 +237,9 @@ mod tests {
     /// When every target is gone, `send` says so; one live target is enough to go on.
     #[tokio::test]
     async fn reports_when_nobody_listens() {
-        let mut out = Output::new(Arc::default());
-        let (a, ra) = mpsc::channel(4);
-        let (b, rb) = mpsc::channel(4);
+        let mut out = Output::new(Movement::Copy, Arc::default());
+        let (a, ra) = async_channel::bounded(4);
+        let (b, rb) = async_channel::bounded(4);
         out.connect(None, a);
         out.connect(None, b);
         drop(ra);
@@ -193,7 +253,7 @@ mod tests {
     #[tokio::test]
     async fn input_counts_and_ends() {
         let stats = Arc::new(Stats::default());
-        let (tx, rx) = mpsc::channel(4);
+        let (tx, rx) = async_channel::bounded(4);
         let mut input = Input::new(Some(rx), stats.clone());
         tx.send(batch(4)).await.expect("send");
         drop(tx);
@@ -201,5 +261,28 @@ mod tests {
         assert!(input.recv().await.is_none());
         assert_eq!(stats.records_in(), 4);
         assert!(Input::new(None, stats).recv().await.is_none());
+    }
+
+    /// With distribute, links take turns and a closed link is skipped.
+    #[tokio::test]
+    async fn distributes_in_turns() {
+        let stats = Arc::new(Stats::default());
+        let mut out = Output::new(Movement::Distribute, stats.clone());
+        let (a, ra) = async_channel::bounded(4);
+        let (b, rb) = async_channel::bounded(4);
+        out.connect(None, a);
+        out.connect(None, b);
+        for n in 1..=3 {
+            assert!(out.send(batch(n)).await);
+        }
+        assert_eq!((ra.len(), rb.len()), (2, 1));
+        assert_eq!(stats.records_out(), 6);
+        drop(ra);
+        assert!(out.send(batch(1)).await);
+        assert!(out.send(batch(1)).await);
+        assert_eq!(rb.len(), 3);
+        drop(rb);
+        assert!(!out.send(batch(1)).await);
+        assert_eq!(stats.records_out(), 8);
     }
 }
