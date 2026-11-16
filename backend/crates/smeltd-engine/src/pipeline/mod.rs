@@ -30,6 +30,7 @@ use smeltd_core::{Diagnostic, Diagnostics, Error, KeyPath, Result};
 use smeltd_spec::{LinkKind, Pipeline};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
+use tracing::Instrument;
 
 pub use io::{InfoInputs, Input, NodeIo, Output, Stats};
 pub use node::{BATCH_ROWS, LINK_CAPACITY, Node, NodeFuture};
@@ -76,22 +77,30 @@ pub(crate) async fn execute(
     let mut tasks = JoinSet::new();
     let mut slots = std::collections::HashMap::new();
     for (i, copies) in nodes.into_iter().zip(ios).enumerate() {
-        for (node, io) in copies.0.into_iter().zip(copies.1) {
+        for (copy, (node, io)) in copies.0.into_iter().zip(copies.1).enumerate() {
             let cancel = cancel.clone();
-            let handle = tasks.spawn(async move {
-                let started = Instant::now();
-                let outcome = tokio::select! {
-                    result = node.run(io) => match result {
-                        // Upstream nodes stop sending when the run is cancelled, so
-                        // a node that ends after that saw only part of the data.
-                        Ok(()) if cancel.is_cancelled() => Outcome::Cancelled,
-                        Ok(()) => Outcome::Done,
-                        Err(d) => Outcome::Failed(d),
-                    },
-                    () = cancel.cancelled() => Outcome::Cancelled,
-                };
-                (outcome, started.elapsed())
-            });
+            // Child of the caller's run span, so every line a node writes
+            // names its run and step, and filters like
+            // `[node{step=load}]=debug` reach one node.
+            let n = &p.nodes[i];
+            let span = tracing::info_span!("node", step = %n.id, r#type = %n.node_type, copy);
+            let handle = tasks.spawn(
+                async move {
+                    let started = Instant::now();
+                    let outcome = tokio::select! {
+                        result = node.run(io) => match result {
+                            // Upstream nodes stop sending when the run is cancelled, so
+                            // a node that ends after that saw only part of the data.
+                            Ok(()) if cancel.is_cancelled() => Outcome::Cancelled,
+                            Ok(()) => Outcome::Done,
+                            Err(d) => Outcome::Failed(d),
+                        },
+                        () = cancel.cancelled() => Outcome::Cancelled,
+                    };
+                    (outcome, started.elapsed())
+                }
+                .instrument(span),
+            );
             slots.insert(handle.id(), i);
         }
     }

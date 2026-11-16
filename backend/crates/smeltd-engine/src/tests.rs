@@ -420,3 +420,98 @@ async fn unknown_variable_fails_the_run() {
         Some("nodes[0].level")
     );
 }
+
+/// Runs `def` on a fresh current-thread runtime while capturing logs at
+/// `level` (see [`crate::test_log`]).
+fn logged(def: &Definition, ctx: &RunContext, level: tracing::Level) -> Vec<serde_json::Value> {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("runtime");
+    let (report, lines) = crate::test_log::capture(level, || {
+        rt.block_on(run_with(&registry(), def, ctx, &CancellationToken::new()))
+    });
+    report.expect("run");
+    lines
+}
+
+/// Log lines whose message is `msg`.
+fn with_message<'a>(lines: &'a [serde_json::Value], msg: &str) -> Vec<&'a serde_json::Value> {
+    lines
+        .iter()
+        .filter(|l| l["fields"]["message"] == msg)
+        .collect()
+}
+
+/// Every node logs one `node finished` line with its counters, and lines a
+/// node writes carry its step id in the `node` span, under the run's span.
+#[test]
+fn logs_each_node() {
+    let def = pipeline(
+        "[{ id: gen, type: generate_records, limit: 3, fields: [{ name: v, value: x }] },
+          { id: log, type: write_to_log }]",
+        "[{ from: gen, to: log }]",
+    );
+    let lines = logged(&def, &quiet(), tracing::Level::INFO);
+    let done = with_message(&lines, "node finished");
+    assert_eq!(done.len(), 2, "{lines:?}");
+    assert_eq!(done[0]["level"], "INFO");
+    assert_eq!(done[0]["fields"]["step"], "gen");
+    assert_eq!(done[0]["fields"]["type"], "generate_records");
+    assert_eq!(done[0]["fields"]["status"], "succeeded");
+    assert_eq!(done[0]["fields"]["records_out"], 3);
+    assert_eq!(done[1]["fields"]["records_in"], 3);
+    assert!(done[1]["span"]["run_id"].is_string(), "{:?}", done[1]);
+    let written = with_message(&lines, "v=x");
+    assert_eq!(written.len(), 3, "{lines:?}");
+    assert_eq!(written[0]["span"]["step"], "log");
+    assert_eq!(written[0]["span"]["type"], "write_to_log");
+    assert_eq!(written[0]["span"]["copy"], 0);
+    assert_eq!(written[0]["spans"][0]["name"], "run");
+    assert!(with_message(&lines, "batch sent").is_empty());
+}
+
+/// `trace` adds one line per batch moved, never one per record, inside the
+/// node's span (so `[node{step=gen}]=trace` filters reach one node).
+#[test]
+fn traces_batches_per_node() {
+    let def = pipeline(
+        "[{ id: gen, type: generate_records, limit: 20000 }, { id: mid, type: echo }]",
+        "[{ from: gen, to: mid }]",
+    );
+    let lines = logged(&def, &quiet(), tracing::Level::TRACE);
+    let sent = with_message(&lines, "batch sent");
+    assert_eq!(sent.len(), 3, "{lines:?}");
+    assert_eq!(sent[0]["fields"]["records"], 8192);
+    assert!(sent.iter().all(|l| l["span"]["step"] == "gen"));
+    let got = with_message(&lines, "batch received");
+    assert_eq!(got.len(), 3);
+    assert!(got.iter().all(|l| l["span"]["step"] == "mid"));
+    let info = logged(&def, &quiet(), tracing::Level::DEBUG);
+    assert!(with_message(&info, "batch sent").is_empty());
+}
+
+/// A failed node logs at error level with its problem, secrets masked.
+#[test]
+fn logs_failures_without_secrets() {
+    let def = pipeline(
+        "[{ id: gen, type: generate_records, limit: 1, fields: [{ name: p, value: '${secret:PW}' }] },
+          { id: bad, type: fail }]",
+        "[{ from: gen, to: bad }]",
+    );
+    let ctx = quiet().with_secrets(crate::secrets::Secrets::new(
+        [("SMELTD_SECRET_PW".to_owned(), "always".to_owned())],
+        None,
+    ));
+    let lines = logged(&def, &ctx, tracing::Level::INFO);
+    let bad: Vec<_> = with_message(&lines, "node finished")
+        .into_iter()
+        .filter(|l| l["fields"]["step"] == "bad")
+        .collect();
+    assert_eq!(bad.len(), 1, "{lines:?}");
+    assert_eq!(bad[0]["level"], "ERROR");
+    assert_eq!(bad[0]["fields"]["status"], "failed");
+    let problem = bad[0]["fields"]["problem"].as_str().expect("problem");
+    assert!(problem.contains("***"), "{problem}");
+    assert_eq!(problem, "This node *** fails.");
+}

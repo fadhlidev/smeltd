@@ -103,6 +103,8 @@ impl Input {
     pub async fn recv(&mut self) -> Option<RecordBatch> {
         let batch = self.rx.as_ref()?.recv().await.ok()?;
         Stats::add(&self.stats.records_in, batch.num_rows());
+        // Per batch, never per record; costs one cached check when off.
+        tracing::trace!(records = batch.num_rows(), "batch received");
         Some(batch)
     }
 }
@@ -213,6 +215,7 @@ impl Output {
         }
         if delivered {
             Stats::add(&self.stats.records_error, rows.len());
+            tracing::trace!(records = rows.len(), "batch rejected");
         }
         Ok(delivered)
     }
@@ -258,6 +261,7 @@ impl Output {
         // Only records that went down a link count as sent, so end nodes show 0.
         if delivered {
             Stats::add(&self.stats.records_out, rows);
+            tracing::trace!(records = rows, port, "batch sent");
         }
         delivered
     }

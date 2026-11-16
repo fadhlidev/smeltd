@@ -20,6 +20,7 @@ use std::time::Instant;
 use smeltd_core::{Diagnostic, Error, Result};
 use smeltd_spec::Definition;
 use tokio_util::sync::CancellationToken;
+use tracing::Instrument;
 
 pub use registry::{NodeSpec, Registry, TaskSpec};
 pub use report::{RunReport, RunStatus, StepReport, StepStatus};
@@ -77,29 +78,65 @@ pub async fn run_with(
     let Definition::Pipeline(p) = def else {
         return Err(Error::NotImplemented("running workflows"));
     };
-    tracing::info!(run_id = %ctx.run_id, name = def.name(), kind, steps, "run started");
-    let started = Instant::now();
-    let mut steps = pipeline::execute(registry, p, cancel).await?;
-    for e in steps.iter_mut().filter_map(|s| s.error.as_mut()) {
-        ready.hide_diagnostic(e);
+    let span = tracing::info_span!("run", run_id = %ctx.run_id, name = def.name(), kind);
+    async {
+        tracing::info!(steps, "run started");
+        let started = Instant::now();
+        let mut steps = pipeline::execute(registry, p, cancel).await?;
+        for e in steps.iter_mut().filter_map(|s| s.error.as_mut()) {
+            ready.hide_diagnostic(e);
+        }
+        steps.iter().for_each(log_step);
+        let report = RunReport {
+            run_id: ctx.run_id.clone(),
+            name: def.name().to_owned(),
+            kind,
+            status: RunReport::status_of(&steps),
+            duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+            steps,
+        };
+        tracing::info!(
+            status = report.status.as_str(),
+            duration_ms = report.duration_ms,
+            "run finished"
+        );
+        Ok(report)
     }
-    let report = RunReport {
-        run_id: ctx.run_id.clone(),
-        name: def.name().to_owned(),
-        kind,
-        status: RunReport::status_of(&steps),
-        duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
-        steps,
-    };
-    tracing::info!(
-        run_id = %ctx.run_id,
-        name = def.name(),
-        status = ?report.status,
-        duration_ms = report.duration_ms,
-        "run finished"
-    );
-    Ok(report)
+    .instrument(span)
+    .await
 }
 
+/// Logs what one step did: `info` when it succeeded or was skipped, `warn`
+/// when cancelled, `error` with its (already masked) problem when it failed.
+fn log_step(s: &StepReport) {
+    macro_rules! finished {
+        ($level:ident $(, $extra:tt)*) => {
+            tracing::$level!(
+                step = %s.id,
+                r#type = %s.step_type,
+                status = s.status.as_str(),
+                records_in = s.records_in,
+                records_out = s.records_out,
+                records_error = s.records_error,
+                records_per_sec = s.records_per_sec,
+                duration_ms = s.duration_ms,
+                $($extra,)*
+                "node finished"
+            )
+        };
+    }
+    match (&s.status, &s.error) {
+        (StepStatus::Failed, Some(e)) => {
+            let problem = e.summary.as_str();
+            let cause = e.detail.as_deref().unwrap_or("");
+            finished!(error, problem, cause);
+        }
+        (StepStatus::Failed | StepStatus::Cancelled, _) => finished!(warn),
+        _ => finished!(info),
+    }
+}
+
+#[cfg(test)]
+mod test_log;
 #[cfg(test)]
 mod tests;

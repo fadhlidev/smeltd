@@ -24,6 +24,12 @@ pub struct Cli {
     )]
     pub log_format: LogFormat,
 
+    /// Log level: error, warn, info, debug or trace (one line per batch).
+    /// Overrides `SMELTD_LOG`, which also takes per-node filters such as
+    /// `info,[node{step=load}]=trace`.
+    #[arg(long, global = true, value_enum, value_name = "LEVEL")]
+    pub log_level: Option<LogLevel>,
+
     /// Local secret store file (default: `<config dir>/smeltd/secrets.json`).
     #[arg(long, global = true, env = "SMELTD_SECRETS_FILE", value_name = "FILE")]
     pub secrets_file: Option<PathBuf>,
@@ -73,6 +79,34 @@ pub enum LogFormat {
     Pretty,
     /// One JSON object per line (log shippers).
     Json,
+}
+
+/// `--log-level` values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum LogLevel {
+    /// Failures only.
+    Error,
+    /// Failures and anything that looks wrong (e.g. cancelled nodes).
+    Warn,
+    /// Run and node summaries.
+    Info,
+    /// Detail for troubleshooting.
+    Debug,
+    /// One line per batch moved.
+    Trace,
+}
+
+impl LogLevel {
+    /// Filter directive for this level.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Error => "error",
+            Self::Warn => "warn",
+            Self::Info => "info",
+            Self::Debug => "debug",
+            Self::Trace => "trace",
+        }
+    }
 }
 
 /// Available subcommands.
@@ -253,6 +287,20 @@ mod tests {
         ));
         assert!(parse(&["secret", "set"]).is_err());
         assert!(parse(&["secret", "set", "A", "value"]).is_err());
+    }
+
+    /// `--log-level` is global and only takes known levels.
+    #[test]
+    fn parses_log_level() {
+        let cli = parse(&["run", "x.yaml", "--log-level", "trace"]).expect("parse");
+        assert_eq!(cli.log_level, Some(LogLevel::Trace));
+        assert_eq!(parse(&["schema"]).expect("parse").log_level, None);
+        assert!(parse(&["--log-level", "loud", "schema"]).is_err());
+        let words: Vec<_> = LogLevel::value_variants()
+            .iter()
+            .map(|l| l.as_str())
+            .collect();
+        assert_eq!(words, ["error", "warn", "info", "debug", "trace"]);
     }
 
     /// No subcommand is an error rather than a silent no-op.

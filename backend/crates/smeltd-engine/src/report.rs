@@ -31,6 +31,29 @@ pub enum StepStatus {
     Skipped,
 }
 
+impl RunStatus {
+    /// Same word as in the report JSON, for log fields.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Succeeded => "succeeded",
+            Self::Failed => "failed",
+            Self::Cancelled => "cancelled",
+        }
+    }
+}
+
+impl StepStatus {
+    /// Same word as in the report JSON, for log fields.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Succeeded => "succeeded",
+            Self::Failed => "failed",
+            Self::Cancelled => "cancelled",
+            Self::Skipped => "skipped",
+        }
+    }
+}
+
 /// What one node or task did.
 #[derive(Debug, Clone, Serialize)]
 pub struct StepReport {
@@ -170,6 +193,22 @@ mod tests {
         assert_eq!(throughput(1, 0, 0, Duration::from_secs(3)), 0.3);
         assert_eq!(throughput(5, 5, 0, Duration::ZERO), 0.0);
         assert_eq!(throughput(0, 0, 0, Duration::from_secs(1)), 0.0);
+    }
+
+    /// Log words match the JSON words.
+    #[test]
+    fn status_words_match_json() {
+        use StepStatus as S;
+        for s in [S::Succeeded, S::Failed, S::Cancelled, S::Skipped] {
+            assert_eq!(serde_json::to_value(s).expect("json"), s.as_str());
+        }
+        for s in [
+            RunStatus::Succeeded,
+            RunStatus::Failed,
+            RunStatus::Cancelled,
+        ] {
+            assert_eq!(serde_json::to_value(s).expect("json"), s.as_str());
+        }
     }
 
     /// Failure beats cancellation, which beats success.

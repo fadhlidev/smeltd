@@ -147,19 +147,22 @@ mod tests {
         assert_eq!(lines(&batch()).expect("lines"), ["s=a b n=1", "s=c n=null"]);
     }
 
-    /// Records pass through unchanged at every level, with logging on and off.
-    #[tokio::test]
-    async fn passes_records_on() {
-        let subscriber = tracing_subscriber::fmt()
-            .with_max_level(tracing::Level::WARN)
-            .with_test_writer()
-            .finish();
-        let _guard = tracing::subscriber::set_default(subscriber);
-        for level in ["error", "warn", "info", "debug"] {
+    /// Records pass through unchanged at every level, logged when the level
+    /// is on (each line inside the node's span) and skipped when it is off.
+    #[test]
+    fn passes_records_on() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("runtime");
+        for (level, logged) in [("error", 4), ("warn", 4), ("info", 0), ("debug", 0)] {
             let node = WriteToLog::build(config(json!({ "level": level }))).expect("build");
-            let out = collect(node, vec![batch(), batch()]).await.expect("run");
+            let (out, lines) = crate::test_log::capture(tracing::Level::WARN, || {
+                rt.block_on(collect(node, vec![batch(), batch()]))
+            });
+            let out = out.expect("run");
             assert_eq!(out.len(), 2);
             assert_eq!(out[0], batch());
+            assert_eq!(lines.len(), logged, "{level}: {lines:?}");
         }
     }
 

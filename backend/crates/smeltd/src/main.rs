@@ -14,7 +14,7 @@ use clap::Parser;
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let cli = cli::Cli::parse();
-    logging::init(cli.log_format);
+    logging::init(cli.log_format, cli.log_level);
     let mut store = smeltd_engine::secrets::StoreLocation::from_env();
     if let Some(file) = cli.secrets_file {
         store.file = file;
