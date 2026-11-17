@@ -3,6 +3,8 @@
 
 pub mod abort_pipeline;
 pub mod add_constants;
+pub mod add_sequence;
+mod append;
 pub mod append_streams;
 mod constant;
 pub mod data_grid;
@@ -20,6 +22,7 @@ use crate::registry::Registry;
 pub(crate) fn register(r: &mut Registry) {
     r.register_node::<abort_pipeline::AbortPipeline>()
         .register_node::<add_constants::AddConstants>()
+        .register_node::<add_sequence::AddSequence>()
         .register_node::<append_streams::AppendStreams>()
         .register_node::<data_grid::DataGrid>()
         .register_node::<dummy::Dummy>()

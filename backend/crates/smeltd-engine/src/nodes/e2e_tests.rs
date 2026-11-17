@@ -178,3 +178,18 @@ async fn add_constants_feeds_downstream() {
     assert_eq!(r.status, RunStatus::Succeeded, "{:?}", r.first_error());
     assert_eq!(counts(&r)[3], ("ok", StepStatus::Succeeded, 5, 0));
 }
+
+/// `add_sequence` numbers records across batches and refuses copies.
+#[tokio::test]
+async fn add_sequence_numbers_records() {
+    let r = run(
+        "[{ id: gen, type: generate_records, limit: 10000 },
+          { id: seq, type: add_sequence, field: n, start: 0 },
+          { id: last, type: filter_records, condition: { field: n, op: eq, value: 9999 } },
+          { id: ok, type: dummy }]",
+        "[{ from: gen, to: seq }, { from: seq, to: last }, { from: last, to: ok, port: \"true\" }]",
+    )
+    .await;
+    assert_eq!(r.status, RunStatus::Succeeded, "{:?}", r.first_error());
+    assert_eq!(counts(&r)[3], ("ok", StepStatus::Succeeded, 1, 0));
+}

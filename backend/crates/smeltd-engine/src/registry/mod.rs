@@ -305,6 +305,7 @@ mod tests {
             [
                 "abort_pipeline",
                 "add_constants",
+                "add_sequence",
                 "append_streams",
                 "data_grid",
                 "dummy",
@@ -312,7 +313,7 @@ mod tests {
                 "generate_records",
                 "select_values",
                 "switch",
-                "write_to_log"
+                "write_to_log",
             ]
         );
         assert_eq!(
