@@ -307,6 +307,7 @@ mod tests {
                 "add_constants",
                 "add_sequence",
                 "append_streams",
+                "calculator",
                 "data_grid",
                 "dummy",
                 "filter_records",

@@ -6,6 +6,7 @@ pub mod add_constants;
 pub mod add_sequence;
 mod append;
 pub mod append_streams;
+pub mod calculator;
 mod constant;
 pub mod data_grid;
 pub mod dummy;
@@ -24,6 +25,7 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<add_constants::AddConstants>()
         .register_node::<add_sequence::AddSequence>()
         .register_node::<append_streams::AppendStreams>()
+        .register_node::<calculator::Calculator>()
         .register_node::<data_grid::DataGrid>()
         .register_node::<dummy::Dummy>()
         .register_node::<filter_records::FilterRecords>()

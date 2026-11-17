@@ -193,3 +193,27 @@ async fn add_sequence_numbers_records() {
     assert_eq!(r.status, RunStatus::Succeeded, "{:?}", r.first_error());
     assert_eq!(counts(&r)[3], ("ok", StepStatus::Succeeded, 1, 0));
 }
+
+/// `calculator` computes from fields, and records dividing by 0 take the
+/// error link.
+#[tokio::test]
+async fn calculator_computes_and_rejects() {
+    let r = run(
+        "[{ id: grid, type: data_grid, fields: [{ name: p, type: integer }, { name: q, type: integer }],
+            rows: [[6, 2], [1, 0], [9, 3]] },
+          { id: calc, type: calculator, fields: [
+              { name: r, op: div, a: p, b: q },
+              { name: big, op: mul, a: r, value: 10 }] },
+          { id: high, type: filter_records, condition: { field: big, op: ge, value: 30 } },
+          { id: ok, type: dummy }, { id: bad, type: dummy }]",
+        "[{ from: grid, to: calc }, { from: calc, to: high },
+          { from: calc, to: bad, kind: error },
+          { from: high, to: ok, port: \"true\" }]",
+    )
+    .await;
+    assert_eq!(r.status, RunStatus::Succeeded, "{:?}", r.first_error());
+    let c = counts(&r);
+    assert_eq!(c[1], ("calc", StepStatus::Succeeded, 3, 2));
+    assert_eq!(c[3], ("ok", StepStatus::Succeeded, 2, 0));
+    assert_eq!(c[4], ("bad", StepStatus::Succeeded, 1, 0));
+}
