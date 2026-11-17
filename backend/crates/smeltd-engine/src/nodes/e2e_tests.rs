@@ -337,3 +337,23 @@ async fn null_if_blanks_placeholders() {
     assert_eq!(c[1], ("blank", StepStatus::Succeeded, 3, 3));
     assert_eq!(c[3], ("ok", StepStatus::Succeeded, 2, 0));
 }
+
+/// `concat_fields` joins fields into one a filter can match.
+#[tokio::test]
+async fn concat_fields_joins_fields() {
+    let r = run(
+        "[{ id: grid, type: data_grid,
+            fields: [{ name: a, type: string }, { name: n, type: integer }],
+            rows: [[x, 1], [x, 2], [y, 1]] },
+          { id: join, type: concat_fields, target: k, fields: [a, n], separator: \"-\" },
+          { id: one, type: filter_records, condition: { field: k, op: eq, value: x-1 } },
+          { id: ok, type: dummy }]",
+        "[{ from: grid, to: join }, { from: join, to: one },
+          { from: one, to: ok, port: \"true\" }]",
+    )
+    .await;
+    assert_eq!(r.status, RunStatus::Succeeded, "{:?}", r.first_error());
+    let c = counts(&r);
+    assert_eq!(c[1], ("join", StepStatus::Succeeded, 3, 3));
+    assert_eq!(c[3], ("ok", StepStatus::Succeeded, 1, 0));
+}

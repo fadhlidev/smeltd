@@ -308,6 +308,7 @@ mod tests {
                 "add_sequence",
                 "append_streams",
                 "calculator",
+                "concat_fields",
                 "data_grid",
                 "dummy",
                 "filter_records",
