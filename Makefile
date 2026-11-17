@@ -39,8 +39,9 @@ bench-save:
 	cd backend && $(BENCH) --save-baseline $(BASELINE) $(BENCH_ARGS)
 
 # Fails when any node is more than 5% slower than the saved baseline.
+# Nodes without a baseline yet (new ones) are measured but not compared.
 bench-compare:
-	cd backend && { $(BENCH) --baseline $(BASELINE) $(BENCH_ARGS) > target/bench-compare.log 2>&1; s=$$?; cat target/bench-compare.log; exit $$s; }
+	cd backend && { $(BENCH) --baseline-lenient $(BASELINE) $(BENCH_ARGS) > target/bench-compare.log 2>&1; s=$$?; cat target/bench-compare.log; exit $$s; }
 	@! grep -B3 'regressed' backend/target/bench-compare.log
 
 build:
