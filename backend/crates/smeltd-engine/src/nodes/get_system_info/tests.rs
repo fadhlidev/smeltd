@@ -2,6 +2,8 @@
 
 use std::sync::Arc;
 
+use arrow_array::cast::AsArray as _;
+use arrow_array::types::TimestampMicrosecondType;
 use arrow_array::{Array, ArrayRef, Date32Array, Int64Array, RecordBatch, StringArray};
 use arrow_cast::display::{ArrayFormatter, FormatOptions};
 use arrow_schema::DataType;
@@ -93,10 +95,17 @@ async fn source_sends_one_record() {
         .expect("int");
     assert_eq!(pid.value(0), i64::from(std::process::id()));
     assert_eq!(shown(b, 8, 0), env!("CARGO_PKG_VERSION"));
-    assert!(
-        shown(b, 0, 0).starts_with(&shown(b, 1, 0)),
-        "now is on today"
-    );
+    // `now` is an instant (shown in UTC), `today` the local date: compare
+    // on the local calendar, or the check fails while UTC is a day behind.
+    let now = b
+        .column(0)
+        .as_primitive::<TimestampMicrosecondType>()
+        .value(0);
+    let local = DateTime::from_timestamp_micros(now)
+        .expect("instant")
+        .with_timezone(&chrono::Local)
+        .date_naive();
+    assert_eq!(local.to_string(), shown(b, 1, 0), "now is on today");
 }
 
 /// With input the facts are appended to every record and incoming columns are
