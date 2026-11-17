@@ -216,6 +216,8 @@ Both are first-class; anything that works in one must work in the other.
   - Pin the image to a fully-qualified name and tag (`.with_name("docker.io/library/postgres").with_tag("17-alpine")`), so Podman and Docker pull the same image.
   - Seed schema and rows from the test (`with_init_sql` or SQL after connecting); credentials are throwaway test values, never real ones.
   - Share one container per test binary where tests don't conflict (a `OnceCell`/`OnceLock`), so the suite stays fast on a dev machine.
+  - Statics are never dropped, so name the shared container and mark it reusable (`.with_container_name(..)` + `.with_reuse(ReuseDirective::Always)`, feature `reusable-containers`): the next run picks it up instead of leaving another one behind. Tests create their own tables (`DROP TABLE IF EXISTS` first) under names no other test uses.
+  - With Podman, testcontainers needs `DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock`; the root `Makefile` exports it, set it yourself when calling `cargo test` directly.
 - Coverage: `cargo llvm-cov --workspace --fail-under-lines 80`. `smeltd-spec`, validation, and expression code aim for 100%.
 - Example files in `examples/` must always pass `smeltd validate examples/*.yaml`.
 - HTTP handlers tested via `tower::ServiceExt::oneshot` on `smeltd_server::router()` — no real sockets.
