@@ -419,3 +419,35 @@ async fn get_variables_reads_run_values() {
     assert_eq!(c[0], ("vars", StepStatus::Succeeded, 0, 1));
     assert_eq!(c[2], ("one", StepStatus::Succeeded, 1, 0));
 }
+
+/// `csv_file_input` reads a file next to the definition; the record with a
+/// bad value goes down the error link and the rest flow on.
+#[tokio::test]
+async fn csv_file_with_error_link() {
+    let dir = std::env::temp_dir().join(format!("smeltd-e2e-csv-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("dir");
+    std::fs::write(dir.join("in.csv"), "n,name\n1,a\nx,b\n3,c\n").expect("write");
+    let src = "apiVersion: smeltd/v1\nkind: Pipeline\nname: p\nnodes:\n  \
+        - { id: read, type: csv_file_input, file: in.csv,\n      \
+            fields: [{ name: n, type: integer }, { name: name }] }\n  \
+        - { id: good, type: dummy }\n  - { id: bad, type: dummy }\n\
+        links: [{ from: read, to: good }, { from: read, to: bad, kind: error }]\n";
+    let registry = Registry::builtin();
+    let def = registry.load(src).expect("valid fixture");
+    let ctx = RunContext::new()
+        .with_process_env(std::iter::empty::<(String, String)>())
+        .with_definition_dir(&dir);
+    let r = crate::run_with(&registry, &def, &ctx, &CancellationToken::new())
+        .await
+        .expect("run");
+    assert_eq!(r.status, RunStatus::Succeeded, "{:?}", r.first_error());
+    assert_eq!(
+        counts(&r),
+        [
+            ("read", StepStatus::Succeeded, 0, 2),
+            ("good", StepStatus::Succeeded, 2, 0),
+            ("bad", StepStatus::Succeeded, 1, 0),
+        ]
+    );
+    assert_eq!(r.steps[0].records_error, 1);
+}

@@ -5,7 +5,7 @@ members = ["crates/*"]
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.89"
+rust-version = "1.91"
 license = "Apache-2.0"
 
 [workspace.dependencies]
@@ -34,6 +34,8 @@ tokio = { version = "1.54", features = ["macros", "rt-multi-thread", "signal", "
 tokio-util = { version = "0.7", default-features = false }
 # Columnar record batches: the in-memory format every pipeline node exchanges.
 arrow-array = "59.3"
+# CSV parsing straight into record batches (incremental `Decoder`); same release as arrow.
+arrow-csv = "59.3"
 arrow-schema = "59.3"
 # Value formatting for log and preview output.
 arrow-cast = { version = "59.3", default-features = false }
@@ -65,6 +67,8 @@ dirs = "7"
 sysinfo = { version = "0.40.4", default-features = false, features = ["system"] }
 # Per-node throughput benches (`cargo bench`); no plots, no rayon.
 criterion = { version = "0.8.2", default-features = false, features = ["cargo_bench_support"] }
+# File access: one API for local disk now, object storage and remote files later.
+opendal = { version = "0.59.5", default-features = false, features = ["services-fs", "executors-tokio"] }
 # Spreadsheet-style number masks (`#,##0.00`) for writing numbers as text.
 ssfmt = { version = "0.1.2", default-features = false }
 # Reads numbers written with custom decimal/thousands separators.

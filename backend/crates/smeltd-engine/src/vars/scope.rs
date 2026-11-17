@@ -55,6 +55,15 @@ impl RunVars {
             .or_else(|| self.ctx.given(name))
     }
 
+    /// Where the file named `file` in a step config is (see
+    /// [`RunContext::locate`]).
+    ///
+    /// # Errors
+    /// A relative name when the run has no folder to start from.
+    pub fn locate(&self, file: &str) -> Result<std::path::PathBuf, smeltd_core::Diagnostic> {
+        self.ctx.locate(file)
+    }
+
     /// Sets `name` for the rest of the run: steps prepared after this (later
     /// workflow tasks, pipelines they run) read the new value.
     pub fn set(&self, name: &str, value: Value) {

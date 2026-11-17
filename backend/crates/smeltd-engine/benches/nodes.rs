@@ -206,7 +206,39 @@ fn bench_sources(c: &mut Criterion) {
             BatchSize::SmallInput,
         );
     });
+    let file = csv_file(rows);
+    let config = json!({ "file": file, "fields": [
+        { "name": "id", "type": "integer" },
+        { "name": "name" },
+        { "name": "amount", "type": "number" },
+        { "name": "day", "type": "date", "format": { "mask": "%d/%m/%Y" } }
+    ] });
+    group.bench_function("csv_file_input", |b| {
+        b.iter_batched(
+            || build("csv_file_input", &config),
+            |node| black_box(rt.block_on(run_detached(node, None, &[]))),
+            BatchSize::SmallInput,
+        );
+    });
     group.finish();
+}
+
+/// Writes a CSV file of `rows` records (id, name, amount, day) to the temp
+/// folder and returns its path.
+fn csv_file(rows: usize) -> String {
+    use std::fmt::Write as _;
+    let mut body = String::from("id,name,amount,day\n");
+    for i in 0..rows {
+        let _ = writeln!(
+            body,
+            "{i},\"name {i}\",{}.25,{:02}/03/2024",
+            i % 1000,
+            i % 28 + 1
+        );
+    }
+    let path = std::env::temp_dir().join(format!("smeltd-bench-{}.csv", std::process::id()));
+    std::fs::write(&path, body).expect("bench file");
+    path.to_str().expect("utf-8 temp path").to_owned()
 }
 
 /// `set_variables` takes one record by design: measures the per-run cost.

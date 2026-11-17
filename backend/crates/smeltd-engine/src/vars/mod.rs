@@ -17,11 +17,12 @@ mod expand;
 mod scope;
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, FixedOffset, Local};
 use serde_json::Value;
+use smeltd_core::Diagnostic;
 
 pub(crate) use expand::{Prepared, awaits_value, prepare};
 pub use scope::RunVars;
@@ -136,10 +137,27 @@ impl RunContext {
 
     /// Where relative file names in step configs start: the folder of the
     /// file being run, else the project folder.
-    pub fn base_dir(&self) -> Option<&std::path::Path> {
+    pub fn base_dir(&self) -> Option<&Path> {
         self.definition_dir
             .as_deref()
             .or(self.project_dir.as_deref())
+    }
+
+    /// Where the file named `file` in a step config is: absolute names as
+    /// given, relative ones from [`Self::base_dir`].
+    ///
+    /// # Errors
+    /// A relative name when the run has no folder to start from.
+    pub fn locate(&self, file: &str) -> Result<PathBuf, Diagnostic> {
+        let path = Path::new(file);
+        match self.base_dir() {
+            _ if path.is_absolute() => Ok(path.to_path_buf()),
+            Some(dir) => Ok(dir.join(path)),
+            None => Err(Diagnostic::error(format!(
+                "Can't tell where \"{file}\" is: this run didn't come from a file. Use an absolute path."
+            ))
+            .with_detail("relative file name without a base folder")),
+        }
     }
 
     /// Sets the start time (tests: makes `${today}` predictable).
@@ -204,6 +222,18 @@ mod tests {
         assert_eq!(c.base_dir(), Some(std::path::Path::new("/p")));
         let c = c.with_definition_dir("/p/flows");
         assert_eq!(c.base_dir(), Some(std::path::Path::new("/p/flows")));
+    }
+
+    /// Absolute names are kept; relative ones need a base folder.
+    #[test]
+    fn locates_files() {
+        let abs = std::env::temp_dir().join("p.yaml");
+        let abs_s = abs.to_str().expect("utf-8");
+        assert_eq!(ctx().locate(abs_s).expect("abs"), abs);
+        let c = ctx().with_project_dir("/w");
+        assert_eq!(c.locate("p.yaml").expect("rel"), Path::new("/w/p.yaml"));
+        let d = ctx().locate("p.yaml").expect_err("no base");
+        assert!(d.summary.contains("Can't tell where"));
     }
 
     /// Built-ins read the run; project and environment ones need a value.

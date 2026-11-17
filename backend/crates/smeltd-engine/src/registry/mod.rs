@@ -309,6 +309,7 @@ mod tests {
                 "append_streams",
                 "calculator",
                 "concat_fields",
+                "csv_file_input",
                 "data_grid",
                 "dummy",
                 "filter_records",

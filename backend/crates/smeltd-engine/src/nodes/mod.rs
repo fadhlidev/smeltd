@@ -9,6 +9,7 @@ pub mod append_streams;
 pub mod calculator;
 pub mod concat_fields;
 mod constant;
+pub mod csv_file_input;
 pub mod data_grid;
 pub mod dummy;
 mod field_value;
@@ -42,6 +43,7 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<append_streams::AppendStreams>()
         .register_node::<calculator::Calculator>()
         .register_node::<concat_fields::ConcatFields>()
+        .register_node::<csv_file_input::CsvFileInput>()
         .register_node::<data_grid::DataGrid>()
         .register_node::<dummy::Dummy>()
         .register_node::<filter_records::FilterRecords>()

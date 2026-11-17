@@ -1,6 +1,6 @@
 //! `run_pipeline`: runs a pipeline file with the same engine as `smeltd run`.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use schemars::JsonSchema;
@@ -50,7 +50,7 @@ impl Task for Running {
     fn run(&self, cx: TaskContext) -> TaskFuture {
         let file = Arc::clone(&self.file);
         Box::pin(async move {
-            let path = locate(&file, cx.run.base_dir())?;
+            let path = cx.run.locate(&file)?;
             let src = std::fs::read_to_string(&path).map_err(|e| {
                 Diagnostic::error(format!("Can't read the pipeline file \"{file}\": {e}"))
                     .with_detail(format!("{}: {e}", path.display()))
@@ -100,23 +100,6 @@ fn input(cx: &TaskContext) -> Arc<TaskResult> {
     }
 }
 
-/// Where the pipeline file is: absolute paths as given, relative ones from
-/// `base` (the workflow's folder).
-///
-/// # Errors
-/// When the path is relative and there is no folder to start from.
-fn locate(file: &str, base: Option<&Path>) -> Result<PathBuf, Diagnostic> {
-    let path = Path::new(file);
-    match base {
-        _ if path.is_absolute() => Ok(path.to_path_buf()),
-        Some(dir) => Ok(dir.join(path)),
-        None => Err(Diagnostic::error(format!(
-            "Can't tell where \"{file}\" is: this workflow didn't come from a file. Use an absolute path."
-        ))
-        .with_detail("relative pipeline path without a base folder")),
-    }
-}
-
 /// Summary and detail of the first problem in `e`.
 fn first_problem(e: &Error) -> (String, String) {
     match e {
@@ -162,19 +145,6 @@ fn outcome(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// Absolute paths are kept; relative ones need a base folder.
-    #[test]
-    fn locates_files() {
-        let abs = std::env::temp_dir().join("p.yaml");
-        let abs_s = abs.to_str().expect("utf-8");
-        assert_eq!(locate(abs_s, None).expect("abs"), abs);
-        assert_eq!(
-            locate("p.yaml", Some(Path::new("/w"))).expect("rel"),
-            Path::new("/w/p.yaml")
-        );
-        assert!(locate("p.yaml", None).is_err());
-    }
 
     /// Non-definition errors still read as one line.
     #[test]
