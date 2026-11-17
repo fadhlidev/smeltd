@@ -326,8 +326,18 @@ fn bench_sinks(c: &mut Criterion) {
             BatchSize::SmallInput,
         );
     });
+    let json_file = file.with_extension("json");
+    let config = json!({ "file": json_file.to_string_lossy() });
+    group.bench_function("json_output", |b| {
+        b.iter_batched(
+            || (build("json_output", &config), input.clone()),
+            |(node, input)| black_box(rt.block_on(run_detached(node, Some(input), &[]))),
+            BatchSize::SmallInput,
+        );
+    });
     group.finish();
     let _ = std::fs::remove_file(file);
+    let _ = std::fs::remove_file(json_file);
 }
 
 /// `set_variables` takes one record by design: measures the per-run cost.

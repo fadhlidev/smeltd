@@ -8,9 +8,8 @@ use arrow_csv::writer::{QuoteStyle, Terminator, WriterBuilder};
 use arrow_schema::{DataType, Field, Schema};
 use smeltd_core::Diagnostic;
 
-use super::plan::Plan;
 use super::{Checked, LineEnd};
-use crate::nodes::file_write::{self, WriteOptions};
+use crate::nodes::file_write::{self, Plan, WriteOptions};
 use crate::nodes::plan_cache::PlanCache;
 use crate::pipeline::{Node, NodeFuture, NodeIo};
 

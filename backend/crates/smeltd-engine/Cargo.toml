@@ -35,6 +35,7 @@ base64.workspace = true
 dirs.workspace = true
 sysinfo.workspace = true
 arrow-csv.workspace = true
+arrow-json.workspace = true
 opendal.workspace = true
 encoding_rs.workspace = true
 flate2.workspace = true

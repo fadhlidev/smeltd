@@ -319,6 +319,7 @@ mod tests {
                 "get_variables",
                 "if_null",
                 "json_input",
+                "json_output",
                 "null_if",
                 "replace_in_string",
                 "select_values",

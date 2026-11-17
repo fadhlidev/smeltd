@@ -155,3 +155,21 @@ async fn json_from_file_and_field() {
         ]
     );
 }
+
+/// `json_output` writes a file and hands each record's JSON on.
+#[tokio::test]
+async fn json_out_file_and_field() {
+    let dir = folder("json-out");
+    let src = "apiVersion: smeltd/v1\nkind: Pipeline\nname: p\nnodes:\n  \
+        - { id: gen, type: generate_records, limit: 3, fields: [{ name: n, type: integer, value: 7 }] }\n  \
+        - { id: save, type: json_output, file: out/rows.json, block: rows, output_field: doc }\n  \
+        - { id: out, type: dummy }\n\
+        links: [{ from: gen, to: save }, { from: save, to: out }]\n";
+    let r = run_in(&dir, src).await;
+    assert_eq!(r.status, RunStatus::Succeeded, "{:?}", r.first_error());
+    assert_eq!(counts(&r)[1], ("save", StepStatus::Succeeded, 3, 3));
+    assert_eq!(
+        std::fs::read_to_string(dir.join("out/rows.json")).expect("written"),
+        r#"{"rows":[{"n":7},{"n":7},{"n":7}]}"#
+    );
+}

@@ -37,6 +37,8 @@ arrow-array = "59.3"
 # CSV parsing straight into record batches (incremental `Decoder`); same release as arrow.
 arrow-csv = "59.3"
 arrow-schema = "59.3"
+# Record batches to JSON objects (`json_output`); same release as arrow.
+arrow-json = "59.3"
 # Value formatting for log and preview output.
 arrow-cast = { version = "59.3", default-features = false }
 # Row picking (`take`) to split rejected records off a batch.

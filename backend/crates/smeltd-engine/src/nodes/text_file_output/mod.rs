@@ -33,7 +33,6 @@
 //! created (header only). The node runs as a single copy, so records keep
 //! their order.
 
-mod plan;
 #[cfg(test)]
 mod tests;
 mod write;
@@ -43,7 +42,7 @@ use serde::Deserialize;
 use smeltd_core::{Diagnostic, KeyPath};
 
 use super::file_read;
-use super::file_write::Charset;
+use super::file_write::{self, Charset, Pick};
 use crate::pipeline::Node;
 use crate::registry::NodeSpec;
 use crate::types::Format;
@@ -170,7 +169,7 @@ pub(crate) struct Checked {
     /// See [`TextFileOutputConfig::append`].
     append: bool,
     /// See [`TextFileOutputConfig::fields`].
-    fields: Option<Vec<OutField>>,
+    fields: Option<Vec<Pick>>,
 }
 
 /// Checks everything that doesn't need the records.
@@ -188,8 +187,17 @@ fn check(c: TextFileOutputConfig) -> Result<Checked, Diagnostic> {
         );
     }
     let charset = Charset::parse(&c.encoding)?;
-    if let Some(fields) = &c.fields {
-        plan::check_fields(fields)?;
+    let fields = c.fields.map(|f| {
+        f.into_iter()
+            .map(|f| Pick {
+                name: f.name,
+                key: None,
+                format: f.format,
+            })
+            .collect::<Vec<_>>()
+    });
+    if let Some(fields) = &fields {
+        file_write::check_fields(fields)?;
     }
     Ok(Checked {
         file: c.file,
@@ -202,6 +210,6 @@ fn check(c: TextFileOutputConfig) -> Result<Checked, Diagnostic> {
         charset,
         gzip: c.compression == Compression::Gzip,
         append: c.append,
-        fields: c.fields,
+        fields,
     })
 }

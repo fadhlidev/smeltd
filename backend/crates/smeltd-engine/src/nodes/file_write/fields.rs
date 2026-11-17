@@ -1,5 +1,6 @@
-//! Binds `fields` of `text_file_output` to the incoming records: which
-//! columns go out, in which order, and which get a text format.
+//! Field selection shared by the nodes that write records: which incoming
+//! fields go out, in which order, under which name, and which get a text
+//! format.
 
 use std::sync::Arc;
 
@@ -8,25 +9,51 @@ use arrow_schema::{DataType, Field, Schema, SchemaRef};
 use smeltd_core::{Diagnostic, KeyPath, ValueType};
 use smeltd_spec::suggest;
 
-use super::OutField;
-use crate::types::{BadValueOr, Converter};
+use crate::types::{BadValueOr, Converter, Format};
 
-/// Checks `fields` before any record arrives: names set and unique.
+/// One field to write, as the node's config names it.
+#[derive(Debug, Clone)]
+pub(crate) struct Pick {
+    /// Incoming field name.
+    pub name: String,
+    /// Name it is written under, when not `name`.
+    pub key: Option<String>,
+    /// How a number or date is written as text.
+    pub format: Option<Format>,
+}
+
+impl Pick {
+    /// Name the field is written under.
+    pub(crate) fn key(&self) -> &str {
+        self.key.as_deref().unwrap_or(&self.name)
+    }
+}
+
+/// Checks `fields` before any record arrives: names set and unique, and
+/// no two fields written under the same name.
 ///
 /// # Errors
-/// An empty or repeated name, pointed at it.
-pub(super) fn check_fields(fields: &[OutField]) -> Result<(), Diagnostic> {
+/// An empty or repeated name or key, pointed at it.
+pub(crate) fn check(fields: &[Pick]) -> Result<(), Diagnostic> {
     for (i, f) in fields.iter().enumerate() {
-        let at = KeyPath::root().key("fields").index(i).key("name");
+        let at = KeyPath::root().key("fields").index(i);
         if f.name.trim().is_empty() {
-            return Err(Diagnostic::error("Every field needs a \"name\".").at_path(at));
+            return Err(Diagnostic::error("Every field needs a \"name\".").at_path(at.key("name")));
         }
         if fields[..i].iter().any(|g| g.name == f.name) {
             return Err(Diagnostic::error(format!(
                 "\"{}\" is written twice; name each field once.",
                 f.name
             ))
-            .at_path(at));
+            .at_path(at.key("name")));
+        }
+        if fields[..i].iter().any(|g| g.key() == f.key()) {
+            let key = if f.key.is_some() { "key" } else { "name" };
+            return Err(Diagnostic::error(format!(
+                "Two fields are written as \"{}\"; give each its own key.",
+                f.key()
+            ))
+            .at_path(at.key(key)));
         }
     }
     Ok(())
@@ -41,7 +68,7 @@ struct Column {
 }
 
 /// What goes out for one set of incoming fields.
-pub(super) struct Plan {
+pub(crate) struct Plan {
     /// Written columns, in order. Empty with `whole` set.
     columns: Vec<Column>,
     /// Fields of the written records.
@@ -55,7 +82,7 @@ impl Plan {
     ///
     /// # Errors
     /// A field the records lack, or a format that doesn't fit its type.
-    pub(super) fn new(fields: Option<&[OutField]>, input: &SchemaRef) -> Result<Self, Diagnostic> {
+    pub(crate) fn new(fields: Option<&[Pick]>, input: &SchemaRef) -> Result<Self, Diagnostic> {
         let Some(fields) = fields else {
             return Ok(Self {
                 columns: Vec::new(),
@@ -80,9 +107,9 @@ impl Plan {
                 }
             };
             out.push(if format.is_some() {
-                Field::new(&f.name, DataType::Utf8, true)
+                Field::new(f.key(), DataType::Utf8, true)
             } else {
-                field.as_ref().clone()
+                field.as_ref().clone().with_name(f.key())
             });
             columns.push(Column { index, format });
         }
@@ -97,7 +124,7 @@ impl Plan {
     ///
     /// # Errors
     /// A value its format can't write.
-    pub(super) fn apply(&self, batch: &RecordBatch) -> Result<RecordBatch, Diagnostic> {
+    pub(crate) fn apply(&self, batch: &RecordBatch) -> Result<RecordBatch, Diagnostic> {
         if self.whole {
             return Ok(batch.clone());
         }
@@ -135,4 +162,44 @@ fn missing(name: &str, input: &SchemaRef, at: &KeyPath) -> Diagnostic {
             .join(", ")
     ))
     .at_path(at.clone().key("name"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Pick `name`, optionally renamed to `key`.
+    fn pick(name: &str, key: Option<&str>) -> Pick {
+        Pick {
+            name: name.to_owned(),
+            key: key.map(str::to_owned),
+            format: None,
+        }
+    }
+
+    /// Repeated keys point at the key when one is given, else the name.
+    #[test]
+    fn repeated_keys() {
+        let d = check(&[pick("a", Some("x")), pick("b", Some("x"))]).expect_err("dup");
+        assert!(d.summary.contains("\"x\""), "{}", d.summary);
+        assert_eq!(
+            d.location.path.as_ref().map(ToString::to_string).as_deref(),
+            Some("fields[1].key")
+        );
+        let d = check(&[pick("a", Some("b")), pick("b", None)]).expect_err("dup");
+        assert_eq!(
+            d.location.path.as_ref().map(ToString::to_string).as_deref(),
+            Some("fields[1].name")
+        );
+        check(&[pick("a", Some("b")), pick("b", Some("a"))]).expect("swapped names are fine");
+    }
+
+    /// A key renames the written field and keeps its type and metadata.
+    #[test]
+    fn renames() {
+        let input = Arc::new(Schema::new(vec![Field::new("a", DataType::Int64, true)]));
+        let plan = Plan::new(Some(&[pick("a", Some("b"))]), &input).expect("plan");
+        assert_eq!(plan.schema.field(0).name(), "b");
+        assert_eq!(plan.schema.field(0).data_type(), &DataType::Int64);
+    }
 }

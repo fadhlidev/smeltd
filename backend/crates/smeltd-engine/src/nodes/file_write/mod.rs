@@ -6,6 +6,7 @@
 //! cancelled run never leaves half a file behind (an existing file stays as
 //! it was). Appending writes in place.
 
+mod fields;
 #[cfg(test)]
 mod tests;
 
@@ -17,6 +18,8 @@ use flate2::Compression;
 use flate2::write::GzEncoder;
 use opendal::{ErrorKind, Operator, Writer, services};
 use smeltd_core::{Diagnostic, KeyPath};
+
+pub(crate) use fields::{Pick, Plan, check as check_fields};
 
 /// Character set bytes are written in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

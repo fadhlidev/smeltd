@@ -3654,6 +3654,7 @@ dependencies = [
  "arrow-array",
  "arrow-cast",
  "arrow-csv",
+ "arrow-json",
  "arrow-ord",
  "arrow-schema",
  "arrow-select",

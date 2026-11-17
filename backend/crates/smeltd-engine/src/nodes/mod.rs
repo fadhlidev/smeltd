@@ -22,6 +22,7 @@ pub mod get_system_info;
 pub mod get_variables;
 pub mod if_null;
 pub mod json_input;
+pub mod json_output;
 pub mod null_if;
 mod plan_cache;
 pub mod replace_in_string;
@@ -58,6 +59,7 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<get_variables::GetVariables>()
         .register_node::<if_null::IfNull>()
         .register_node::<json_input::JsonInput>()
+        .register_node::<json_output::JsonOutput>()
         .register_node::<null_if::NullIf>()
         .register_node::<replace_in_string::ReplaceInString>()
         .register_node::<select_values::SelectValues>()
