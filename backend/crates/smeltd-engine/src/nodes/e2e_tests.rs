@@ -217,3 +217,26 @@ async fn calculator_computes_and_rejects() {
     assert_eq!(c[3], ("ok", StepStatus::Succeeded, 2, 0));
     assert_eq!(c[4], ("bad", StepStatus::Succeeded, 1, 0));
 }
+
+/// `formula` computes SQL expressions; results not fitting `type` take the error link.
+#[tokio::test]
+async fn formula_computes_and_rejects() {
+    let r = run(
+        "[{ id: grid, type: data_grid, fields: [{ name: Code, type: string }, { name: n, type: integer }],
+            rows: [[a1, 2], [b, 5], [c3, 7]] },
+          { id: f, type: formula, fields: [
+              { name: num, expression: \"substr(Code, 2)\", type: integer },
+              { name: score, expression: \"num * n\" }] },
+          { id: high, type: filter_records, condition: { field: score, op: ge, value: 10 } },
+          { id: ok, type: dummy }, { id: bad, type: dummy }]",
+        "[{ from: grid, to: f }, { from: f, to: high },
+          { from: f, to: bad, kind: error },
+          { from: high, to: ok, port: \"true\" }]",
+    )
+    .await;
+    assert_eq!(r.status, RunStatus::Succeeded, "{:?}", r.first_error());
+    let c = counts(&r);
+    assert_eq!(c[1], ("f", StepStatus::Succeeded, 3, 2));
+    assert_eq!(c[3], ("ok", StepStatus::Succeeded, 1, 0));
+    assert_eq!(c[4], ("bad", StepStatus::Succeeded, 1, 0));
+}

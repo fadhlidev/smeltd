@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use arrow_array::{ArrayRef, RecordBatch, StringArray, UInt32Array};
 use arrow_schema::{DataType, Field, Schema};
-use arrow_select::take::take_record_batch;
+use arrow_select::take::take;
 use smeltd_core::Diagnostic;
 
 /// Field holding a short, stable reason id (e.g. `bad_value`).
@@ -77,17 +77,17 @@ pub(crate) fn rejected_batch(
         // Rows are below `num_rows`, which Arrow keeps within u32 for take indices.
         .map(|r| u32::try_from(r.row).unwrap_or(u32::MAX))
         .collect();
-    let picked = take_record_batch(batch, &indices).map_err(arrow_problem)?;
-
     // Drop error fields from an earlier rejection, so the new ones replace them.
+    // Columns are taken one by one: the error fields added below give the
+    // result a row count even when the records have no fields.
     let is_error_field = |name: &str| [ERROR_CODE, ERROR_MESSAGE, ERROR_FIELD].contains(&name);
-    let schema = picked.schema();
+    let schema = batch.schema();
     let mut fields: Vec<Arc<Field>> = Vec::with_capacity(schema.fields().len() + 3);
     let mut columns: Vec<ArrayRef> = Vec::with_capacity(fields.capacity());
-    for (f, c) in schema.fields().iter().zip(picked.columns()) {
+    for (f, c) in schema.fields().iter().zip(batch.columns()) {
         if !is_error_field(f.name()) {
             fields.push(f.clone());
-            columns.push(c.clone());
+            columns.push(take(c, &indices, None).map_err(arrow_problem)?);
         }
     }
     let text = |name: &str, values: StringArray| {
@@ -162,12 +162,23 @@ mod tests {
     }
 
     /// Keeps the schema's metadata (logical types travel there).
+    /// Records without fields can still be rejected.
+    #[test]
+    fn rejects_from_batches_without_fields() {
+        let options = arrow_array::RecordBatchOptions::new().with_row_count(Some(3));
+        let empty = RecordBatch::try_new_with_options(Arc::new(Schema::empty()), vec![], &options)
+            .expect("batch");
+        let out = rejected_batch(&empty, &[Rejection::new(1, "odd", "odd row")]).expect("rejects");
+        assert_eq!(out.num_rows(), 1);
+        assert_eq!(out.num_columns(), 3);
+    }
+
     #[test]
     fn keeps_schema_metadata() {
         let col: ArrayRef = Arc::new(StringArray::from(vec!["a", "b"]));
         let schema = Schema::new_with_metadata(
             vec![Field::new("s", DataType::Utf8, true)],
-            arrow_schema::Metadata::new().with("k", "v"),
+            std::collections::HashMap::from([("k".to_owned(), "v".to_owned())]),
         );
         let b = RecordBatch::try_new(Arc::new(schema), vec![col]).expect("batch");
         let out = rejected_batch(&b, &[Rejection::new(1, "c", "m")]).expect("rejected");

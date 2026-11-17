@@ -311,6 +311,7 @@ mod tests {
                 "data_grid",
                 "dummy",
                 "filter_records",
+                "formula",
                 "generate_records",
                 "select_values",
                 "switch",

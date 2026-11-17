@@ -20,6 +20,7 @@ arrow-select.workspace = true
 arrow-ord.workspace = true
 arrow-arith.workspace = true
 arrow-string.workspace = true
+datafusion.workspace = true
 regex.workspace = true
 async-channel.workspace = true
 chrono = { workspace = true, features = ["clock"] }

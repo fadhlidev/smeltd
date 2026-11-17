@@ -33,18 +33,21 @@ tokio = { version = "1.54", features = ["macros", "rt-multi-thread", "signal", "
 # Cancellation tokens shared by every task of a run.
 tokio-util = { version = "0.7", default-features = false }
 # Columnar record batches: the in-memory format every pipeline node exchanges.
-arrow-array = "60"
-arrow-schema = "60"
+arrow-array = "59.3"
+arrow-schema = "59.3"
 # Value formatting for log and preview output.
-arrow-cast = { version = "60", default-features = false }
+arrow-cast = { version = "59.3", default-features = false }
 # Row picking (`take`) to split rejected records off a batch.
-arrow-select = { version = "60", default-features = false }
+arrow-select = { version = "59.3", default-features = false }
 # Comparison kernels (`eq`, `lt`, ...) for record conditions.
-arrow-ord = { version = "60", default-features = false }
+arrow-ord = { version = "59.3", default-features = false }
 # Boolean kernels (`and`, `or`, `not`, `is_null`) to combine conditions.
-arrow-arith = { version = "60", default-features = false }
+arrow-arith = { version = "59.3", default-features = false }
 # Text kernels (`like`, `contains`, `regexp_is_match`) for record conditions.
-arrow-string = { version = "60", default-features = false }
+arrow-string = { version = "59.3", default-features = false }
+# Expressions for `formula`: SQL expression parsing, type coercion and
+# vectorised evaluation over record batches. Release 55 pairs with arrow 59.
+datafusion = { version = "55.2", default-features = false, features = ["sql", "string_expressions", "math_expressions", "datetime_expressions", "unicode_expressions", "regex_expressions"] }
 # Compiled once per node for `matches` conditions; already pulled in by arrow-string.
 regex = { version = "1.13", default-features = false, features = ["std", "unicode", "perf"] }
 # Multi-consumer queue: copies of a node share one input.

@@ -11,6 +11,7 @@ mod constant;
 pub mod data_grid;
 pub mod dummy;
 pub mod filter_records;
+pub mod formula;
 pub mod generate_records;
 mod route;
 pub mod select_values;
@@ -29,6 +30,7 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<data_grid::DataGrid>()
         .register_node::<dummy::Dummy>()
         .register_node::<filter_records::FilterRecords>()
+        .register_node::<formula::Formula>()
         .register_node::<generate_records::GenerateRecords>()
         .register_node::<select_values::SelectValues>()
         .register_node::<switch::Switch>()

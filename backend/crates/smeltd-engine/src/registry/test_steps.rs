@@ -546,11 +546,19 @@ impl Node for OddRejecter {
                     .step_by(2)
                     .map(|i| Rejection::new(i, "odd", "odd row"))
                     .collect();
-                let keep = arrow_select::take::take_record_batch(
-                    &b,
-                    &arrow_array::UInt32Array::from(even),
-                )
-                .map_err(|e| Diagnostic::error("take").with_detail(e.to_string()))?;
+                // Built by hand so batches without columns keep their row count.
+                let picked = arrow_array::UInt32Array::from(even);
+                let columns = b
+                    .columns()
+                    .iter()
+                    .map(|c| arrow_select::take::take(c, &picked, None))
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(|e| Diagnostic::error("take").with_detail(e.to_string()))?;
+                let options =
+                    arrow_array::RecordBatchOptions::new().with_row_count(Some(picked.len()));
+                let keep =
+                    arrow_array::RecordBatch::try_new_with_options(b.schema(), columns, &options)
+                        .map_err(|e| Diagnostic::error("take").with_detail(e.to_string()))?;
                 if !io.output.reject(&b, &odd).await? || !io.output.send(keep).await {
                     break;
                 }
