@@ -299,3 +299,22 @@ async fn value_mapper_maps_codes() {
     assert_eq!(c[1], ("map", StepStatus::Succeeded, 4, 4));
     assert_eq!(c[3], ("ok", StepStatus::Succeeded, 2, 0));
 }
+
+/// `if_null` fills nulls before a filter compares them.
+#[tokio::test]
+async fn if_null_fills_nulls() {
+    let r = run(
+        "[{ id: grid, type: data_grid, fields: [{ name: q, type: integer }],
+            rows: [[1], [null], [5]] },
+          { id: fill, type: if_null, fields: [{ field: q, value: 0 }] },
+          { id: zero, type: filter_records, condition: { field: q, op: eq, value: 0 } },
+          { id: ok, type: dummy }]",
+        "[{ from: grid, to: fill }, { from: fill, to: zero },
+          { from: zero, to: ok, port: \"true\" }]",
+    )
+    .await;
+    assert_eq!(r.status, RunStatus::Succeeded, "{:?}", r.first_error());
+    let c = counts(&r);
+    assert_eq!(c[1], ("fill", StepStatus::Succeeded, 3, 3));
+    assert_eq!(c[3], ("ok", StepStatus::Succeeded, 1, 0));
+}
