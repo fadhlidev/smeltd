@@ -78,7 +78,7 @@ impl Node for Writer {
             if header_due && let Some(fields) = &c.fields {
                 book.header(fields.iter().map(|f| f.key()))?;
             }
-            save(book, &c.file, &path).await
+            save(book, c, &path).await
         })
     }
 }
@@ -102,9 +102,11 @@ async fn open(c: &Checked, path: &Path) -> Result<Book, Diagnostic> {
         .map_err(|e| stopped(&c.file, &e))?
 }
 
-/// Assembles the xlsx bytes and writes them to `path`.
-async fn save(book: Book, file: &str, path: &Path) -> Result<(), Diagnostic> {
-    let bytes = tokio::task::spawn_blocking(move || book.save())
+/// Assembles the xlsx bytes at the configured compression and writes them
+/// to `path`.
+async fn save(book: Book, c: &Checked, path: &Path) -> Result<(), Diagnostic> {
+    let (file, level) = (c.file.as_str(), c.compression_level);
+    let bytes = tokio::task::spawn_blocking(move || book.save(level))
         .await
         .map_err(|e| stopped(file, &e))??;
     let options = WriteOptions {

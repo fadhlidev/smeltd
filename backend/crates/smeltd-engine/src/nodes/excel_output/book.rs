@@ -129,12 +129,14 @@ impl Book {
         write_batch(self.worksheet()?, batch, kinds, first, formats)
     }
 
-    /// The workbook as xlsx bytes.
+    /// The workbook as xlsx bytes, zipped at `level` (1 to 9, checked by
+    /// the config).
     ///
     /// # Errors
     /// The library failing to assemble the file.
-    pub(super) fn save(mut self) -> Result<Vec<u8>, Diagnostic> {
+    pub(super) fn save(mut self, level: u8) -> Result<Vec<u8>, Diagnostic> {
         self.workbook
+            .set_zip_compression_level(level)
             .save_to_buffer()
             .map_err(|e| book_problem(&self.file, &e))
     }
@@ -230,7 +232,7 @@ mod tests {
             next_row: 1,
             file: "f".into(),
         };
-        let bytes = book.save().expect("saved");
+        let bytes = book.save(6).expect("saved");
         let again = Book::reopen(&bytes, "Sheet1", "f").expect("reopened");
         assert_eq!(again.next_row, 1);
         assert!(!again.is_empty());

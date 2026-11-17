@@ -295,6 +295,29 @@ async fn append_keeps_old_values() {
     assert_eq!(rows.len(), 4);
 }
 
+/// `compression_level` changes only the file size: every level holds the
+/// same cells, and the fastest level gives the biggest file.
+#[tokio::test]
+async fn compression_level_trades_size_for_speed() {
+    let many = || {
+        let rows = 300;
+        let schema = Schema::new(vec![Field::new("name", DataType::Utf8, false)]);
+        let names = StringArray::from_iter_values((0..rows).map(|i| format!("name {i} alpha")));
+        RecordBatch::try_new(Arc::new(schema), vec![Arc::new(names) as ArrayRef]).expect("batch")
+    };
+    let mut sizes = Vec::new();
+    for (dir, extra) in [
+        ("zfast", json!({ "compression_level": 1 })),
+        ("zdefault", json!({})),
+        ("zsmall", json!({ "compression_level": 9 })),
+    ] {
+        let (path, _) = write(dir, extra, vec![many()]).await;
+        assert_eq!(read(&path)[0].1.len(), 301, "{dir}");
+        sizes.push(std::fs::metadata(&path).expect("file").len());
+    }
+    assert!(sizes[0] > sizes[1] && sizes[0] > sizes[2], "{sizes:?}");
+}
+
 /// Bad config is reported at its key.
 #[test]
 fn rejects_bad_config() {
@@ -304,6 +327,16 @@ fn rejects_bad_config() {
         (cfg(p, json!({ "sheet": "a/b" })), "sheet", "sheet"),
         (cfg(p, json!({ "sheet": "" })), "sheet", "sheet"),
         (cfg(p, json!({ "date_format": "" })), "date_format", "empty"),
+        (
+            cfg(p, json!({ "compression_level": 0 })),
+            "compression_level",
+            "1 to 9",
+        ),
+        (
+            cfg(p, json!({ "compression_level": 10 })),
+            "compression_level",
+            "1 to 9",
+        ),
         (
             cfg(p, json!({ "timestamp_format": " " })),
             "timestamp_format",
