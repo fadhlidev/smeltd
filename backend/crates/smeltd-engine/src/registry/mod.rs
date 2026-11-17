@@ -313,6 +313,7 @@ mod tests {
                 "filter_records",
                 "formula",
                 "generate_records",
+                "replace_in_string",
                 "select_values",
                 "string_operations",
                 "switch",

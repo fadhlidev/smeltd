@@ -1,19 +1,69 @@
-//! A [`StringOperationsConfig`] bound to one set of incoming fields: one
-//! DataFusion expression per changed field, and the output layout.
+//! Rewriting text fields with DataFusion expressions, in place or into new
+//! fields. Shared by the nodes that change text (`string_operations`,
+//! `replace_in_string`, ...): each describes its rewrites as expressions over
+//! the source field, this module checks the fields and runs them.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use arrow_array::{ArrayRef, RecordBatch, RecordBatchOptions};
 use arrow_schema::{DataType, Field, Schema, SchemaRef};
 use datafusion::common::{Column, DFSchema};
-use datafusion::functions::expr_fn as f;
-use datafusion::logical_expr::{Expr, col, lit, when};
+use datafusion::logical_expr::{Expr, col};
 use datafusion::physical_expr::PhysicalExpr;
 use datafusion::prelude::SessionContext;
 use smeltd_core::{Diagnostic, KeyPath};
 use smeltd_spec::suggest::hint;
 
-use super::{Case, Digits, FieldOps, Pad, Side, StringOperationsConfig, Trim};
+/// One rewrite of a text field.
+pub(crate) struct Rewrite {
+    /// Incoming text field.
+    pub field: String,
+    /// New field for the result; `None` changes `field` in place.
+    pub out: Option<String>,
+    /// The new value, built over [`source`]`(field)`.
+    pub expr: Expr,
+    /// Config path of the entry; errors point at its `field` or `out`.
+    pub at: KeyPath,
+}
+
+/// The incoming field `name` as an expression (case kept, nothing parsed).
+pub(crate) fn source(name: &str) -> Expr {
+    col(Column::new_unqualified(name))
+}
+
+/// Checks names of rewrite entries before any data is seen: `field` and
+/// `out` not empty, and no field written twice. `entries` gives
+/// `(field, out)` per entry, in config order under `root`.
+///
+/// # Errors
+/// The first mistake, at `root[i].field` or `root[i].out`.
+pub(crate) fn check_targets<'a>(
+    entries: impl IntoIterator<Item = (&'a str, Option<&'a str>)>,
+    root: &KeyPath,
+) -> Result<(), Diagnostic> {
+    let mut targets = HashSet::new();
+    for (i, (field, out)) in entries.into_iter().enumerate() {
+        let at = root.clone().index(i);
+        if field.trim().is_empty() {
+            return Err(Diagnostic::error("\"field\" can't be empty.").at_path(at.key("field")));
+        }
+        let (target, key) = match out {
+            Some(o) => (o, "out"),
+            None => (field, "field"),
+        };
+        if target.trim().is_empty() {
+            return Err(Diagnostic::error("\"out\" can't be empty.").at_path(at.key("out")));
+        }
+        if !targets.insert(target) {
+            return Err(Diagnostic::error(format!(
+                "\"{target}\" is written twice. Put all its changes in one entry."
+            ))
+            .at_path(at.key(key)));
+        }
+    }
+    Ok(())
+}
 
 /// Where an output column comes from.
 enum Slot {
@@ -23,8 +73,8 @@ enum Slot {
     Computed(Arc<dyn PhysicalExpr>),
 }
 
-/// The config bound to one set of incoming fields.
-pub struct Plan {
+/// Rewrites bound to one set of incoming fields.
+pub(crate) struct Plan {
     /// Incoming fields this plan was built for.
     input: SchemaRef,
     /// Output fields.
@@ -34,32 +84,31 @@ pub struct Plan {
 }
 
 impl Plan {
-    /// Plans every entry against `input`.
+    /// Plans every rewrite against `input`.
     ///
     /// # Errors
-    /// A missing or non-text field, or an `out` the records already use.
+    /// A missing or non-text field, an `out` the records already use, or an
+    /// expression DataFusion refuses for these types (at the entry).
     pub fn new(
-        config: &StringOperationsConfig,
+        rewrites: &[Rewrite],
         ctx: &SessionContext,
         input: &SchemaRef,
     ) -> Result<Self, Diagnostic> {
-        let root = KeyPath::root().key("fields");
         let df = DFSchema::try_from(input.clone()).map_err(planning)?;
         let mut fields: Vec<Field> = input.fields().iter().map(|f| f.as_ref().clone()).collect();
         let mut slots: Vec<Slot> = (0..fields.len()).map(Slot::Input).collect();
-        for (i, ops) in config.fields.iter().enumerate() {
-            let at = root.clone().index(i);
-            let source = source(input, &ops.field, &at)?;
+        for r in rewrites {
+            let at_source = text_field(input, &r.field, &r.at)?;
+            let unusable = |e| planning(e).at_path(r.at.clone());
             let expr = ctx
-                .create_physical_expr(expression(ops), &df)
-                .map_err(planning)?;
-            let ty = expr.data_type(input).map_err(planning)?;
-            let field = Field::new(ops.target(), ty, true);
+                .create_physical_expr(r.expr.clone(), &df)
+                .map_err(unusable)?;
+            let ty = expr.data_type(input).map_err(unusable)?;
             let slot = Slot::Computed(expr);
-            match &ops.out {
+            match &r.out {
                 None => {
-                    fields[source] = field;
-                    slots[source] = slot;
+                    fields[at_source] = Field::new(&r.field, ty, true);
+                    slots[at_source] = slot;
                 }
                 Some(out) => {
                     if input.field_with_name(out).is_ok() {
@@ -67,9 +116,9 @@ impl Plan {
                             "The records already have a field \"{out}\"."
                         ))
                         .with_detail("leave out \"out\" to change the field in place")
-                        .at_path(at.key("out")));
+                        .at_path(r.at.clone().key("out")));
                     }
-                    fields.push(field);
+                    fields.push(Field::new(out, ty, true));
                     slots.push(slot);
                 }
             }
@@ -86,7 +135,7 @@ impl Plan {
         Arc::ptr_eq(&self.input, input) || *self.input == **input
     }
 
-    /// `batch` with the operations applied.
+    /// `batch` with the rewrites applied; other columns are shared.
     ///
     /// # Errors
     /// DataFusion failing on a column (not expected for valid text).
@@ -108,8 +157,8 @@ impl Plan {
     }
 }
 
-/// Index of the text field `name`, or a pointed error.
-fn source(input: &SchemaRef, name: &str, at: &KeyPath) -> Result<usize, Diagnostic> {
+/// Index of the text field `name`, or an error at `at.field`.
+fn text_field(input: &SchemaRef, name: &str, at: &KeyPath) -> Result<usize, Diagnostic> {
     let at = at.clone().key("field");
     let Ok(i) = input.index_of(name) else {
         let names = input.fields().iter().map(|f| f.name().as_str());
@@ -125,7 +174,7 @@ fn source(input: &SchemaRef, name: &str, at: &KeyPath) -> Result<usize, Diagnost
         DataType::Utf8 | DataType::LargeUtf8 | DataType::Utf8View
     ) {
         return Err(Diagnostic::error(format!(
-            "\"{name}\" is not text, so string operations don't apply."
+            "\"{name}\" is not text, so it can't be changed here."
         ))
         .with_detail(format!(
             "its type is {ty}; convert it with select_values first"
@@ -135,56 +184,12 @@ fn source(input: &SchemaRef, name: &str, at: &KeyPath) -> Result<usize, Diagnost
     Ok(i)
 }
 
-/// The operations of `ops` as one expression, in order trim, digits, case, pad.
-fn expression(ops: &FieldOps) -> Expr {
-    let mut e = col(Column::new_unqualified(&ops.field));
-    if let Some(t) = ops.trim {
-        e = match t {
-            Trim::Left => f::ltrim(vec![e]),
-            Trim::Right => f::rtrim(vec![e]),
-            Trim::Both => f::btrim(vec![e]),
-        };
-    }
-    if let Some(d) = ops.digits {
-        let pattern = match d {
-            Digits::Only => "[^0-9]",
-            Digits::Remove => "[0-9]",
-        };
-        e = f::regexp_replace(e, lit(pattern), lit(""), Some(lit("g")));
-    }
-    if let Some(c) = ops.case {
-        e = match c {
-            Case::Upper => f::upper(e),
-            Case::Lower => f::lower(e),
-            Case::Title => f::initcap(e),
-        };
-    }
-    if let Some(p) = &ops.pad {
-        e = pad(e, p);
-    }
-    e
-}
-
-/// Pads `e` up to `p.length`; `lpad`/`rpad` alone would cut longer values.
-fn pad(e: Expr, p: &Pad) -> Expr {
-    let length = lit(i64::from(p.length));
-    let args = vec![e.clone(), length.clone(), lit(p.with.as_str())];
-    let padded = match p.side {
-        Side::Left => f::lpad(args),
-        Side::Right => f::rpad(args),
-    };
-    // Built from known-good parts; `otherwise` only fails on a missing `when`.
-    when(f::character_length(e.clone()).gt_eq(length), e)
-        .otherwise(padded)
-        .expect("case has a when branch")
-}
-
-/// Planning errors, which mean a bug here rather than a config mistake.
+/// Planning errors: a config mistake DataFusion catches, or a bug in the node.
 fn planning(e: impl std::fmt::Display) -> Diagnostic {
-    Diagnostic::error("The string operations could not be prepared.").with_detail(e.to_string())
+    Diagnostic::error("The text changes could not be prepared.").with_detail(e.to_string())
 }
 
 /// Evaluation errors.
 fn failed(e: impl std::fmt::Display) -> Diagnostic {
-    Diagnostic::error("The string operations failed.").with_detail(e.to_string())
+    Diagnostic::error("The text changes failed.").with_detail(e.to_string())
 }

@@ -13,10 +13,12 @@ pub mod dummy;
 pub mod filter_records;
 pub mod formula;
 pub mod generate_records;
+pub mod replace_in_string;
 mod route;
 pub mod select_values;
 pub mod string_operations;
 pub mod switch;
+mod text_rewrite;
 pub mod write_to_log;
 
 use crate::registry::Registry;
@@ -33,6 +35,7 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<filter_records::FilterRecords>()
         .register_node::<formula::Formula>()
         .register_node::<generate_records::GenerateRecords>()
+        .register_node::<replace_in_string::ReplaceInString>()
         .register_node::<select_values::SelectValues>()
         .register_node::<string_operations::StringOperations>()
         .register_node::<switch::Switch>()

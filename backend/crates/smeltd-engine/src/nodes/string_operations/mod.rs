@@ -16,20 +16,19 @@
 //! (`btrim`, `regexp_replace`, `initcap`, `lpad`, ...), evaluated column-wise.
 //! Fields left alone are passed on without copying.
 
-mod plan;
 #[cfg(test)]
 mod tests;
 
-use std::collections::HashSet;
-
+use datafusion::functions::expr_fn as f;
+use datafusion::logical_expr::{Expr, lit, when};
 use datafusion::prelude::SessionContext;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use smeltd_core::{Diagnostic, KeyPath};
 
+use super::text_rewrite::{self, Plan, Rewrite};
 use crate::pipeline::{Node, NodeFuture, NodeIo};
 use crate::registry::NodeSpec;
-use plan::Plan;
 
 /// Node type marker.
 pub struct StringOperations;
@@ -63,13 +62,6 @@ pub struct FieldOps {
     /// Fills short values up to a length.
     #[serde(default)]
     pub pad: Option<Pad>,
-}
-
-impl FieldOps {
-    /// Name of the field the result goes to.
-    fn target(&self) -> &str {
-        self.out.as_deref().unwrap_or(&self.field)
-    }
 }
 
 /// Which sides to trim.
@@ -145,7 +137,7 @@ impl NodeSpec for StringOperations {
     fn build(config: Self::Config) -> Result<Box<dyn Node>, Diagnostic> {
         check(&config)?;
         Ok(Box::new(Runner {
-            config,
+            rewrites: rewrites(&config),
             ctx: SessionContext::new(),
             plan: None,
         }))
@@ -158,16 +150,14 @@ fn check(c: &StringOperationsConfig) -> Result<(), Diagnostic> {
     if c.fields.is_empty() {
         return Err(Diagnostic::error("Add at least one field to change.").at_path(root));
     }
-    let mut targets = HashSet::new();
+    text_rewrite::check_targets(
+        c.fields
+            .iter()
+            .map(|f| (f.field.as_str(), f.out.as_deref())),
+        &root,
+    )?;
     for (i, f) in c.fields.iter().enumerate() {
         let at = root.clone().index(i);
-        if f.field.trim().is_empty() {
-            return Err(Diagnostic::error("\"field\" can't be empty.").at_path(at.key("field")));
-        }
-        let target_key = if f.out.is_some() { "out" } else { "field" };
-        if f.target().trim().is_empty() {
-            return Err(Diagnostic::error("\"out\" can't be empty.").at_path(at.key("out")));
-        }
         if f.trim.is_none() && f.digits.is_none() && f.case.is_none() && f.pad.is_none() {
             return Err(Diagnostic::error(
                 "Pick at least one operation: trim, digits, case or pad.",
@@ -184,21 +174,73 @@ fn check(c: &StringOperationsConfig) -> Result<(), Diagnostic> {
                     .at_path(at.key("pad").key("with")));
             }
         }
-        if !targets.insert(f.target()) {
-            return Err(Diagnostic::error(format!(
-                "\"{}\" is written twice. Put all its operations in one entry.",
-                f.target()
-            ))
-            .at_path(at.key(target_key)));
-        }
     }
     Ok(())
 }
 
+/// The config as rewrites, one per entry.
+fn rewrites(c: &StringOperationsConfig) -> Vec<Rewrite> {
+    let root = KeyPath::root().key("fields");
+    c.fields
+        .iter()
+        .enumerate()
+        .map(|(i, ops)| Rewrite {
+            field: ops.field.clone(),
+            out: ops.out.clone(),
+            expr: expression(ops),
+            at: root.clone().index(i),
+        })
+        .collect()
+}
+
+/// The operations of `ops` as one expression, in order trim, digits, case, pad.
+fn expression(ops: &FieldOps) -> Expr {
+    let mut e = text_rewrite::source(&ops.field);
+    if let Some(t) = ops.trim {
+        e = match t {
+            Trim::Left => f::ltrim(vec![e]),
+            Trim::Right => f::rtrim(vec![e]),
+            Trim::Both => f::btrim(vec![e]),
+        };
+    }
+    if let Some(d) = ops.digits {
+        let pattern = match d {
+            Digits::Only => "[^0-9]",
+            Digits::Remove => "[0-9]",
+        };
+        e = f::regexp_replace(e, lit(pattern), lit(""), Some(lit("g")));
+    }
+    if let Some(c) = ops.case {
+        e = match c {
+            Case::Upper => f::upper(e),
+            Case::Lower => f::lower(e),
+            Case::Title => f::initcap(e),
+        };
+    }
+    if let Some(p) = &ops.pad {
+        e = pad(e, p);
+    }
+    e
+}
+
+/// Pads `e` up to `p.length`; `lpad`/`rpad` alone would cut longer values.
+fn pad(e: Expr, p: &Pad) -> Expr {
+    let length = lit(i64::from(p.length));
+    let args = vec![e.clone(), length.clone(), lit(p.with.as_str())];
+    let padded = match p.side {
+        Side::Left => f::lpad(args),
+        Side::Right => f::rpad(args),
+    };
+    // Built from known-good parts; `otherwise` only fails on a missing `when`.
+    when(f::character_length(e.clone()).gt_eq(length), e)
+        .otherwise(padded)
+        .expect("case has a when branch")
+}
+
 /// Runnable [`StringOperations`].
 struct Runner {
-    /// Checked config.
-    config: StringOperationsConfig,
+    /// The checked config, as rewrites.
+    rewrites: Vec<Rewrite>,
     /// DataFusion session, for planning the string functions.
     ctx: SessionContext,
     /// Plan for the last incoming fields. Rebuilt only when they change.
@@ -209,14 +251,14 @@ impl Node for Runner {
     /// Applies the operations to each batch.
     fn run(self: Box<Self>, mut io: NodeIo) -> NodeFuture {
         let Runner {
-            config,
+            rewrites,
             ctx,
             mut plan,
         } = *self;
         Box::pin(async move {
             while let Some(batch) = io.input.recv().await {
                 if !plan.as_ref().is_some_and(|p| p.fits(batch.schema_ref())) {
-                    plan = Some(Plan::new(&config, &ctx, batch.schema_ref())?);
+                    plan = Some(Plan::new(&rewrites, &ctx, batch.schema_ref())?);
                 }
                 let plan = plan.as_ref().expect("planned just above");
                 if !io.output.send(plan.apply(&batch)?).await {

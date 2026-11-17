@@ -259,3 +259,23 @@ async fn string_operations_cleans_text() {
     assert_eq!(c[1], ("tidy", StepStatus::Succeeded, 3, 3));
     assert_eq!(c[3], ("ok", StepStatus::Succeeded, 2, 0));
 }
+
+/// `replace_in_string` rewrites text before a filter compares it.
+#[tokio::test]
+async fn replace_in_string_rewrites_text() {
+    let r = run(
+        "[{ id: grid, type: data_grid, fields: [{ name: c, type: string }],
+            rows: [[jkt], [JKT], [jktx]] },
+          { id: fix, type: replace_in_string,
+            fields: [{ field: c, rules: [{ search: jkt, with: Jakarta, whole_word: true, ignore_case: true }] }] },
+          { id: same, type: filter_records, condition: { field: c, op: eq, value: Jakarta } },
+          { id: ok, type: dummy }]",
+        "[{ from: grid, to: fix }, { from: fix, to: same },
+          { from: same, to: ok, port: \"true\" }]",
+    )
+    .await;
+    assert_eq!(r.status, RunStatus::Succeeded, "{:?}", r.first_error());
+    let c = counts(&r);
+    assert_eq!(c[1], ("fix", StepStatus::Succeeded, 3, 3));
+    assert_eq!(c[3], ("ok", StepStatus::Succeeded, 2, 0));
+}
