@@ -103,6 +103,11 @@ impl Input {
         Self { rx, stats }
     }
 
+    /// True when nothing links into the node, so it starts the flow itself.
+    pub fn is_source(&self) -> bool {
+        self.rx.is_none()
+    }
+
     /// Next batch, or `None` once every upstream node is done (right away for
     /// a node without inputs).
     pub async fn recv(&mut self) -> Option<RecordBatch> {

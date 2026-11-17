@@ -314,6 +314,7 @@ mod tests {
                 "filter_records",
                 "formula",
                 "generate_records",
+                "get_system_info",
                 "if_null",
                 "null_if",
                 "replace_in_string",

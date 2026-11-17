@@ -15,6 +15,7 @@ mod field_value;
 pub mod filter_records;
 pub mod formula;
 pub mod generate_records;
+pub mod get_system_info;
 pub mod if_null;
 pub mod null_if;
 pub mod replace_in_string;
@@ -42,6 +43,7 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<filter_records::FilterRecords>()
         .register_node::<formula::Formula>()
         .register_node::<generate_records::GenerateRecords>()
+        .register_node::<get_system_info::GetSystemInfo>()
         .register_node::<if_null::IfNull>()
         .register_node::<null_if::NullIf>()
         .register_node::<replace_in_string::ReplaceInString>()

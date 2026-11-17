@@ -377,3 +377,27 @@ async fn split_fields_splits_lines() {
     assert_eq!(c[1], ("split", StepStatus::Succeeded, 3, 3));
     assert_eq!(c[3], ("ok", StepStatus::Succeeded, 2, 0));
 }
+
+/// `get_system_info` starts a flow with one record and stamps incoming ones.
+#[tokio::test]
+async fn get_system_info_stamps_records() {
+    let r = run(
+        "[{ id: info, type: get_system_info, fields: [{ name: cpus, info: cpu_count }] },
+          { id: grid, type: data_grid, fields: [{ name: n, type: integer }], rows: [[1], [2]] },
+          { id: stamp, type: get_system_info, fields: [{ name: pid, info: process_id }] },
+          { id: any, type: filter_records, condition: { field: cpus, op: gt, value: 0 } },
+          { id: mine, type: filter_records, condition: { field: pid, op: gt, value: 0 } },
+          { id: one, type: dummy },
+          { id: two, type: dummy }]",
+        "[{ from: info, to: any }, { from: any, to: one, port: \"true\" },
+          { from: grid, to: stamp }, { from: stamp, to: mine },
+          { from: mine, to: two, port: \"true\" }]",
+    )
+    .await;
+    assert_eq!(r.status, RunStatus::Succeeded, "{:?}", r.first_error());
+    let c = counts(&r);
+    assert_eq!(c[0], ("info", StepStatus::Succeeded, 0, 1));
+    assert_eq!(c[2], ("stamp", StepStatus::Succeeded, 2, 2));
+    assert_eq!(c[5], ("one", StepStatus::Succeeded, 1, 0));
+    assert_eq!(c[6], ("two", StepStatus::Succeeded, 2, 0));
+}

@@ -61,6 +61,8 @@ aes-gcm = "0.11.1"
 base64 = "0.23"
 # Per-user config folder for the secret store's master key.
 dirs = "7"
+# Host name and OS version for `get_system_info`; only the `system` part.
+sysinfo = { version = "0.40.4", default-features = false, features = ["system"] }
 # Spreadsheet-style number masks (`#,##0.00`) for writing numbers as text.
 ssfmt = { version = "0.1.2", default-features = false }
 # Reads numbers written with custom decimal/thousands separators.
