@@ -2,6 +2,7 @@
 //! they come from.
 //!
 //! A `${NAME}` takes the first value found in this order:
+//! 0. a value set earlier in the run (`set_variables`),
 //! 1. the value given for the run (`smeltd run --param NAME=...`, API query),
 //! 2. the environment file (`env/<name>.yaml`) chosen for the run,
 //! 3. the process environment (except `SMELTD_*`),
@@ -13,14 +14,17 @@
 //! decides values.
 
 mod expand;
+mod scope;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, FixedOffset, Local};
 use serde_json::Value;
 
 pub(crate) use expand::{Prepared, awaits_value, prepare};
+pub use scope::RunVars;
 
 use crate::secrets::Secrets;
 
@@ -49,6 +53,9 @@ pub struct RunContext {
     definition_dir: Option<PathBuf>,
     /// Where `${secret:NAME}` values come from.
     secrets: Secrets,
+    /// Values set by steps during the run, shared by every clone of this
+    /// context so later steps see them. Highest priority after built-ins.
+    set: Arc<Mutex<BTreeMap<String, Value>>>,
 }
 
 impl Default for RunContext {
@@ -72,6 +79,7 @@ impl RunContext {
             project_dir: None,
             definition_dir: None,
             secrets: Secrets::new(std::env::vars(), None),
+            set: Arc::default(),
         }
         .with_process_env(std::env::vars())
     }
@@ -159,9 +167,12 @@ impl RunContext {
         Some(Value::String(text))
     }
 
-    /// The value given for `name` from outside the definition: run value,
-    /// then environment file, then process environment.
+    /// The value given for `name` from outside the definition: value set
+    /// during the run, then run value, environment file, process environment.
     fn given(&self, name: &str) -> Option<Value> {
+        if let Some(v) = self.set_value(name) {
+            return Some(v);
+        }
         self.params
             .get(name)
             .or_else(|| self.env_vars.get(name))

@@ -401,3 +401,21 @@ async fn get_system_info_stamps_records() {
     assert_eq!(c[5], ("one", StepStatus::Succeeded, 1, 0));
     assert_eq!(c[6], ("two", StepStatus::Succeeded, 2, 0));
 }
+
+/// `get_variables` reads given values and built-ins through a real run.
+#[tokio::test]
+async fn get_variables_reads_run_values() {
+    let src = "apiVersion: smeltd/v1\nkind: Pipeline\nname: p\nnodes:\n  - { id: vars, type: get_variables, fields: [{ name: n, variable: N, type: integer }, { name: who, variable: run.name }] }\n  - { id: big, type: filter_records, condition: { field: n, op: gt, value: 5 } }\n  - { id: one, type: dummy }\nlinks: [{ from: vars, to: big }, { from: big, to: one, port: \"true\" }]\n";
+    let registry = Registry::builtin();
+    let def = registry.load(src).expect("valid fixture");
+    let ctx = RunContext::new()
+        .with_process_env(std::iter::empty::<(String, String)>())
+        .with_params([("N".to_owned(), serde_json::json!("7"))]);
+    let r = crate::run_with(&registry, &def, &ctx, &CancellationToken::new())
+        .await
+        .expect("run");
+    assert_eq!(r.status, RunStatus::Succeeded, "{:?}", r.first_error());
+    let c = counts(&r);
+    assert_eq!(c[0], ("vars", StepStatus::Succeeded, 0, 1));
+    assert_eq!(c[2], ("one", StepStatus::Succeeded, 1, 0));
+}

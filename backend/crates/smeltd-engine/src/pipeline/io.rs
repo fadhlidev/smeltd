@@ -10,6 +10,7 @@ use smeltd_core::Diagnostic;
 use smeltd_spec::Movement;
 
 use crate::result::ResultIo;
+use crate::vars::RunVars;
 
 use super::reject::{Rejection, rejected_batch, uncaught};
 
@@ -61,6 +62,8 @@ pub struct NodeIo {
     /// The run's result: the previous workflow task's records and files, and
     /// what this run hands on (see [`crate::result`]).
     pub result: Arc<ResultIo>,
+    /// The run's variables, to read and set (see [`crate::vars::RunVars`]).
+    pub vars: Arc<RunVars>,
 }
 
 /// The named info streams of one node copy. A node takes each one it declared

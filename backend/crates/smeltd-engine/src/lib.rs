@@ -145,7 +145,7 @@ pub(crate) async fn run_pipeline(
     result: &Arc<result::ResultIo>,
     cancel: &CancellationToken,
 ) -> Result<Vec<StepReport>> {
-    let mut steps = pipeline::execute(registry, p, result, cancel).await?;
+    let mut steps = pipeline::execute(registry, p, result, &ready.vars, cancel).await?;
     for e in steps.iter_mut().filter_map(|s| s.error.as_mut()) {
         ready.hide_diagnostic(e);
     }

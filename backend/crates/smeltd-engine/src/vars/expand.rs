@@ -16,6 +16,8 @@ pub(crate) struct Prepared {
     pub def: Definition,
     /// Secret values used, longest first, so messages can hide them.
     secrets: Vec<String>,
+    /// Variables running steps can read and set.
+    pub vars: std::sync::Arc<super::RunVars>,
 }
 
 impl std::fmt::Debug for Prepared {
@@ -117,9 +119,11 @@ pub(crate) fn prepare(def: &Definition, ctx: &RunContext) -> Result<Prepared, Di
         return Err(problems);
     }
     used.sort_by_key(|v| std::cmp::Reverse(v.len()));
+    let vars = super::RunVars::new(ctx.clone(), params, def.name().to_owned());
     Ok(Prepared {
         def: out,
         secrets: used,
+        vars: std::sync::Arc::new(vars),
     })
 }
 

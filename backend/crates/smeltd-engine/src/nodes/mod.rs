@@ -16,12 +16,14 @@ pub mod filter_records;
 pub mod formula;
 pub mod generate_records;
 pub mod get_system_info;
+pub mod get_variables;
 pub mod if_null;
 pub mod null_if;
 pub mod replace_in_string;
 mod route;
 pub mod select_values;
 pub mod split_fields;
+mod stamp;
 pub mod string_operations;
 pub mod switch;
 mod text_rewrite;
@@ -44,6 +46,7 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<formula::Formula>()
         .register_node::<generate_records::GenerateRecords>()
         .register_node::<get_system_info::GetSystemInfo>()
+        .register_node::<get_variables::GetVariables>()
         .register_node::<if_null::IfNull>()
         .register_node::<null_if::NullIf>()
         .register_node::<replace_in_string::ReplaceInString>()
@@ -86,6 +89,7 @@ pub(crate) mod testing {
             info: InfoInputs::new(Vec::new(), stats),
             output,
             result: Arc::default(),
+            vars: Arc::default(),
         };
         (io, rx)
     }

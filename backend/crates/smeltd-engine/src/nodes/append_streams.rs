@@ -191,6 +191,7 @@ mod tests {
             ),
             output,
             result: Arc::default(),
+            vars: Arc::default(),
         };
         (io, [h, t, m], or)
     }

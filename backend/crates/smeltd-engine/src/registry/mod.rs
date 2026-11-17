@@ -315,6 +315,7 @@ mod tests {
                 "formula",
                 "generate_records",
                 "get_system_info",
+                "get_variables",
                 "if_null",
                 "null_if",
                 "replace_in_string",

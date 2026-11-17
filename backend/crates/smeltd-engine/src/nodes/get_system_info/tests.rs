@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use arrow_array::{Array, ArrayRef, Date32Array, Int64Array, StringArray};
+use arrow_array::{Array, ArrayRef, Date32Array, Int64Array, RecordBatch, StringArray};
 use arrow_cast::display::{ArrayFormatter, FormatOptions};
 use arrow_schema::DataType;
 use chrono::{DateTime, NaiveDate};
@@ -11,6 +11,7 @@ use smeltd_core::{Diagnostic, ValueType};
 
 use super::*;
 use crate::nodes::testing::{collect, config};
+use crate::pipeline::BATCH_ROWS;
 
 /// Builds from JSON.
 fn build(v: serde_json::Value) -> Result<Box<dyn Node>, Diagnostic> {
