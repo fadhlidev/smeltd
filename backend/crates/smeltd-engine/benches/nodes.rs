@@ -1,0 +1,238 @@
+//! Per-node throughput: each built-in node runs on its own (no pipeline, no
+//! other node) over the same records, so a slowdown points at one node.
+//!
+//! Run `make bench` (or `cargo bench -p smeltd-engine --bench nodes`). To
+//! compare against an earlier commit, save a baseline there with
+//! `-- --save-baseline main` and run with `-- --baseline main` here.
+
+use std::hint::black_box;
+use std::sync::Arc;
+
+use arrow_array::{ArrayRef, Date32Array, Float64Array, Int64Array, RecordBatch, StringArray};
+use criterion::{BatchSize, Criterion, Throughput, criterion_group, criterion_main};
+use serde_json::{Value, json};
+use smeltd_engine::Registry;
+use smeltd_engine::pipeline::{BATCH_ROWS, Node, run_detached};
+use smeltd_engine::registry::ConfigMap;
+use tokio::runtime::Runtime;
+
+/// Batches per run: enough that per-batch work dominates node start-up.
+const BATCHES: usize = 8;
+
+/// One node to measure.
+struct Case {
+    /// Node type.
+    ty: &'static str,
+    /// Its config.
+    config: Value,
+    /// Ports collected besides the main output.
+    ports: &'static [&'static str],
+}
+
+/// Shorthand for a [`Case`] without ports.
+fn case(ty: &'static str, config: Value) -> Case {
+    Case {
+        ty,
+        config,
+        ports: &[],
+    }
+}
+
+/// Nodes that change or route incoming records, one config each that
+/// touches the typical path (text, numbers, dates, nulls).
+fn transforms() -> Vec<Case> {
+    vec![
+        case("dummy", json!({})),
+        case(
+            "filter_records",
+            json!({ "condition": { "field": "qty", "op": "gt", "value": 4 } }),
+        ),
+        Case {
+            ty: "switch",
+            config: json!({ "field": "code", "cases": [
+                { "port": "a", "values": ["A"] },
+                { "port": "b", "values": ["B", "C"] }
+            ] }),
+            ports: &["a", "b"],
+        },
+        case("write_to_log", json!({})),
+        case("abort_pipeline", json!({ "threshold": u64::MAX })),
+        case(
+            "add_constants",
+            json!({ "fields": [{ "name": "src", "value": "crm" }] }),
+        ),
+        case("add_sequence", json!({ "field": "seq" })),
+        case(
+            "select_values",
+            json!({ "fields": [
+                { "name": "id" },
+                { "name": "price", "rename": "cost" },
+                { "name": "qty", "type": "number" }
+            ] }),
+        ),
+        case(
+            "calculator",
+            json!({ "fields": [{ "name": "total", "op": "mul", "a": "price", "b": "qty" }] }),
+        ),
+        case(
+            "formula",
+            json!({ "fields": [{ "name": "total", "expression": "price * qty + 1" }] }),
+        ),
+        case(
+            "string_operations",
+            json!({ "fields": [{ "field": "name", "trim": "both", "case": "upper" }] }),
+        ),
+        case(
+            "replace_in_string",
+            json!({ "fields": [{ "field": "name", "rules": [{ "search": "a", "with": "4" }] }] }),
+        ),
+        case(
+            "value_mapper",
+            json!({ "field": "code", "map": [
+                { "from": "A", "to": "alpha" },
+                { "from": "B", "to": "beta" }
+            ] }),
+        ),
+        case(
+            "if_null",
+            json!({ "fields": [{ "field": "name", "value": "none" }] }),
+        ),
+        case(
+            "null_if",
+            json!({ "fields": [{ "field": "qty", "value": 0 }] }),
+        ),
+        case(
+            "concat_fields",
+            json!({ "target": "key", "fields": ["code", "id", "day"], "separator": "-" }),
+        ),
+        case(
+            "split_fields",
+            json!({ "field": "line", "separator": ";", "into": [
+                { "name": "part" },
+                { "name": "count", "type": "integer" },
+                { "name": "on", "type": "date", "format": { "mask": "%d/%m/%Y" } }
+            ] }),
+        ),
+        case(
+            "get_system_info",
+            json!({ "fields": [{ "name": "at", "info": "now" }] }),
+        ),
+        case(
+            "get_variables",
+            json!({ "fields": [{ "name": "run", "variable": "run.name" }] }),
+        ),
+    ]
+}
+
+/// One batch of `rows` records: `id`, `name` (some null), `code`, `price`,
+/// `qty` (some 0), `day` and `line` (`A;3;01/02/2024`-style text).
+fn batch(rows: usize) -> RecordBatch {
+    let codes = ["A", "B", "C", "D"];
+    let id = Int64Array::from_iter_values((0..rows).map(|i| i as i64));
+    let name = StringArray::from_iter(
+        (0..rows).map(|i| (i % 10 != 0).then(|| format!("  name {i} alpha  "))),
+    );
+    let code = StringArray::from_iter_values((0..rows).map(|i| codes[i % 4]));
+    let price = Float64Array::from_iter_values((0..rows).map(|i| i as f64 * 0.25));
+    let qty = Int64Array::from_iter_values((0..rows).map(|i| (i % 9) as i64));
+    let day = Date32Array::from_iter_values((0..rows).map(|i| 19_000 + (i % 365) as i32));
+    let line = StringArray::from_iter_values(
+        (0..rows).map(|i| format!("{};{};{:02}/02/2024", codes[i % 4], i % 9, 1 + i % 28)),
+    );
+    let cols: [(&str, ArrayRef); 7] = [
+        ("id", Arc::new(id)),
+        ("name", Arc::new(name)),
+        ("code", Arc::new(code)),
+        ("price", Arc::new(price)),
+        ("qty", Arc::new(qty)),
+        ("day", Arc::new(day)),
+        ("line", Arc::new(line)),
+    ];
+    RecordBatch::try_from_iter(cols).expect("bench batch")
+}
+
+/// Builds a built-in node; panics on a bad bench config.
+fn build(ty: &str, config: &Value) -> Box<dyn Node> {
+    let config: ConfigMap = serde_json::from_value(config.clone()).expect("object config");
+    Registry::builtin()
+        .build_node("bench", ty, &config)
+        .unwrap_or_else(|d| panic!("{ty}: {}", d.summary))
+}
+
+/// Single-threaded runtime: measures the node, not the scheduler.
+fn runtime() -> Runtime {
+    tokio::runtime::Builder::new_current_thread()
+        .build()
+        .expect("runtime")
+}
+
+/// Measures every transform over [`BATCHES`] full batches. Node build and
+/// input setup are outside the timing.
+fn bench_transforms(c: &mut Criterion) {
+    let rt = runtime();
+    let input = vec![batch(BATCH_ROWS); BATCHES];
+    let mut group = c.benchmark_group("transform");
+    group.throughput(Throughput::Elements((BATCH_ROWS * BATCHES) as u64));
+    for case in transforms() {
+        // Fail fast with a clear message instead of timing an error path.
+        rt.block_on(run_detached(
+            build(case.ty, &case.config),
+            Some(input.clone()),
+            case.ports,
+        ))
+        .unwrap_or_else(|d| panic!("{}: {}", case.ty, d.summary));
+        group.bench_function(case.ty, |b| {
+            b.iter_batched(
+                || (build(case.ty, &case.config), input.clone()),
+                |(node, input)| black_box(rt.block_on(run_detached(node, Some(input), case.ports))),
+                BatchSize::SmallInput,
+            );
+        });
+    }
+    group.finish();
+}
+
+/// Measures the record sources at the same record count.
+fn bench_sources(c: &mut Criterion) {
+    let rt = runtime();
+    let rows = BATCH_ROWS * BATCHES;
+    let mut group = c.benchmark_group("source");
+    group.throughput(Throughput::Elements(rows as u64));
+    let config = json!({ "limit": rows });
+    group.bench_function("generate_records", |b| {
+        b.iter_batched(
+            || build("generate_records", &config),
+            |node| black_box(rt.block_on(run_detached(node, None, &[]))),
+            BatchSize::SmallInput,
+        );
+    });
+    group.finish();
+}
+
+/// `set_variables` takes one record by design: measures the per-run cost.
+fn bench_set_variables(c: &mut Criterion) {
+    let rt = runtime();
+    let config = json!({ "variables": [
+        { "field": "name", "variable": "NAME" },
+        { "field": "price", "variable": "PRICE" }
+    ] });
+    let input = vec![batch(2).slice(1, 1)];
+    let mut group = c.benchmark_group("single");
+    group.throughput(Throughput::Elements(1));
+    group.bench_function("set_variables", |b| {
+        b.iter_batched(
+            || (build("set_variables", &config), input.clone()),
+            |(node, input)| black_box(rt.block_on(run_detached(node, Some(input), &[]))),
+            BatchSize::SmallInput,
+        );
+    });
+    group.finish();
+}
+
+criterion_group!(
+    benches,
+    bench_transforms,
+    bench_sources,
+    bench_set_variables
+);
+criterion_main!(benches);

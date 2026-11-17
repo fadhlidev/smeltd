@@ -1,0 +1,160 @@
+//! Runs one node on its own, outside a pipeline: batches go in from memory
+//! and whatever it sends comes back. For benchmarks, data previews and tests
+//! of a single node; a pipeline run goes through [`super::execute`] instead.
+
+use std::sync::Arc;
+
+use arrow_array::RecordBatch;
+use smeltd_core::Diagnostic;
+use smeltd_spec::Movement;
+
+use super::io::{InfoInputs, Input, NodeIo, Output, Stats};
+use super::node::Node;
+
+/// What a detached node did.
+#[derive(Debug, Default)]
+pub struct Detached {
+    /// Batches it sent, on the single output and on every listed port, in
+    /// the order it sent them.
+    pub batches: Vec<RecordBatch>,
+    /// Records it received.
+    pub records_in: u64,
+    /// Records it sent (rejected records not included).
+    pub records_out: u64,
+}
+
+impl Detached {
+    /// Records across [`Detached::batches`].
+    pub fn rows(&self) -> usize {
+        self.batches.iter().map(RecordBatch::num_rows).sum()
+    }
+}
+
+/// Runs `node` to the end. `input` is what arrives on its main input, or
+/// `None` to run it as a source. Its single output and every port in `ports`
+/// are linked and collected; other ports are left unlinked, as in a pipeline
+/// that doesn't use them. Variables are those of a fresh run.
+///
+/// # Errors
+/// The node's own failure, e.g. a rejected record (no error link here).
+pub async fn run_detached(
+    node: Box<dyn Node>,
+    input: Option<Vec<RecordBatch>>,
+    ports: &[&str],
+) -> Result<Detached, Diagnostic> {
+    let stats = Arc::new(Stats::default());
+    let rx = input.map(|batches| {
+        // Unbounded and filled up front: the node never waits on its input.
+        let (tx, rx) = async_channel::unbounded();
+        for b in batches {
+            tx.try_send(b).expect("unbounded and open");
+        }
+        rx
+    });
+    let (tx, out) = async_channel::unbounded();
+    let mut output = Output::new(Movement::Copy, stats.clone());
+    output.connect_all(None, vec![tx.clone()]);
+    for port in ports {
+        output.connect_all(Some(port), vec![tx.clone()]);
+    }
+    drop(tx);
+    let io = NodeIo {
+        step: "detached".into(),
+        input: Input::new(rx, stats.clone()),
+        info: InfoInputs::new(Vec::new(), stats.clone()),
+        output,
+        result: Arc::default(),
+        vars: Arc::default(),
+    };
+    node.run(io).await?;
+    let mut batches = Vec::with_capacity(out.len());
+    while let Ok(b) = out.try_recv() {
+        batches.push(b);
+    }
+    Ok(Detached {
+        batches,
+        records_in: stats.records_in(),
+        records_out: stats.records_out(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use arrow_array::Int64Array;
+    use serde_json::json;
+
+    use super::*;
+    use crate::Registry;
+    use crate::registry::ConfigMap;
+
+    /// Batch of one integer field `n` holding `values`.
+    fn batch(values: &[i64]) -> RecordBatch {
+        let n = Arc::new(Int64Array::from(values.to_vec())) as _;
+        RecordBatch::try_from_iter([("n", n)]).expect("batch")
+    }
+
+    /// Builds a built-in node from a JSON object config.
+    fn node(ty: &str, config: serde_json::Value) -> Box<dyn Node> {
+        let config: ConfigMap = serde_json::from_value(config).expect("object");
+        Registry::builtin()
+            .build_node("n", ty, &config)
+            .expect("build")
+    }
+
+    /// A pass-through node gives back what went in, counted.
+    #[tokio::test]
+    async fn passes_batches_through() {
+        let d = run_detached(
+            node("dummy", json!({})),
+            Some(vec![batch(&[1, 2]), batch(&[3])]),
+            &[],
+        )
+        .await
+        .expect("runs");
+        assert_eq!((d.rows(), d.records_in, d.records_out), (3, 3, 3));
+    }
+
+    /// Listed ports are collected; unlisted ones drop their records.
+    #[tokio::test]
+    async fn collects_listed_ports_only() {
+        let filter = || {
+            node(
+                "filter_records",
+                json!({ "condition": { "field": "n", "op": "gt", "value": 1 } }),
+            )
+        };
+        let input = || Some(vec![batch(&[1, 2, 3])]);
+        let both = run_detached(filter(), input(), &["true", "false"])
+            .await
+            .expect("runs");
+        assert_eq!((both.rows(), both.records_out), (3, 3));
+        let yes = run_detached(filter(), input(), &["true"])
+            .await
+            .expect("runs");
+        assert_eq!(yes.rows(), 2);
+        let none = run_detached(filter(), input(), &[]).await.expect("runs");
+        assert_eq!(none.rows(), 0);
+    }
+
+    /// Without input the node runs as a source.
+    #[tokio::test]
+    async fn runs_sources() {
+        let d = run_detached(node("generate_records", json!({ "limit": 5 })), None, &[])
+            .await
+            .expect("runs");
+        assert_eq!((d.rows(), d.records_in, d.records_out), (5, 0, 5));
+    }
+
+    /// A node failure comes back as the error.
+    #[tokio::test]
+    async fn returns_node_failures() {
+        let d = run_detached(
+            node("abort_pipeline", json!({ "message": "stop" })),
+            Some(vec![batch(&[1])]),
+            &[],
+        )
+        .await
+        .expect_err("aborts");
+        assert!(d.summary.contains("stop"), "{}", d.summary);
+    }
+}

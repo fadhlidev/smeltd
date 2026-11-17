@@ -63,6 +63,8 @@ base64 = "0.23"
 dirs = "7"
 # Host name and OS version for `get_system_info`; only the `system` part.
 sysinfo = { version = "0.40.4", default-features = false, features = ["system"] }
+# Per-node throughput benches (`cargo bench`); no plots, no rayon.
+criterion = { version = "0.8.2", default-features = false, features = ["cargo_bench_support"] }
 # Spreadsheet-style number masks (`#,##0.00`) for writing numbers as text.
 ssfmt = { version = "0.1.2", default-features = false }
 # Reads numbers written with custom decimal/thousands separators.
@@ -93,6 +95,14 @@ lto = "fat"
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# `cargo bench`: optimised like release, but thin LTO and parallel codegen so
+# the bench binary links on a dev machine (fat LTO over DataFusion needs far
+# more memory). Benches compare runs of the same profile, so this is fair.
+[profile.bench]
+inherits = "release"
+lto = "thin"
+codegen-units = 16
 
 # `cargo build --profile profiling`: release speed with symbols, for samply / flamegraph.
 [profile.profiling]

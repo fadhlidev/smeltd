@@ -16,7 +16,9 @@
 //!
 //! Modules: [`node`] has the [`Node`] trait, [`io`] the channel ends and record
 //! counters a node works with, [`reject`] the rejected-record format.
+//! [`run_detached`] runs one node on its own (benchmarks, previews).
 
+mod detached;
 pub mod io;
 mod node;
 pub mod reject;
@@ -32,6 +34,7 @@ use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 use tracing::Instrument;
 
+pub use detached::{Detached, run_detached};
 pub use io::{InfoInputs, Input, NodeIo, Output, Stats};
 pub use node::{BATCH_ROWS, LINK_CAPACITY, Node, NodeFuture};
 pub use reject::{ERROR_CODE, ERROR_FIELD, ERROR_MESSAGE, Rejection};
