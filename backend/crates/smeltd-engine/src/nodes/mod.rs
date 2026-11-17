@@ -22,6 +22,7 @@ pub mod null_if;
 pub mod replace_in_string;
 mod route;
 pub mod select_values;
+pub mod set_variables;
 pub mod split_fields;
 mod stamp;
 pub mod string_operations;
@@ -51,6 +52,7 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<null_if::NullIf>()
         .register_node::<replace_in_string::ReplaceInString>()
         .register_node::<select_values::SelectValues>()
+        .register_node::<set_variables::SetVariables>()
         .register_node::<split_fields::SplitFields>()
         .register_node::<string_operations::StringOperations>()
         .register_node::<switch::Switch>()

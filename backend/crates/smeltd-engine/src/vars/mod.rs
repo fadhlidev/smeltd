@@ -30,7 +30,7 @@ use crate::secrets::Secrets;
 
 /// Process variables with this prefix configure smeltd and are never visible
 /// to `${...}`.
-const RESERVED_PREFIX: &str = "SMELTD_";
+pub(crate) const RESERVED_PREFIX: &str = "SMELTD_";
 
 /// Everything a run's `${...}` references can read, besides the definition.
 #[derive(Debug, Clone)]

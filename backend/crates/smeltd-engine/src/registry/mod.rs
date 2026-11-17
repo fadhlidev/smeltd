@@ -320,6 +320,7 @@ mod tests {
                 "null_if",
                 "replace_in_string",
                 "select_values",
+                "set_variables",
                 "split_fields",
                 "string_operations",
                 "switch",

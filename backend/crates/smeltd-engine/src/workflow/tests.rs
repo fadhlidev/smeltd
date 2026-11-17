@@ -499,3 +499,29 @@ async fn pipelines_pass_files_on() {
     let e = r.steps[5].error.as_ref().expect("wrong count fails");
     assert_eq!(e.summary, "Expected 1 files, got 2.");
 }
+
+/// A value set by one pipeline is read by the pipelines run after it, both
+/// as `${...}` in a config and through `get_variables`.
+#[tokio::test]
+async fn set_variables_reach_later_tasks() {
+    let dir = temp_dir("vars");
+    std::fs::write(
+        dir.join("set.pipeline.yaml"),
+        "apiVersion: smeltd/v1\nkind: Pipeline\nname: set\nnodes:\n  - { id: g, type: data_grid, fields: [{ name: n, type: integer }], rows: [[3]] }\n  - { id: s, type: set_variables, variables: [{ field: n, variable: LIMIT }] }\nlinks: [{ from: g, to: s }]\n",
+    )
+    .expect("write");
+    std::fs::write(
+        dir.join("use.pipeline.yaml"),
+        "apiVersion: smeltd/v1\nkind: Pipeline\nname: use\nnodes:\n  - { id: g, type: generate_records, limit: '${LIMIT}' }\n  - { id: v, type: get_variables, fields: [{ name: l, variable: LIMIT, type: integer }] }\n  - { id: f, type: filter_records, condition: { field: l, op: eq, value: 3 } }\n  - { id: d, type: dummy }\nlinks: [{ from: g, to: v }, { from: v, to: f }, { from: f, to: d, port: \"true\" }]\n",
+    )
+    .expect("write");
+    let def = workflow(
+        "[{ id: s, type: start }, { id: a, type: run_pipeline, pipeline: set.pipeline.yaml },
+          { id: b, type: run_pipeline, pipeline: use.pipeline.yaml }]",
+        "[{ from: s, to: a }, { from: a, to: b }]",
+    );
+    let r = go_with(&def, &ctx().with_definition_dir(&dir)).await;
+    assert_eq!(r.status, RunStatus::Succeeded, "{r:?}");
+    let b = &r.steps[2];
+    assert_eq!((b.records_in, b.records_out), (3, 3));
+}
