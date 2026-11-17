@@ -314,6 +314,7 @@ mod tests {
                 "formula",
                 "generate_records",
                 "select_values",
+                "string_operations",
                 "switch",
                 "write_to_log",
             ]

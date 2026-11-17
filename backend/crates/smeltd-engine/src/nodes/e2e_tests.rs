@@ -240,3 +240,22 @@ async fn formula_computes_and_rejects() {
     assert_eq!(c[3], ("ok", StepStatus::Succeeded, 1, 0));
     assert_eq!(c[4], ("bad", StepStatus::Succeeded, 1, 0));
 }
+
+/// `string_operations` cleans text before a filter compares it.
+#[tokio::test]
+async fn string_operations_cleans_text() {
+    let r = run(
+        "[{ id: grid, type: data_grid, fields: [{ name: c, type: string }],
+            rows: [[\"  ab \"], [AB], [x]] },
+          { id: tidy, type: string_operations, fields: [{ field: c, trim: both, case: upper }] },
+          { id: same, type: filter_records, condition: { field: c, op: eq, value: AB } },
+          { id: ok, type: dummy }]",
+        "[{ from: grid, to: tidy }, { from: tidy, to: same },
+          { from: same, to: ok, port: \"true\" }]",
+    )
+    .await;
+    assert_eq!(r.status, RunStatus::Succeeded, "{:?}", r.first_error());
+    let c = counts(&r);
+    assert_eq!(c[1], ("tidy", StepStatus::Succeeded, 3, 3));
+    assert_eq!(c[3], ("ok", StepStatus::Succeeded, 2, 0));
+}

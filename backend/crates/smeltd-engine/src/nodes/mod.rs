@@ -15,6 +15,7 @@ pub mod formula;
 pub mod generate_records;
 mod route;
 pub mod select_values;
+pub mod string_operations;
 pub mod switch;
 pub mod write_to_log;
 
@@ -33,6 +34,7 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<formula::Formula>()
         .register_node::<generate_records::GenerateRecords>()
         .register_node::<select_values::SelectValues>()
+        .register_node::<string_operations::StringOperations>()
         .register_node::<switch::Switch>()
         .register_node::<write_to_log::WriteToLog>();
 }
