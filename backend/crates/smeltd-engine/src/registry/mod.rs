@@ -329,6 +329,7 @@ mod tests {
                 "split_fields",
                 "string_operations",
                 "switch",
+                "table_input",
                 "text_file_input",
                 "text_file_output",
                 "value_mapper",

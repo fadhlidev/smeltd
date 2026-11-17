@@ -10,6 +10,11 @@ ENGINE ?= $(shell command -v podman >/dev/null 2>&1 && echo podman || echo docke
 # podman: build with docker format so HEALTHCHECK is kept (OCI format drops it)
 export BUILDAH_FORMAT := docker
 COMPOSE := $(ENGINE) compose
+# Database tests start their servers in containers through the Docker API;
+# with Podman that is the rootless socket, unless DOCKER_HOST says otherwise.
+ifeq ($(notdir $(ENGINE)),podman)
+export DOCKER_HOST ?= unix://$(XDG_RUNTIME_DIR)/podman/podman.sock
+endif
 
 .PHONY: dev backend-dev frontend-dev check bench bench-save bench-compare build up down logs ps images
 
@@ -28,7 +33,7 @@ check:
 
 # Per-node benches. A change counts as regressed only when the whole
 # confidence interval of the slowdown is above 5%, so noise doesn't fail it.
-BENCH := cargo bench -p smeltd-engine --bench nodes -- --noise-threshold 0.05
+BENCH := cargo bench -p smeltd-engine --bench nodes --bench database -- --noise-threshold 0.05
 BASELINE ?= main
 
 bench:

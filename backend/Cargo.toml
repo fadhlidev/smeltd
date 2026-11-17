@@ -5,7 +5,7 @@ members = ["crates/*"]
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.91"
+rust-version = "1.94"
 license = "Apache-2.0"
 
 [workspace.dependencies]
@@ -85,6 +85,11 @@ format_num_pattern = "0.9.5"
 calamine = { version = "0.38.0", default-features = false }
 # zmij: faster number-to-text for number cells (same output).
 rust_xlsxwriter = { version = "0.102.0", default-features = false, features = ["zmij"] }
+# PostgreSQL client for the database nodes: async, pure Rust, TLS through
+# rustls with the Mozilla roots. Pinned: 0.x releases change the API.
+sqlx = { version = "=0.9.0", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls-ring-webpki", "bigdecimal", "chrono", "json", "uuid"] }
+# `try_next` over the row stream sqlx returns.
+futures-util = { version = "0.3.34", default-features = false }
 tower-http = { version = "0.7", features = ["cors", "trace"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
@@ -96,6 +101,10 @@ proptest = "1.12"
 jsonschema = { version = "0.61", default-features = false }
 http-body-util = "0.1"
 tower = { version = "0.5", features = ["util"] }
+# Real databases in containers for the database node tests (Podman or Docker).
+testcontainers-modules = { version = "0.15", features = ["postgres", "blocking"] }
+# Same crate as above; one test database is kept for reuse across runs.
+testcontainers = { version = "0.27.3", features = ["reusable-containers"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

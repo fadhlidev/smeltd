@@ -43,6 +43,8 @@ globset.workspace = true
 serde_json_path.workspace = true
 calamine.workspace = true
 rust_xlsxwriter.workspace = true
+sqlx.workspace = true
+futures-util.workspace = true
 
 [dev-dependencies]
 criterion.workspace = true
@@ -51,11 +53,17 @@ serde-saphyr.workspace = true
 insta.workspace = true
 proptest.workspace = true
 tracing-subscriber.workspace = true
+testcontainers-modules.workspace = true
+testcontainers.workspace = true
 # Timers for cancellation tests.
 tokio = { workspace = true, features = ["time", "test-util"] }
 
 [[bench]]
 name = "nodes"
+harness = false
+
+[[bench]]
+name = "database"
 harness = false
 
 [lints]

@@ -35,6 +35,7 @@ pub mod split_fields;
 mod stamp;
 pub mod string_operations;
 pub mod switch;
+pub mod table_input;
 pub mod text_file_input;
 pub mod text_file_output;
 mod text_rewrite;
@@ -71,6 +72,7 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<split_fields::SplitFields>()
         .register_node::<string_operations::StringOperations>()
         .register_node::<switch::Switch>()
+        .register_node::<table_input::TableInput>()
         .register_node::<text_file_input::TextFileInput>()
         .register_node::<text_file_output::TextFileOutput>()
         .register_node::<value_mapper::ValueMapper>()
@@ -170,6 +172,8 @@ pub(crate) mod testing {
     }
 }
 
+#[cfg(test)]
+mod db_e2e_tests;
 #[cfg(test)]
 mod e2e_tests;
 #[cfg(test)]
