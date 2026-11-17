@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use arrow_array::{ArrayRef, RecordBatch, RecordBatchOptions, Scalar, StringArray};
 use arrow_cast::{CastOptions, cast_with_options};
-use arrow_schema::{ArrowError, DataType, SchemaRef};
+use arrow_schema::{ArrowError, DataType, Field, Schema, SchemaRef};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use smeltd_core::{Diagnostic, KeyPath};
@@ -80,6 +80,9 @@ pub(crate) type Kernel = fn(&ArrayRef, &Scalar<ArrayRef>) -> Result<ArrayRef, Ar
 pub(crate) struct Plan {
     /// Incoming fields this plan was built for.
     input: SchemaRef,
+    /// Outgoing fields: the incoming ones, listed fields marked nullable
+    /// (a node may write nulls into a field declared without them).
+    output: SchemaRef,
     /// Column index and its constant, per entry.
     targets: Vec<(usize, Scalar<ArrayRef>)>,
 }
@@ -101,9 +104,14 @@ impl Plan {
                 let value = constant(input.field(index).data_type(), f, &at)?;
                 Ok((index, Scalar::new(value)))
             })
-            .collect::<Result<_, Diagnostic>>()?;
+            .collect::<Result<Vec<_>, Diagnostic>>()?;
+        let mut fields: Vec<Field> = input.fields().iter().map(|f| f.as_ref().clone()).collect();
+        for (index, _) in &targets {
+            fields[*index].set_nullable(true);
+        }
         Ok(Self {
             input: input.clone(),
+            output: Arc::new(Schema::new_with_metadata(fields, input.metadata().clone())),
             targets,
         })
     }
@@ -123,7 +131,7 @@ impl Plan {
             columns[*index] = kernel(&columns[*index], value).map_err(failed)?;
         }
         let options = RecordBatchOptions::new().with_row_count(Some(batch.num_rows()));
-        RecordBatch::try_new_with_options(batch.schema(), columns, &options).map_err(failed)
+        RecordBatch::try_new_with_options(self.output.clone(), columns, &options).map_err(failed)
     }
 }
 
@@ -141,7 +149,7 @@ fn find(input: &SchemaRef, name: &str, at: &KeyPath) -> Result<usize, Diagnostic
 
 /// `f.value` as a one-row column of type `ty`.
 fn constant(ty: &DataType, f: &FieldValue, at: &KeyPath) -> Result<ArrayRef, Diagnostic> {
-    let field = arrow_schema::Field::new(&f.field, ty.clone(), true);
+    let field = Field::new(&f.field, ty.clone(), true);
     let Some(logical) = types::value_type(&field) else {
         return Err(Diagnostic::error(format!(
             "\"{}\" has a type this node can't work with.",

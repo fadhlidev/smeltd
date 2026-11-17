@@ -318,3 +318,22 @@ async fn if_null_fills_nulls() {
     assert_eq!(c[1], ("fill", StepStatus::Succeeded, 3, 3));
     assert_eq!(c[3], ("ok", StepStatus::Succeeded, 1, 0));
 }
+
+/// `null_if` blanks placeholder values so `if_null` can fill them.
+#[tokio::test]
+async fn null_if_blanks_placeholders() {
+    let r = run(
+        "[{ id: grid, type: data_grid, fields: [{ name: c, type: string }],
+            rows: [[N/A], [x], [N/A]] },
+          { id: blank, type: null_if, fields: [{ field: c, value: N/A }] },
+          { id: empty, type: filter_records, condition: { field: c, op: is_null } },
+          { id: ok, type: dummy }]",
+        "[{ from: grid, to: blank }, { from: blank, to: empty },
+          { from: empty, to: ok, port: \"true\" }]",
+    )
+    .await;
+    assert_eq!(r.status, RunStatus::Succeeded, "{:?}", r.first_error());
+    let c = counts(&r);
+    assert_eq!(c[1], ("blank", StepStatus::Succeeded, 3, 3));
+    assert_eq!(c[3], ("ok", StepStatus::Succeeded, 2, 0));
+}

@@ -15,6 +15,7 @@ pub mod filter_records;
 pub mod formula;
 pub mod generate_records;
 pub mod if_null;
+pub mod null_if;
 pub mod replace_in_string;
 mod route;
 pub mod select_values;
@@ -39,6 +40,7 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<formula::Formula>()
         .register_node::<generate_records::GenerateRecords>()
         .register_node::<if_null::IfNull>()
+        .register_node::<null_if::NullIf>()
         .register_node::<replace_in_string::ReplaceInString>()
         .register_node::<select_values::SelectValues>()
         .register_node::<string_operations::StringOperations>()
