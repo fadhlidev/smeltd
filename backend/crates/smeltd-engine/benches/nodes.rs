@@ -234,7 +234,38 @@ fn bench_sources(c: &mut Criterion) {
             BatchSize::SmallInput,
         );
     });
+    let config = json!({ "file": json_file(rows), "fields": [
+        { "name": "id", "path": "$[*].id", "type": "integer" },
+        { "name": "name", "path": "$[*].name" },
+        { "name": "amount", "path": "$[*].amount", "type": "number" },
+        { "name": "day", "path": "$[*].day", "type": "date" }
+    ] });
+    group.bench_function("json_input", |b| {
+        b.iter_batched(
+            || build("json_input", &config),
+            |node| black_box(rt.block_on(run_detached(node, None, &[]))),
+            BatchSize::SmallInput,
+        );
+    });
     group.finish();
+}
+
+/// Writes a JSON array of `rows` objects (id, name, amount, day) to the
+/// temp folder and returns its path.
+fn json_file(rows: usize) -> String {
+    let body: Vec<serde_json::Value> = (0..rows)
+        .map(|i| {
+            json!({
+                "id": i,
+                "name": format!("name {}", i % 10_000),
+                "amount": (i % 1000) as f64 + 0.25,
+                "day": format!("2024-03-{:02}", i % 28 + 1)
+            })
+        })
+        .collect();
+    let path = std::env::temp_dir().join(format!("smeltd-bench-{}.json", std::process::id()));
+    std::fs::write(&path, serde_json::Value::Array(body).to_string()).expect("write bench file");
+    path.to_string_lossy().into_owned()
 }
 
 /// Writes a fixed-width text file of `rows` records (id 8, name 12,

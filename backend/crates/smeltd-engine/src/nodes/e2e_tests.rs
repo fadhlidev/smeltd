@@ -19,7 +19,7 @@ async fn run(nodes: &str, links: &str) -> RunReport {
 }
 
 /// `(id, status, in, out)` of every step.
-fn counts(r: &RunReport) -> Vec<(&str, StepStatus, u64, u64)> {
+pub(super) fn counts(r: &RunReport) -> Vec<(&str, StepStatus, u64, u64)> {
     r.steps
         .iter()
         .map(|s| (s.id.as_str(), s.status, s.records_in, s.records_out))
@@ -418,105 +418,4 @@ async fn get_variables_reads_run_values() {
     let c = counts(&r);
     assert_eq!(c[0], ("vars", StepStatus::Succeeded, 0, 1));
     assert_eq!(c[2], ("one", StepStatus::Succeeded, 1, 0));
-}
-
-/// `csv_file_input` reads a file next to the definition; the record with a
-/// bad value goes down the error link and the rest flow on.
-#[tokio::test]
-async fn csv_file_with_error_link() {
-    let dir = std::env::temp_dir().join(format!("smeltd-e2e-csv-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("dir");
-    std::fs::write(dir.join("in.csv"), "n,name\n1,a\nx,b\n3,c\n").expect("write");
-    let src = "apiVersion: smeltd/v1\nkind: Pipeline\nname: p\nnodes:\n  \
-        - { id: read, type: csv_file_input, file: in.csv,\n      \
-            fields: [{ name: n, type: integer }, { name: name }] }\n  \
-        - { id: good, type: dummy }\n  - { id: bad, type: dummy }\n\
-        links: [{ from: read, to: good }, { from: read, to: bad, kind: error }]\n";
-    let registry = Registry::builtin();
-    let def = registry.load(src).expect("valid fixture");
-    let ctx = RunContext::new()
-        .with_process_env(std::iter::empty::<(String, String)>())
-        .with_definition_dir(&dir);
-    let r = crate::run_with(&registry, &def, &ctx, &CancellationToken::new())
-        .await
-        .expect("run");
-    assert_eq!(r.status, RunStatus::Succeeded, "{:?}", r.first_error());
-    assert_eq!(
-        counts(&r),
-        [
-            ("read", StepStatus::Succeeded, 0, 2),
-            ("good", StepStatus::Succeeded, 2, 0),
-            ("bad", StepStatus::Succeeded, 1, 0),
-        ]
-    );
-    assert_eq!(r.steps[0].records_error, 1);
-}
-
-/// `text_file_input` reads every fixed-width file matching a pattern next
-/// to the definition, tagging records with their file.
-#[tokio::test]
-async fn text_files_by_pattern() {
-    let dir = std::env::temp_dir().join(format!("smeltd-e2e-text-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(dir.join("in")).expect("dir");
-    std::fs::write(dir.join("in/a.txt"), " 1ann\n 2bob\n").expect("write");
-    std::fs::write(dir.join("in/b.txt"), "33cy \n").expect("write");
-    let src = "apiVersion: smeltd/v1\nkind: Pipeline\nname: p\nnodes:\n  \
-        - { id: read, type: text_file_input, file: in/*.txt, format: fixed, header: false,\n      \
-            file_name_field: src,\n      \
-            fields: [{ name: n, type: integer, width: 2 }, { name: name, width: 3 }] }\n  \
-        - { id: out, type: dummy }\n\
-        links: [{ from: read, to: out }]\n";
-    let registry = Registry::builtin();
-    let def = registry.load(src).expect("valid fixture");
-    let ctx = RunContext::new()
-        .with_process_env(std::iter::empty::<(String, String)>())
-        .with_definition_dir(&dir);
-    let r = crate::run_with(&registry, &def, &ctx, &CancellationToken::new())
-        .await
-        .expect("run");
-    assert_eq!(r.status, RunStatus::Succeeded, "{:?}", r.first_error());
-    assert_eq!(
-        counts(&r),
-        [
-            ("read", StepStatus::Succeeded, 0, 3),
-            ("out", StepStatus::Succeeded, 3, 0),
-        ]
-    );
-}
-
-/// `text_file_output` writes records next to the definition and the file
-/// reads back the same through `csv_file_input`.
-#[tokio::test]
-async fn text_file_round_trip() {
-    let dir = std::env::temp_dir().join(format!("smeltd-e2e-tout-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("dir");
-    let src = "apiVersion: smeltd/v1\nkind: Pipeline\nname: p\nnodes:\n  \
-        - { id: gen, type: generate_records, limit: 3,\n      \
-            fields: [{ name: n, type: integer, value: 7 }, { name: s, value: 'a;b' }] }\n  \
-        - { id: save, type: text_file_output, file: out/data.csv, delimiter: ';' }\n  \
-        - { id: out, type: dummy }\n\
-        links: [{ from: gen, to: save }, { from: save, to: out }]\n";
-    let registry = Registry::builtin();
-    let def = registry.load(src).expect("valid fixture");
-    let ctx = RunContext::new()
-        .with_process_env(std::iter::empty::<(String, String)>())
-        .with_definition_dir(&dir);
-    let r = crate::run_with(&registry, &def, &ctx, &CancellationToken::new())
-        .await
-        .expect("run");
-    assert_eq!(r.status, RunStatus::Succeeded, "{:?}", r.first_error());
-    assert_eq!(
-        counts(&r),
-        [
-            ("gen", StepStatus::Succeeded, 0, 3),
-            ("save", StepStatus::Succeeded, 3, 3),
-            ("out", StepStatus::Succeeded, 3, 0),
-        ]
-    );
-    assert_eq!(
-        std::fs::read_to_string(dir.join("out/data.csv")).expect("written"),
-        "n;s\n7;\"a;b\"\n7;\"a;b\"\n7;\"a;b\"\n"
-    );
 }

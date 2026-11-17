@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use arrow_array::{ArrayRef, BooleanArray, RecordBatch, RecordBatchOptions, StringArray};
-use arrow_schema::{ArrowError, DataType, Field, Schema, SchemaRef};
+use arrow_schema::{ArrowError, DataType, Field, Fields, Schema, SchemaRef};
 use arrow_select::filter::filter_record_batch;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -224,6 +224,35 @@ impl Typing {
         first: u64,
         origin: Option<&Origin>,
     ) -> Result<(RecordBatch, Vec<Rejection>), Diagnostic> {
+        let (columns, bad) = self.columns(raw, first, origin)?;
+        let options = RecordBatchOptions::new().with_row_count(Some(raw.num_rows()));
+        let typed = RecordBatch::try_new_with_options(self.output.clone(), columns, &options)
+            .map_err(arrow_problem)?;
+        if bad.is_empty() {
+            return Ok((typed, Vec::new()));
+        }
+        let keep = keep_mask(&bad);
+        let typed = filter_record_batch(&typed, &keep).map_err(arrow_problem)?;
+        Ok((typed, bad.into_iter().flatten().collect()))
+    }
+
+    /// Fields as sent: typed, plus the file name field if any.
+    pub(crate) fn output_fields(&self) -> &Fields {
+        self.output.fields()
+    }
+
+    /// Typed columns of `raw`, every record kept, and per record its
+    /// rejection if a value didn't fit (empty when all fit). Messages
+    /// count records from `first` and name the `origin` file when given.
+    ///
+    /// # Errors
+    /// A column that can't be converted at all.
+    pub(crate) fn columns(
+        &self,
+        raw: &RecordBatch,
+        first: u64,
+        origin: Option<&Origin>,
+    ) -> Result<(Vec<ArrayRef>, Vec<Option<Rejection>>), Diagnostic> {
         let mut columns: Vec<ArrayRef> = Vec::with_capacity(self.conversions.len());
         let mut bad: Vec<Option<Rejection>> = Vec::new();
         for ((conv, array), name) in self.conversions.iter().zip(raw.columns()).zip(&self.names) {
@@ -261,15 +290,7 @@ impl Typing {
                 column.ok_or_else(|| Diagnostic::error("No file to name in the records."))?;
             columns.push(column.slice(0, raw.num_rows()));
         }
-        let options = RecordBatchOptions::new().with_row_count(Some(raw.num_rows()));
-        let typed = RecordBatch::try_new_with_options(self.output.clone(), columns, &options)
-            .map_err(arrow_problem)?;
-        if bad.is_empty() {
-            return Ok((typed, Vec::new()));
-        }
-        let keep: BooleanArray = bad.iter().map(|b| Some(b.is_none())).collect();
-        let typed = filter_record_batch(&typed, &keep).map_err(arrow_problem)?;
-        Ok((typed, bad.into_iter().flatten().collect()))
+        Ok((columns, bad))
     }
 
     /// Sends the records of one all-text batch: typed ones on, bad ones to
@@ -293,6 +314,11 @@ impl Typing {
         }
         Ok(typed.num_rows() == 0 || io.output.send(typed).await)
     }
+}
+
+/// Mask keeping the records without a rejection in `bad`.
+pub(crate) fn keep_mask(bad: &[Option<Rejection>]) -> BooleanArray {
+    bad.iter().map(|b| Some(b.is_none())).collect()
 }
 
 /// Wraps an Arrow error (a bug: layouts are built to match).

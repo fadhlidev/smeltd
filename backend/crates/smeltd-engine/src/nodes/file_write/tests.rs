@@ -107,7 +107,8 @@ async fn appends_in_place() {
     let (mut sink, fresh) = create("log.txt", &path, options).await.expect("open");
     assert!(!fresh, "file has content");
     sink.write("b\n").await.expect("write");
-    drop(sink);
+    // Finished, not dropped: bytes are only sure to reach the file on close.
+    sink.finish().await.expect("finish");
     assert_eq!(std::fs::read_to_string(&path).expect("read"), "a\nb\n");
     std::fs::write(&path, "").expect("empty");
     let (_, fresh) = create("log.txt", &path, options).await.expect("open");

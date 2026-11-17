@@ -21,6 +21,7 @@ pub mod generate_records;
 pub mod get_system_info;
 pub mod get_variables;
 pub mod if_null;
+pub mod json_input;
 pub mod null_if;
 mod plan_cache;
 pub mod replace_in_string;
@@ -56,6 +57,7 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<get_system_info::GetSystemInfo>()
         .register_node::<get_variables::GetVariables>()
         .register_node::<if_null::IfNull>()
+        .register_node::<json_input::JsonInput>()
         .register_node::<null_if::NullIf>()
         .register_node::<replace_in_string::ReplaceInString>()
         .register_node::<select_values::SelectValues>()
@@ -164,3 +166,5 @@ pub(crate) mod testing {
 
 #[cfg(test)]
 mod e2e_tests;
+#[cfg(test)]
+mod file_e2e_tests;
