@@ -370,9 +370,19 @@ fn bench_sinks(c: &mut Criterion) {
             BatchSize::SmallInput,
         );
     });
+    let xlsx_file = file.with_extension("xlsx");
+    let config = json!({ "file": xlsx_file.to_string_lossy() });
+    group.bench_function("excel_output", |b| {
+        b.iter_batched(
+            || (build("excel_output", &config), input.clone()),
+            |(node, input)| black_box(rt.block_on(run_detached(node, Some(input), &[]))),
+            BatchSize::SmallInput,
+        );
+    });
     group.finish();
     let _ = std::fs::remove_file(file);
     let _ = std::fs::remove_file(json_file);
+    let _ = std::fs::remove_file(xlsx_file);
 }
 
 /// `set_variables` takes one record by design: measures the per-run cost.

@@ -179,6 +179,34 @@ async fn gzips() {
     assert_eq!(text, "one\n".repeat(1000) + &"two\n".repeat(1000));
 }
 
+/// Raw bytes skip the character set but still go through gzip.
+#[tokio::test]
+async fn writes_raw_bytes() {
+    let dir = temp_dir("write-raw");
+    let path = dir.join("out.bin");
+    let little = Charset::Utf16 { little: true };
+    let (mut sink, _) = create("out.bin", &path, opts(little)).await.expect("open");
+    sink.write_bytes(vec![0, 159, 146, 150])
+        .await
+        .expect("bytes");
+    sink.write_bytes(Vec::new()).await.expect("nothing");
+    sink.finish().await.expect("finish");
+    assert_eq!(std::fs::read(&path).expect("read"), [0, 159, 146, 150]);
+
+    let options = WriteOptions {
+        gzip: true,
+        ..opts(Charset::Utf8)
+    };
+    let (mut sink, _) = create("out.bin", &path, options).await.expect("open");
+    sink.write_bytes(b"abc".repeat(1000)).await.expect("bytes");
+    sink.finish().await.expect("finish");
+    let mut back = Vec::new();
+    MultiGzDecoder::new(std::fs::File::open(&path).expect("open"))
+        .read_to_end(&mut back)
+        .expect("gunzip");
+    assert_eq!(back, b"abc".repeat(1000));
+}
+
 /// Names that aren't files, and folders in the way, are reported.
 #[tokio::test]
 async fn bad_targets() {

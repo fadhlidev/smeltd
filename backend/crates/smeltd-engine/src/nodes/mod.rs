@@ -13,6 +13,7 @@ pub mod csv_file_input;
 pub mod data_grid;
 pub mod dummy;
 pub mod excel_input;
+pub mod excel_output;
 mod field_value;
 mod file_read;
 mod file_write;
@@ -54,6 +55,7 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<data_grid::DataGrid>()
         .register_node::<dummy::Dummy>()
         .register_node::<excel_input::ExcelInput>()
+        .register_node::<excel_output::ExcelOutput>()
         .register_node::<filter_records::FilterRecords>()
         .register_node::<formula::Formula>()
         .register_node::<generate_records::GenerateRecords>()

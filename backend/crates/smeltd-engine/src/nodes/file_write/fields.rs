@@ -120,6 +120,11 @@ impl Plan {
         })
     }
 
+    /// Fields of the written records.
+    pub(crate) fn schema(&self) -> &SchemaRef {
+        &self.schema
+    }
+
     /// The records of `batch` as they are written.
     ///
     /// # Errors
@@ -201,5 +206,6 @@ mod tests {
         let plan = Plan::new(Some(&[pick("a", Some("b"))]), &input).expect("plan");
         assert_eq!(plan.schema.field(0).name(), "b");
         assert_eq!(plan.schema.field(0).data_type(), &DataType::Int64);
+        assert!(Arc::ptr_eq(plan.schema(), &plan.schema));
     }
 }

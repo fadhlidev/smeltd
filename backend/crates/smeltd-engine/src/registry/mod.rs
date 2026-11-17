@@ -313,6 +313,7 @@ mod tests {
                 "data_grid",
                 "dummy",
                 "excel_input",
+                "excel_output",
                 "filter_records",
                 "formula",
                 "generate_records",

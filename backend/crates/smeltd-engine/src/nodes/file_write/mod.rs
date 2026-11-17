@@ -170,6 +170,15 @@ impl Sink {
             return Ok(());
         }
         let bytes = self.encode(text)?;
+        self.write_bytes(bytes).await
+    }
+
+    /// Writes `bytes` as they are, for binary formats: no character set,
+    /// but still gzip when the sink compresses.
+    ///
+    /// # Errors
+    /// The storage failing.
+    pub(crate) async fn write_bytes(&mut self, bytes: Vec<u8>) -> Result<(), Diagnostic> {
         let bytes = match &mut self.gzip {
             None => bytes,
             Some(gz) => {

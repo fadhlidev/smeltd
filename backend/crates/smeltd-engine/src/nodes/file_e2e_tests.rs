@@ -207,3 +207,25 @@ async fn excel_sheet_with_error_link() {
     );
     assert_eq!(r.steps[0].records_error, 1);
 }
+
+/// `excel_output` writes a sheet that `excel_input` reads back the same.
+#[tokio::test]
+async fn excel_round_trip() {
+    let dir = folder("excel-out");
+    let write = "apiVersion: smeltd/v1\nkind: Pipeline\nname: w\nnodes:\n  \
+        - { id: gen, type: generate_records, limit: 3,\n      \
+            fields: [{ name: n, type: integer, value: 7 }, { name: s, type: string, value: hi }] }\n  \
+        - { id: save, type: excel_output, file: out/book.xlsx, sheet: Data }\n\
+        links: [{ from: gen, to: save }]\n";
+    let r = run_in(&dir, write).await;
+    assert_eq!(r.status, RunStatus::Succeeded, "{:?}", r.first_error());
+    assert_eq!(counts(&r)[1], ("save", StepStatus::Succeeded, 3, 0));
+    let read = "apiVersion: smeltd/v1\nkind: Pipeline\nname: r\nnodes:\n  \
+        - { id: read, type: excel_input, file: out/book.xlsx, header: true,\n      \
+            fields: [{ name: n, type: integer }, { name: s, type: string }] }\n  \
+        - { id: out, type: dummy }\n\
+        links: [{ from: read, to: out }]\n";
+    let r = run_in(&dir, read).await;
+    assert_eq!(r.status, RunStatus::Succeeded, "{:?}", r.first_error());
+    assert_eq!(counts(&r)[0], ("read", StepStatus::Succeeded, 0, 3));
+}
