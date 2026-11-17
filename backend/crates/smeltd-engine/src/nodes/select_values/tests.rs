@@ -269,3 +269,10 @@ fn config_errors() {
         build(json!({ "fields": [{ "name": "a", "type": "big_number", "scale": 0 }] })).is_ok()
     );
 }
+
+/// Later batches reuse the plan; new incoming fields get a new one.
+#[tokio::test]
+async fn replans_only_when_fields_change() {
+    let node = build(json!({ "remove": ["n"] })).expect("build");
+    crate::nodes::testing::replans(node, batch()).await;
+}

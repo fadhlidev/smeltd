@@ -54,8 +54,6 @@ struct Step {
 
 /// The config bound to one set of incoming fields.
 pub struct Plan {
-    /// Incoming fields this plan was built for.
-    input: SchemaRef,
     /// Steps, in config order.
     steps: Vec<Step>,
     /// Appends the kept fields.
@@ -99,15 +97,9 @@ impl Plan {
             steps.push(step);
         }
         Ok(Self {
-            input: input.clone(),
             steps,
             appender: Appender::new(new),
         })
-    }
-
-    /// True when this plan was built for these incoming fields.
-    pub fn fits(&self, input: &SchemaRef) -> bool {
-        Arc::ptr_eq(&self.input, input) || *self.input == **input
     }
 
     /// `batch` with the kept fields appended, minus records that divided by

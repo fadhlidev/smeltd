@@ -31,8 +31,6 @@ struct Part {
 
 /// The config bound to one set of incoming fields.
 pub(super) struct Plan {
-    /// Incoming fields this plan was built for.
-    input: SchemaRef,
     /// Outgoing fields.
     output: SchemaRef,
     /// Index of the split field among the incoming ones.
@@ -129,17 +127,11 @@ impl Plan {
             }
         }
         Ok(Self {
-            input: input.clone(),
             output: Arc::new(Schema::new_with_metadata(fields, input.metadata().clone())),
             source,
             keep: c.keep,
             parts,
         })
-    }
-
-    /// True when this plan was built for these incoming fields.
-    pub fn fits(&self, input: &SchemaRef) -> bool {
-        Arc::ptr_eq(&self.input, input) || *self.input == **input
     }
 
     /// `batch` with the field split, minus records with a part not fitting

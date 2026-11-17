@@ -27,6 +27,7 @@ use serde::Deserialize;
 use smeltd_core::{Diagnostic, KeyPath};
 
 use super::text_rewrite::{self, Plan, Rewrite};
+use crate::nodes::plan_cache::PlanCache;
 use crate::pipeline::{Node, NodeFuture, NodeIo};
 use crate::registry::NodeSpec;
 
@@ -139,7 +140,7 @@ impl NodeSpec for StringOperations {
         Ok(Box::new(Runner {
             rewrites: rewrites(&config),
             ctx: SessionContext::new(),
-            plan: None,
+            plan: PlanCache::default(),
         }))
     }
 }
@@ -244,7 +245,7 @@ struct Runner {
     /// DataFusion session, for planning the string functions.
     ctx: SessionContext,
     /// Plan for the last incoming fields. Rebuilt only when they change.
-    plan: Option<Plan>,
+    plan: PlanCache<Plan>,
 }
 
 impl Node for Runner {
@@ -257,10 +258,7 @@ impl Node for Runner {
         } = *self;
         Box::pin(async move {
             while let Some(batch) = io.input.recv().await {
-                if !plan.as_ref().is_some_and(|p| p.fits(batch.schema_ref())) {
-                    plan = Some(Plan::new(&rewrites, &ctx, batch.schema_ref())?);
-                }
-                let plan = plan.as_ref().expect("planned just above");
+                let plan = plan.get(batch.schema_ref(), |s| Plan::new(&rewrites, &ctx, s))?;
                 if !io.output.send(plan.apply(&batch)?).await {
                     break;
                 }

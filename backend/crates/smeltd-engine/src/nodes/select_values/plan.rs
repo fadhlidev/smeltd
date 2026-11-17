@@ -34,8 +34,6 @@ struct Conversion {
 
 /// Output layout for one set of incoming fields.
 pub(super) struct Plan {
-    /// Incoming fields the plan was built for.
-    input: SchemaRef,
     /// Output fields.
     output: SchemaRef,
     /// Output columns in order.
@@ -87,15 +85,9 @@ impl Plan {
             }
         }
         Ok(Self {
-            input: input.clone(),
             output: Arc::new(Schema::new(fields)),
             columns,
         })
-    }
-
-    /// True when the plan was built for these incoming fields.
-    pub(super) fn fits(&self, schema: &SchemaRef) -> bool {
-        Arc::ptr_eq(&self.input, schema) || *self.input == **schema
     }
 
     /// The output of `batch`, without the records that had a value not

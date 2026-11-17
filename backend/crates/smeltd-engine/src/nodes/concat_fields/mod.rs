@@ -32,6 +32,7 @@ use smeltd_spec::suggest::hint;
 
 use super::append::{Appender, NewField};
 use super::text_rewrite;
+use crate::nodes::plan_cache::PlanCache;
 use crate::pipeline::{Node, NodeFuture, NodeIo};
 use crate::registry::NodeSpec;
 use crate::types;
@@ -86,8 +87,6 @@ impl NodeSpec for ConcatFields {
 
 /// The join planned for one set of incoming fields.
 struct Plan {
-    /// Incoming fields it was built for.
-    input: SchemaRef,
     /// `concat_ws` over the fields, cast to text.
     expr: Arc<dyn PhysicalExpr>,
 }
@@ -127,15 +126,7 @@ impl Plan {
         let expr = ctx
             .create_physical_expr(concat_ws(lit(c.separator.as_str()), args), &df)
             .map_err(failed)?;
-        Ok(Self {
-            input: input.clone(),
-            expr,
-        })
-    }
-
-    /// True when built for these incoming fields.
-    fn fits(&self, input: &SchemaRef) -> bool {
-        Arc::ptr_eq(&self.input, input) || *self.input == **input
+        Ok(Self { expr })
     }
 }
 
@@ -163,12 +154,9 @@ impl Node for Runner {
             ctx,
         } = *self;
         Box::pin(async move {
-            let mut plan: Option<Plan> = None;
+            let mut plan = PlanCache::default();
             while let Some(batch) = io.input.recv().await {
-                if !plan.as_ref().is_some_and(|p| p.fits(batch.schema_ref())) {
-                    plan = Some(Plan::new(&config, &ctx, batch.schema_ref())?);
-                }
-                let plan = plan.as_ref().expect("planned just above");
+                let plan = plan.get(batch.schema_ref(), |s| Plan::new(&config, &ctx, s))?;
                 let joined = plan
                     .expr
                     .evaluate(&batch)

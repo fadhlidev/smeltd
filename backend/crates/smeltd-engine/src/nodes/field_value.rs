@@ -78,8 +78,6 @@ pub(crate) type Kernel = fn(&ArrayRef, &Scalar<ArrayRef>) -> Result<ArrayRef, Ar
 
 /// Entries bound to one set of incoming fields.
 pub(crate) struct Plan {
-    /// Incoming fields this plan was built for.
-    input: SchemaRef,
     /// Outgoing fields: the incoming ones, listed fields marked nullable
     /// (a node may write nulls into a field declared without them).
     output: SchemaRef,
@@ -110,15 +108,9 @@ impl Plan {
             fields[*index].set_nullable(true);
         }
         Ok(Self {
-            input: input.clone(),
             output: Arc::new(Schema::new_with_metadata(fields, input.metadata().clone())),
             targets,
         })
-    }
-
-    /// True when this plan was built for these incoming fields.
-    pub fn fits(&self, input: &SchemaRef) -> bool {
-        Arc::ptr_eq(&self.input, input) || *self.input == **input
     }
 
     /// `batch` with `kernel` applied to each listed column; others shared.

@@ -115,3 +115,11 @@ async fn stops_when_downstream_closes() {
     drop(out);
     node.run(io).await.expect("quiet end");
 }
+
+/// Later batches reuse the plan; new incoming fields get a new one.
+#[tokio::test]
+async fn replans_only_when_fields_change() {
+    let node = build(json!({ "target": "full", "fields": ["a", "b", "n"], "separator": " " }))
+        .expect("build");
+    crate::nodes::testing::replans(node, batch()).await;
+}

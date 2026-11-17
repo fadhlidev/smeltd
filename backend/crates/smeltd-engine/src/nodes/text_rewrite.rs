@@ -75,8 +75,6 @@ enum Slot {
 
 /// Rewrites bound to one set of incoming fields.
 pub(crate) struct Plan {
-    /// Incoming fields this plan was built for.
-    input: SchemaRef,
     /// Output fields.
     output: SchemaRef,
     /// One per output field.
@@ -124,15 +122,9 @@ impl Plan {
             }
         }
         Ok(Self {
-            input: input.clone(),
             output: Arc::new(Schema::new_with_metadata(fields, input.metadata().clone())),
             slots,
         })
-    }
-
-    /// True when this plan was built for these incoming fields.
-    pub fn fits(&self, input: &SchemaRef) -> bool {
-        Arc::ptr_eq(&self.input, input) || *self.input == **input
     }
 
     /// `batch` with the rewrites applied; other columns are shared.

@@ -19,6 +19,7 @@ pub mod get_system_info;
 pub mod get_variables;
 pub mod if_null;
 pub mod null_if;
+mod plan_cache;
 pub mod replace_in_string;
 mod route;
 pub mod select_values;
@@ -116,6 +117,40 @@ pub(crate) mod testing {
             batches.push(b);
         }
         Ok(batches)
+    }
+
+    /// Runs `node` on `input` twice, then on `input` with an extra field
+    /// appended, and checks the node handles all three alike: the second
+    /// batch reuses the plan built for the first, the third (new fields)
+    /// gets a fresh one. The output of the third, without the extra field,
+    /// must equal the first.
+    pub async fn replans(node: Box<dyn Node>, input: RecordBatch) {
+        use arrow_array::{ArrayRef, Int64Array};
+        use arrow_schema::{DataType, Field, Schema};
+
+        let mut fields: Vec<Field> = input
+            .schema()
+            .fields()
+            .iter()
+            .map(|f| f.as_ref().clone())
+            .collect();
+        fields.push(Field::new("zz_extra", DataType::Int64, true));
+        let mut columns = input.columns().to_vec();
+        columns.push(Arc::new(Int64Array::from(vec![Some(0); input.num_rows()])) as ArrayRef);
+        let wider =
+            RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).expect("wider batch");
+        let out = collect(node, vec![input.clone(), input, wider])
+            .await
+            .expect("runs");
+        assert_eq!(out.len(), 3, "one output batch per input batch");
+        assert_eq!(out[0], out[1], "same fields, same result");
+        let extra = out[2]
+            .schema()
+            .index_of("zz_extra")
+            .expect("extra field kept");
+        let mut third = out[2].clone();
+        third.remove_column(extra);
+        assert_eq!(third, out[0], "new fields, same result for the old ones");
     }
 }
 

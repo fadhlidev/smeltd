@@ -29,6 +29,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use smeltd_core::{Diagnostic, KeyPath};
 
+use crate::nodes::plan_cache::PlanCache;
 use crate::pipeline::{Node, NodeFuture, NodeIo};
 use crate::registry::NodeSpec;
 pub use op::Op;
@@ -79,7 +80,10 @@ impl NodeSpec for Calculator {
     /// Checks everything that doesn't need the incoming fields.
     fn build(config: Self::Config) -> Result<Box<dyn Node>, Diagnostic> {
         check(&config)?;
-        Ok(Box::new(Calc { config, plan: None }))
+        Ok(Box::new(Calc {
+            config,
+            plan: PlanCache::default(),
+        }))
     }
 }
 
@@ -148,7 +152,7 @@ struct Calc {
     /// Checked config.
     config: CalculatorConfig,
     /// Plan for the last incoming fields. Rebuilt only when they change.
-    plan: Option<Plan>,
+    plan: PlanCache<Plan>,
 }
 
 impl Node for Calc {
@@ -157,10 +161,7 @@ impl Node for Calc {
         let Calc { config, mut plan } = *self;
         Box::pin(async move {
             while let Some(batch) = io.input.recv().await {
-                if !plan.as_ref().is_some_and(|p| p.fits(batch.schema_ref())) {
-                    plan = Some(Plan::new(&config, batch.schema_ref())?);
-                }
-                let plan = plan.as_mut().expect("planned just above");
+                let plan = plan.get(batch.schema_ref(), |s| Plan::new(&config, s))?;
                 let (out, rejected) = plan.apply(&batch)?;
                 if !rejected.is_empty() && !io.output.reject(&batch, &rejected).await? {
                     break;

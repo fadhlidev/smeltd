@@ -28,6 +28,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use smeltd_core::{Diagnostic, KeyPath, ValueType};
 
+use crate::nodes::plan_cache::PlanCache;
 use crate::pipeline::{Node, NodeFuture, NodeIo};
 use crate::registry::NodeSpec;
 use crate::types::Format;
@@ -125,12 +126,9 @@ impl Node for Runner {
     fn run(self: Box<Self>, mut io: NodeIo) -> NodeFuture {
         let Runner { config, ctx } = *self;
         Box::pin(async move {
-            let mut plan: Option<Plan> = None;
+            let mut plan = PlanCache::default();
             while let Some(batch) = io.input.recv().await {
-                if !plan.as_ref().is_some_and(|p| p.fits(batch.schema_ref())) {
-                    plan = Some(Plan::new(&config, &ctx, batch.schema_ref())?);
-                }
-                let plan = plan.as_ref().expect("planned just above");
+                let plan = plan.get(batch.schema_ref(), |s| Plan::new(&config, &ctx, s))?;
                 let (out, rejected) = plan.apply(&batch)?;
                 if !rejected.is_empty() && !io.output.reject(&batch, &rejected).await? {
                     break;
