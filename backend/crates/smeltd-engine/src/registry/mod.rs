@@ -317,6 +317,7 @@ mod tests {
                 "select_values",
                 "string_operations",
                 "switch",
+                "value_mapper",
                 "write_to_log",
             ]
         );

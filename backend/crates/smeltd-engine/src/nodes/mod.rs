@@ -19,6 +19,7 @@ pub mod select_values;
 pub mod string_operations;
 pub mod switch;
 mod text_rewrite;
+pub mod value_mapper;
 pub mod write_to_log;
 
 use crate::registry::Registry;
@@ -39,6 +40,7 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<select_values::SelectValues>()
         .register_node::<string_operations::StringOperations>()
         .register_node::<switch::Switch>()
+        .register_node::<value_mapper::ValueMapper>()
         .register_node::<write_to_log::WriteToLog>();
 }
 

@@ -279,3 +279,23 @@ async fn replace_in_string_rewrites_text() {
     assert_eq!(c[1], ("fix", StepStatus::Succeeded, 3, 3));
     assert_eq!(c[3], ("ok", StepStatus::Succeeded, 2, 0));
 }
+
+/// `value_mapper` maps codes before a filter compares them.
+#[tokio::test]
+async fn value_mapper_maps_codes() {
+    let r = run(
+        "[{ id: grid, type: data_grid, fields: [{ name: c, type: string }],
+            rows: [[M], [F], [M], [x]] },
+          { id: map, type: value_mapper, field: c, default: other,
+            map: [{ from: M, to: male }, { from: F, to: female }] },
+          { id: male, type: filter_records, condition: { field: c, op: eq, value: male } },
+          { id: ok, type: dummy }]",
+        "[{ from: grid, to: map }, { from: map, to: male },
+          { from: male, to: ok, port: \"true\" }]",
+    )
+    .await;
+    assert_eq!(r.status, RunStatus::Succeeded, "{:?}", r.first_error());
+    let c = counts(&r);
+    assert_eq!(c[1], ("map", StepStatus::Succeeded, 4, 4));
+    assert_eq!(c[3], ("ok", StepStatus::Succeeded, 2, 0));
+}
