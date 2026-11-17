@@ -2,7 +2,9 @@
 //! [`register`] adds them all to a registry.
 
 pub mod abort_pipeline;
+pub mod add_constants;
 pub mod append_streams;
+mod constant;
 pub mod data_grid;
 pub mod dummy;
 pub mod filter_records;
@@ -17,6 +19,7 @@ use crate::registry::Registry;
 /// Adds every built-in node type to `r`.
 pub(crate) fn register(r: &mut Registry) {
     r.register_node::<abort_pipeline::AbortPipeline>()
+        .register_node::<add_constants::AddConstants>()
         .register_node::<append_streams::AppendStreams>()
         .register_node::<data_grid::DataGrid>()
         .register_node::<dummy::Dummy>()

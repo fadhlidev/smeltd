@@ -304,6 +304,7 @@ mod tests {
             r.node_types().collect::<Vec<_>>(),
             [
                 "abort_pipeline",
+                "add_constants",
                 "append_streams",
                 "data_grid",
                 "dummy",

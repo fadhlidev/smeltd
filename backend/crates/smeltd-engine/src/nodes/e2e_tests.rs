@@ -163,3 +163,18 @@ async fn select_values_retypes_and_rejects() {
     assert_eq!(c[2], ("ok", StepStatus::Succeeded, 2, 0));
     assert_eq!(c[3], ("bad", StepStatus::Succeeded, 1, 0));
 }
+
+/// `add_constants` appends a typed field that downstream nodes can use.
+#[tokio::test]
+async fn add_constants_feeds_downstream() {
+    let r = run(
+        "[{ id: gen, type: generate_records, limit: 5, fields: [{ name: a, value: x }] },
+          { id: tag, type: add_constants, fields: [{ name: k, type: integer, value: 3 }] },
+          { id: big, type: filter_records, condition: { field: k, op: ge, value: 3 } },
+          { id: ok, type: dummy }]",
+        "[{ from: gen, to: tag }, { from: tag, to: big }, { from: big, to: ok, port: \"true\" }]",
+    )
+    .await;
+    assert_eq!(r.status, RunStatus::Succeeded, "{:?}", r.first_error());
+    assert_eq!(counts(&r)[3], ("ok", StepStatus::Succeeded, 5, 0));
+}
