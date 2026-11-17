@@ -36,6 +36,9 @@ dirs.workspace = true
 sysinfo.workspace = true
 arrow-csv.workspace = true
 opendal.workspace = true
+encoding_rs.workspace = true
+flate2.workspace = true
+globset.workspace = true
 
 [dev-dependencies]
 criterion.workspace = true

@@ -325,6 +325,7 @@ mod tests {
                 "split_fields",
                 "string_operations",
                 "switch",
+                "text_file_input",
                 "value_mapper",
                 "write_to_log",
             ]

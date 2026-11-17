@@ -220,7 +220,40 @@ fn bench_sources(c: &mut Criterion) {
             BatchSize::SmallInput,
         );
     });
+    let file = fixed_file(rows);
+    let config = json!({ "file": file, "format": "fixed", "header": false, "fields": [
+        { "name": "id", "type": "integer", "width": 8 },
+        { "name": "name", "width": 12 },
+        { "name": "amount", "type": "number", "width": 8 },
+        { "name": "day", "type": "date", "width": 8, "format": { "mask": "%Y%m%d" } }
+    ] });
+    group.bench_function("text_file_input", |b| {
+        b.iter_batched(
+            || build("text_file_input", &config),
+            |node| black_box(rt.block_on(run_detached(node, None, &[]))),
+            BatchSize::SmallInput,
+        );
+    });
     group.finish();
+}
+
+/// Writes a fixed-width text file of `rows` records (id 8, name 12,
+/// amount 8, day 8 characters) to the temp folder and returns its path.
+fn fixed_file(rows: usize) -> String {
+    use std::fmt::Write as _;
+    let mut body = String::new();
+    for i in 0..rows {
+        let _ = writeln!(
+            body,
+            "{i:>8}{:<12}{:>8}202403{:02}",
+            format!("name {}", i % 10_000),
+            format!("{}.25", i % 1000),
+            i % 28 + 1
+        );
+    }
+    let path = std::env::temp_dir().join(format!("smeltd-bench-{}.txt", std::process::id()));
+    std::fs::write(&path, body).expect("bench file");
+    path.to_str().expect("utf-8 temp path").to_owned()
 }
 
 /// Writes a CSV file of `rows` records (id, name, amount, day) to the temp

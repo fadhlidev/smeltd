@@ -451,3 +451,36 @@ async fn csv_file_with_error_link() {
     );
     assert_eq!(r.steps[0].records_error, 1);
 }
+
+/// `text_file_input` reads every fixed-width file matching a pattern next
+/// to the definition, tagging records with their file.
+#[tokio::test]
+async fn text_files_by_pattern() {
+    let dir = std::env::temp_dir().join(format!("smeltd-e2e-text-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("in")).expect("dir");
+    std::fs::write(dir.join("in/a.txt"), " 1ann\n 2bob\n").expect("write");
+    std::fs::write(dir.join("in/b.txt"), "33cy \n").expect("write");
+    let src = "apiVersion: smeltd/v1\nkind: Pipeline\nname: p\nnodes:\n  \
+        - { id: read, type: text_file_input, file: in/*.txt, format: fixed, header: false,\n      \
+            file_name_field: src,\n      \
+            fields: [{ name: n, type: integer, width: 2 }, { name: name, width: 3 }] }\n  \
+        - { id: out, type: dummy }\n\
+        links: [{ from: read, to: out }]\n";
+    let registry = Registry::builtin();
+    let def = registry.load(src).expect("valid fixture");
+    let ctx = RunContext::new()
+        .with_process_env(std::iter::empty::<(String, String)>())
+        .with_definition_dir(&dir);
+    let r = crate::run_with(&registry, &def, &ctx, &CancellationToken::new())
+        .await
+        .expect("run");
+    assert_eq!(r.status, RunStatus::Succeeded, "{:?}", r.first_error());
+    assert_eq!(
+        counts(&r),
+        [
+            ("read", StepStatus::Succeeded, 0, 3),
+            ("out", StepStatus::Succeeded, 3, 0),
+        ]
+    );
+}

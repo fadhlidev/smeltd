@@ -6,7 +6,6 @@ use std::sync::Arc;
 use arrow_schema::DataType;
 use serde_json::json;
 
-use super::read;
 use super::tests::{build, col, file, run, temp_dir, text};
 use crate::RunContext;
 use crate::nodes::testing::io;
@@ -161,11 +160,15 @@ async fn unreadable_paths() {
 #[test]
 fn other_storage_errors() {
     let e = opendal::Error::new(opendal::ErrorKind::Unexpected, "disk on fire");
-    let d = read::io_problem("x.csv", &e);
+    let d = crate::nodes::file_read::io_problem("x.csv", &e);
     assert_eq!(d.summary, "Can't read \"x.csv\".");
     assert!(d.detail.unwrap_or_default().contains("disk on fire"));
     let e = opendal::Error::new(opendal::ErrorKind::IsADirectory, "dir");
-    assert!(read::io_problem("d", &e).summary.contains("is a folder"));
+    assert!(
+        crate::nodes::file_read::io_problem("d", &e)
+            .summary
+            .contains("is a folder")
+    );
 }
 
 /// Stops quietly when the error link closes, and when the main link closes

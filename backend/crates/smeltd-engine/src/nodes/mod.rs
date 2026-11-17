@@ -13,6 +13,7 @@ pub mod csv_file_input;
 pub mod data_grid;
 pub mod dummy;
 mod field_value;
+mod file_read;
 pub mod filter_records;
 pub mod formula;
 pub mod generate_records;
@@ -29,6 +30,7 @@ pub mod split_fields;
 mod stamp;
 pub mod string_operations;
 pub mod switch;
+pub mod text_file_input;
 mod text_rewrite;
 pub mod value_mapper;
 pub mod write_to_log;
@@ -59,6 +61,7 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<split_fields::SplitFields>()
         .register_node::<string_operations::StringOperations>()
         .register_node::<switch::Switch>()
+        .register_node::<text_file_input::TextFileInput>()
         .register_node::<value_mapper::ValueMapper>()
         .register_node::<write_to_log::WriteToLog>();
 }

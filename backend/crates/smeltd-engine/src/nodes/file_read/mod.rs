@@ -1,0 +1,58 @@
+//! Machinery shared by the nodes that read records from files: finding and
+//! opening files, reading them in chunks, and typing text values.
+
+mod source;
+#[cfg(test)]
+pub(crate) mod tests;
+mod typing;
+
+use arrow_schema::ArrowError;
+use smeltd_core::{Diagnostic, KeyPath};
+
+#[cfg(test)]
+pub(crate) use source::io_problem;
+pub(crate) use source::{find, open};
+pub(crate) use typing::{TextField, Typing, arrow_problem, check_fields};
+
+/// Read size used by file nodes: large enough that per-read overhead
+/// disappears, small enough to keep memory flat.
+pub(crate) const CHUNK_BYTES: usize = 256 * 1024;
+
+/// Checks the `file` key: a name is set and, when it is a pattern such as
+/// `*.txt`, the pattern compiles.
+///
+/// # Errors
+/// An empty name or a bad pattern, pointed at `file`.
+pub(crate) fn check_file(file: &str) -> Result<(), Diagnostic> {
+    let at = KeyPath::root().key("file");
+    if file.trim().is_empty() {
+        return Err(Diagnostic::error("\"file\" needs a file name.").at_path(at));
+    }
+    source::check_pattern(file).map_err(|d| d.at_path(at))
+}
+
+/// The single ASCII character `s` set under `key`.
+///
+/// # Errors
+/// Anything but one ASCII character, pointed at `key`.
+pub(crate) fn one_ascii(s: &str, key: &str) -> Result<u8, Diagnostic> {
+    match s.as_bytes() {
+        [b] if b.is_ascii() => Ok(*b),
+        _ => Err(Diagnostic::error(format!(
+            "\"{key}\" must be exactly one ASCII character, such as , or ; or a tab."
+        ))
+        .with_detail(format!("got {s:?}"))
+        .at_path(KeyPath::root().key(key))),
+    }
+}
+
+/// User-facing form of a parse error in `file`, read as `what` (e.g. "CSV").
+pub(crate) fn parse_problem(file: &str, e: &ArrowError, what: &str) -> Diagnostic {
+    let detail = e.to_string();
+    let summary = if detail.contains("incorrect number of fields") {
+        format!("A record in \"{file}\" has the wrong number of values.")
+    } else {
+        format!("\"{file}\" can't be read as {what}.")
+    };
+    Diagnostic::error(summary).with_detail(detail)
+}
