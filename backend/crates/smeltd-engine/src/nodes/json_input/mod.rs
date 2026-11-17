@@ -49,8 +49,6 @@ mod file;
 #[cfg(test)]
 mod tests;
 
-use std::collections::HashSet;
-
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json_path::JsonPath;
@@ -205,7 +203,7 @@ fn check(c: JsonInputConfig) -> Result<(Source, Prepared), Diagnostic> {
         Source::Field(_) => None,
     };
     if let Some(n) = name_field {
-        check_name_field(n, &c.fields)?;
+        file_read::check_name_field(n, c.fields.iter().map(|f| f.name.as_str()))?;
     }
     let typing = Typing::new(&text, name_field)?;
     Ok((
@@ -238,23 +236,4 @@ fn compile(fields: &[JsonField]) -> Result<Vec<JsonPath>, Diagnostic> {
             })
         })
         .collect()
-}
-
-/// Checks the file name field: not empty and not one of `fields`.
-///
-/// # Errors
-/// Pointed at `file_name_field`.
-fn check_name_field(name: &str, fields: &[JsonField]) -> Result<(), Diagnostic> {
-    let at = KeyPath::root().key("file_name_field");
-    if name.trim().is_empty() {
-        return Err(Diagnostic::error("\"file_name_field\" needs a field name.").at_path(at));
-    }
-    let names: HashSet<&str> = fields.iter().map(|f| f.name.as_str()).collect();
-    if names.contains(name) {
-        return Err(Diagnostic::error(format!(
-            "\"{name}\" is already one of the fields; pick another name for the file name."
-        ))
-        .at_path(at));
-    }
-    Ok(())
 }

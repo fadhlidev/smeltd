@@ -81,6 +81,9 @@ serde_json_path = "0.7.2"
 ssfmt = { version = "0.1.2", default-features = false }
 # Reads numbers written with custom decimal/thousands separators.
 format_num_pattern = "0.9.5"
+# Spreadsheets: calamine reads xlsx/xlsm/xlsb/xls/ods, rust_xlsxwriter writes xlsx.
+calamine = { version = "0.38.0", default-features = false }
+rust_xlsxwriter = { version = "0.102.0", default-features = false }
 tower-http = { version = "0.7", features = ["cors", "trace"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }

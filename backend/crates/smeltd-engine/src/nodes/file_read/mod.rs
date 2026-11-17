@@ -12,7 +12,7 @@ use smeltd_core::{Diagnostic, KeyPath};
 #[cfg(test)]
 pub(crate) use source::io_problem;
 pub(crate) use source::{find, open};
-pub(crate) use typing::{TextField, Typing, arrow_problem, check_fields, keep_mask};
+pub(crate) use typing::{Origin, TextField, Typing, arrow_problem, check_fields, keep_mask};
 
 /// Read size used by file nodes: large enough that per-read overhead
 /// disappears, small enough to keep memory flat.
@@ -29,6 +29,27 @@ pub(crate) fn check_file(file: &str) -> Result<(), Diagnostic> {
         return Err(Diagnostic::error("\"file\" needs a file name.").at_path(at));
     }
     source::check_pattern(file).map_err(|d| d.at_path(at))
+}
+
+/// Checks the `file_name_field` key: a name, and not one of `fields`.
+///
+/// # Errors
+/// Pointed at `file_name_field`.
+pub(crate) fn check_name_field<'a>(
+    name: &str,
+    fields: impl IntoIterator<Item = &'a str>,
+) -> Result<(), Diagnostic> {
+    let at = KeyPath::root().key("file_name_field");
+    if name.trim().is_empty() {
+        return Err(Diagnostic::error("\"file_name_field\" needs a field name.").at_path(at));
+    }
+    if fields.into_iter().any(|f| f == name) {
+        return Err(Diagnostic::error(format!(
+            "\"{name}\" is already one of the fields; pick another name for the file name."
+        ))
+        .at_path(at));
+    }
+    Ok(())
 }
 
 /// The single ASCII character `s` set under `key`.

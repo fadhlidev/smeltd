@@ -173,3 +173,37 @@ async fn json_out_file_and_field() {
         r#"{"rows":[{"n":7},{"n":7},{"n":7}]}"#
     );
 }
+
+/// `excel_input` reads the named sheet of a workbook next to the
+/// definition; a record with an error cell goes down the error link.
+#[tokio::test]
+async fn excel_sheet_with_error_link() {
+    use rust_xlsxwriter::{Formula, Workbook};
+    let dir = folder("excel");
+    let mut wb = Workbook::new();
+    wb.add_worksheet().set_name("Notes").expect("name");
+    let ws = wb.add_worksheet();
+    ws.set_name("Data").expect("name");
+    for (r, n) in [(0, "n"), (1, "1"), (3, "3")] {
+        ws.write_string(r, 0, n).expect("cell");
+    }
+    ws.write_formula(2, 0, Formula::new("=1/0").set_result("#DIV/0!"))
+        .expect("cell");
+    std::fs::write(dir.join("in.xlsx"), wb.save_to_buffer().expect("save")).expect("write");
+    let src = "apiVersion: smeltd/v1\nkind: Pipeline\nname: p\nnodes:\n  \
+        - { id: read, type: excel_input, file: in.xlsx, sheets: [Data],\n      \
+            fields: [{ name: n, type: integer }] }\n  \
+        - { id: good, type: dummy }\n  - { id: bad, type: dummy }\n\
+        links: [{ from: read, to: good }, { from: read, to: bad, kind: error }]\n";
+    let r = run_in(&dir, src).await;
+    assert_eq!(r.status, RunStatus::Succeeded, "{:?}", r.first_error());
+    assert_eq!(
+        counts(&r),
+        [
+            ("read", StepStatus::Succeeded, 0, 2),
+            ("good", StepStatus::Succeeded, 2, 0),
+            ("bad", StepStatus::Succeeded, 1, 0),
+        ]
+    );
+    assert_eq!(r.steps[0].records_error, 1);
+}

@@ -223,8 +223,9 @@ impl Typing {
         raw: &RecordBatch,
         first: u64,
         origin: Option<&Origin>,
+        marked: Vec<Option<Rejection>>,
     ) -> Result<(RecordBatch, Vec<Rejection>), Diagnostic> {
-        let (columns, bad) = self.columns(raw, first, origin)?;
+        let (columns, bad) = self.columns_marked(raw, first, origin, marked)?;
         let options = RecordBatchOptions::new().with_row_count(Some(raw.num_rows()));
         let typed = RecordBatch::try_new_with_options(self.output.clone(), columns, &options)
             .map_err(arrow_problem)?;
@@ -253,8 +254,20 @@ impl Typing {
         first: u64,
         origin: Option<&Origin>,
     ) -> Result<(Vec<ArrayRef>, Vec<Option<Rejection>>), Diagnostic> {
+        self.columns_marked(raw, first, origin, Vec::new())
+    }
+
+    /// [`Typing::columns`], starting from `marked`: records the reader
+    /// already rejected (empty, or one entry per record). Those keep their
+    /// own reason.
+    fn columns_marked(
+        &self,
+        raw: &RecordBatch,
+        first: u64,
+        origin: Option<&Origin>,
+        mut bad: Vec<Option<Rejection>>,
+    ) -> Result<(Vec<ArrayRef>, Vec<Option<Rejection>>), Diagnostic> {
         let mut columns: Vec<ArrayRef> = Vec::with_capacity(self.conversions.len());
-        let mut bad: Vec<Option<Rejection>> = Vec::new();
         for ((conv, array), name) in self.conversions.iter().zip(raw.columns()).zip(&self.names) {
             let Some(conv) = conv else {
                 columns.push(array.clone());
@@ -307,7 +320,25 @@ impl Typing {
         read: &mut u64,
         origin: Option<&Origin>,
     ) -> Result<bool, Diagnostic> {
-        let (typed, rejected) = self.convert(&raw, *read + 1, origin)?;
+        self.emit_marked(raw, io, read, origin, Vec::new()).await
+    }
+
+    /// [`Typing::emit`] for a batch where the reader already rejected some
+    /// records: `marked` is empty, or holds one entry per record (`None`
+    /// for records it kept). Marked records go to the error link with
+    /// their own reason.
+    ///
+    /// # Errors
+    /// Bad records with no error link, or conversion failures.
+    pub(crate) async fn emit_marked(
+        &self,
+        raw: RecordBatch,
+        io: &mut NodeIo,
+        read: &mut u64,
+        origin: Option<&Origin>,
+        marked: Vec<Option<Rejection>>,
+    ) -> Result<bool, Diagnostic> {
+        let (typed, rejected) = self.convert(&raw, *read + 1, origin, marked)?;
         *read += raw.num_rows() as u64;
         if !rejected.is_empty() && !io.output.reject(&raw, &rejected).await? {
             return Ok(false);

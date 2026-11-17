@@ -247,7 +247,42 @@ fn bench_sources(c: &mut Criterion) {
             BatchSize::SmallInput,
         );
     });
+    let config = json!({ "file": excel_file(rows), "header": false, "fields": [
+        { "name": "id", "type": "integer" },
+        { "name": "name" },
+        { "name": "amount", "type": "number" },
+        { "name": "day", "type": "date" }
+    ] });
+    group.bench_function("excel_input", |b| {
+        b.iter_batched(
+            || build("excel_input", &config),
+            |node| black_box(rt.block_on(run_detached(node, None, &[]))),
+            BatchSize::SmallInput,
+        );
+    });
     group.finish();
+}
+
+/// Writes a workbook of `rows` records (id, name, amount, day as a date
+/// cell) to the temp folder and returns its path.
+fn excel_file(rows: usize) -> String {
+    use rust_xlsxwriter::{ExcelDateTime, Format, Workbook};
+    let mut wb = Workbook::new();
+    let ws = wb.add_worksheet();
+    let day = Format::new().set_num_format("yyyy-mm-dd");
+    for (i, r) in (0..rows).zip(0u32..) {
+        let date = ExcelDateTime::from_ymd(2024, 3, (i % 28 + 1) as u8).expect("date");
+        ws.write_number(r, 0, i as f64).expect("cell");
+        ws.write_string(r, 1, format!("name {}", i % 10_000))
+            .expect("cell");
+        ws.write_number(r, 2, (i % 1000) as f64 + 0.25)
+            .expect("cell");
+        ws.write_datetime_with_format(r, 3, &date, &day)
+            .expect("cell");
+    }
+    let path = std::env::temp_dir().join(format!("smeltd-bench-{}.xlsx", std::process::id()));
+    std::fs::write(&path, wb.save_to_buffer().expect("save")).expect("write bench file");
+    path.to_string_lossy().into_owned()
 }
 
 /// Writes a JSON array of `rows` objects (id, name, amount, day) to the

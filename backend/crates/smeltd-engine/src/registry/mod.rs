@@ -312,6 +312,7 @@ mod tests {
                 "csv_file_input",
                 "data_grid",
                 "dummy",
+                "excel_input",
                 "filter_records",
                 "formula",
                 "generate_records",
