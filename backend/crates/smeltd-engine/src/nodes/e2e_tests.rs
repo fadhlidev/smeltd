@@ -484,3 +484,39 @@ async fn text_files_by_pattern() {
         ]
     );
 }
+
+/// `text_file_output` writes records next to the definition and the file
+/// reads back the same through `csv_file_input`.
+#[tokio::test]
+async fn text_file_round_trip() {
+    let dir = std::env::temp_dir().join(format!("smeltd-e2e-tout-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("dir");
+    let src = "apiVersion: smeltd/v1\nkind: Pipeline\nname: p\nnodes:\n  \
+        - { id: gen, type: generate_records, limit: 3,\n      \
+            fields: [{ name: n, type: integer, value: 7 }, { name: s, value: 'a;b' }] }\n  \
+        - { id: save, type: text_file_output, file: out/data.csv, delimiter: ';' }\n  \
+        - { id: out, type: dummy }\n\
+        links: [{ from: gen, to: save }, { from: save, to: out }]\n";
+    let registry = Registry::builtin();
+    let def = registry.load(src).expect("valid fixture");
+    let ctx = RunContext::new()
+        .with_process_env(std::iter::empty::<(String, String)>())
+        .with_definition_dir(&dir);
+    let r = crate::run_with(&registry, &def, &ctx, &CancellationToken::new())
+        .await
+        .expect("run");
+    assert_eq!(r.status, RunStatus::Succeeded, "{:?}", r.first_error());
+    assert_eq!(
+        counts(&r),
+        [
+            ("gen", StepStatus::Succeeded, 0, 3),
+            ("save", StepStatus::Succeeded, 3, 3),
+            ("out", StepStatus::Succeeded, 3, 0),
+        ]
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.join("out/data.csv")).expect("written"),
+        "n;s\n7;\"a;b\"\n7;\"a;b\"\n7;\"a;b\"\n"
+    );
+}

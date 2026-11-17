@@ -274,6 +274,31 @@ fn csv_file(rows: usize) -> String {
     path.to_str().expect("utf-8 temp path").to_owned()
 }
 
+/// Measures the file writers over [`BATCHES`] full batches, into a file
+/// replaced on every run.
+fn bench_sinks(c: &mut Criterion) {
+    let rt = runtime();
+    let input = vec![batch(BATCH_ROWS); BATCHES];
+    let file = std::env::temp_dir().join(format!("smeltd-bench-out-{}.csv", std::process::id()));
+    let mut group = c.benchmark_group("sink");
+    group.throughput(Throughput::Elements((BATCH_ROWS * BATCHES) as u64));
+    let config = json!({ "file": file.to_string_lossy(), "fields": [
+        { "name": "id" },
+        { "name": "name" },
+        { "name": "price", "format": { "mask": "#,##0.00" } },
+        { "name": "day", "format": { "mask": "%d/%m/%Y" } }
+    ] });
+    group.bench_function("text_file_output", |b| {
+        b.iter_batched(
+            || (build("text_file_output", &config), input.clone()),
+            |(node, input)| black_box(rt.block_on(run_detached(node, Some(input), &[]))),
+            BatchSize::SmallInput,
+        );
+    });
+    group.finish();
+    let _ = std::fs::remove_file(file);
+}
+
 /// `set_variables` takes one record by design: measures the per-run cost.
 fn bench_set_variables(c: &mut Criterion) {
     let rt = runtime();
@@ -298,6 +323,7 @@ criterion_group!(
     benches,
     bench_transforms,
     bench_sources,
+    bench_sinks,
     bench_set_variables
 );
 criterion_main!(benches);

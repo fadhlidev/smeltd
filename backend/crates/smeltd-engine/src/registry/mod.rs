@@ -326,6 +326,7 @@ mod tests {
                 "string_operations",
                 "switch",
                 "text_file_input",
+                "text_file_output",
                 "value_mapper",
                 "write_to_log",
             ]
