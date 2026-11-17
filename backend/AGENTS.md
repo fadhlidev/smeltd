@@ -211,6 +211,11 @@ Both are first-class; anything that works in one must work in the other.
   - cancellation
 - Parsers, validation, expressions, and type conversion also get property tests (`proptest`).
 - External systems (DB, S3, SFTP, Kafka) are tested with `testcontainers`, run through Podman (`DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock`).
+- End-to-end tests against a real database (PostgreSQL, MySQL/MariaDB, SQL Server, and the others) use [testcontainers](https://testcontainers.com/?language=rust): `testcontainers` plus the ready-made images in `testcontainers-modules` (one feature per system, e.g. `postgres`, `mysql`, `mariadb`, `mssql_server`), as dev-dependencies only. Don't mock the driver or hand-roll `podman run` scripts.
+  - Tests start their container and get host and port from it (`get_host()`, `get_host_port_ipv4(..)`); never assume a database on `localhost:5432`.
+  - Pin the image to a fully-qualified name and tag (`.with_name("docker.io/library/postgres").with_tag("17-alpine")`), so Podman and Docker pull the same image.
+  - Seed schema and rows from the test (`with_init_sql` or SQL after connecting); credentials are throwaway test values, never real ones.
+  - Share one container per test binary where tests don't conflict (a `OnceCell`/`OnceLock`), so the suite stays fast on a dev machine.
 - Coverage: `cargo llvm-cov --workspace --fail-under-lines 80`. `smeltd-spec`, validation, and expression code aim for 100%.
 - Example files in `examples/` must always pass `smeltd validate examples/*.yaml`.
 - HTTP handlers tested via `tower::ServiceExt::oneshot` on `smeltd_server::router()` — no real sockets.
