@@ -83,7 +83,8 @@ ssfmt = { version = "0.1.2", default-features = false }
 format_num_pattern = "0.9.5"
 # Spreadsheets: calamine reads xlsx/xlsm/xlsb/xls/ods, rust_xlsxwriter writes xlsx.
 calamine = { version = "0.38.0", default-features = false }
-rust_xlsxwriter = { version = "0.102.0", default-features = false }
+# zmij: faster number-to-text for number cells (same output).
+rust_xlsxwriter = { version = "0.102.0", default-features = false, features = ["zmij"] }
 tower-http = { version = "0.7", features = ["cors", "trace"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
