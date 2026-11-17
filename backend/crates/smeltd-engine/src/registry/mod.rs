@@ -318,6 +318,7 @@ mod tests {
                 "null_if",
                 "replace_in_string",
                 "select_values",
+                "split_fields",
                 "string_operations",
                 "switch",
                 "value_mapper",

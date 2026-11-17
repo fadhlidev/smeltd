@@ -357,3 +357,23 @@ async fn concat_fields_joins_fields() {
     assert_eq!(c[1], ("join", StepStatus::Succeeded, 3, 3));
     assert_eq!(c[3], ("ok", StepStatus::Succeeded, 1, 0));
 }
+
+/// `split_fields` splits a line into typed fields a filter can compare.
+#[tokio::test]
+async fn split_fields_splits_lines() {
+    let r = run(
+        "[{ id: grid, type: data_grid, fields: [{ name: line, type: string }],
+            rows: [[a;1], [b;5], [c;7]] },
+          { id: split, type: split_fields, field: line, separator: \";\",
+            into: [{ name: code }, { name: qty, type: integer }] },
+          { id: big, type: filter_records, condition: { field: qty, op: gt, value: 2 } },
+          { id: ok, type: dummy }]",
+        "[{ from: grid, to: split }, { from: split, to: big },
+          { from: big, to: ok, port: \"true\" }]",
+    )
+    .await;
+    assert_eq!(r.status, RunStatus::Succeeded, "{:?}", r.first_error());
+    let c = counts(&r);
+    assert_eq!(c[1], ("split", StepStatus::Succeeded, 3, 3));
+    assert_eq!(c[3], ("ok", StepStatus::Succeeded, 2, 0));
+}
