@@ -31,6 +31,10 @@
 //! convert sends the record down the error link (`bad_value`) without
 //! running anything for it. Empty values bind as NULL.
 //!
+//! Each record costs one round-trip to the server, so `each_record` suits
+//! a few thousand records per second at most. To write many records, use
+//! `table_output` or `upsert`, which send whole batches at once.
+//!
 //! With `transaction: true` everything the node runs is one transaction,
 //! committed once the last record is done: a failing statement fails the
 //! node and leaves the database as it was. Set it to false for statements
