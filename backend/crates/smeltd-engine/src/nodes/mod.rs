@@ -27,6 +27,7 @@ pub mod json_input;
 pub mod json_output;
 pub mod null_if;
 mod plan_cache;
+mod postgres;
 pub mod replace_in_string;
 mod route;
 pub mod select_values;
@@ -36,6 +37,7 @@ mod stamp;
 pub mod string_operations;
 pub mod switch;
 pub mod table_input;
+pub mod table_output;
 pub mod text_file_input;
 pub mod text_file_output;
 mod text_rewrite;
@@ -73,6 +75,7 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<string_operations::StringOperations>()
         .register_node::<switch::Switch>()
         .register_node::<table_input::TableInput>()
+        .register_node::<table_output::TableOutput>()
         .register_node::<text_file_input::TextFileInput>()
         .register_node::<text_file_output::TextFileOutput>()
         .register_node::<value_mapper::ValueMapper>()

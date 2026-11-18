@@ -17,84 +17,13 @@ use sqlx::types::{BigDecimal, JsonRawValue, Uuid};
 use sqlx::{Column, Decode, Row, TypeInfo};
 
 use crate::nodes::file_read::arrow_problem;
+pub(super) use crate::nodes::postgres::Kind;
 use crate::pipeline::BATCH_ROWS;
 use crate::types::{self, DECIMAL_PRECISION, DEFAULT_SCALE};
 
 /// Days from 0001-01-01 (day 1 of the common era) to 1970-01-01, the day
 /// Arrow dates count from.
 const EPOCH_DAYS_FROM_CE: i32 = 719_163;
-
-/// How one column's values are read, by its database type.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Kind {
-    /// `int2`.
-    Int2,
-    /// `int4`.
-    Int4,
-    /// `int8`.
-    Int8,
-    /// `float4`.
-    Float4,
-    /// `float8`.
-    Float8,
-    /// `bool`.
-    Bool,
-    /// `text`, `varchar`, `char` and `name`.
-    Text,
-    /// `uuid`, written as lowercase hyphenated text.
-    Uuid,
-    /// `json` and `jsonb`, as the JSON text.
-    Json,
-    /// `numeric`.
-    Numeric,
-    /// `date`.
-    Date,
-    /// `timestamp` (no zone; taken as UTC).
-    Timestamp,
-    /// `timestamptz`.
-    TimestampTz,
-    /// `bytea`.
-    Bytes,
-}
-
-impl Kind {
-    /// The kind for a type name as the driver reports it (`INT4`), or
-    /// `None` for types the node doesn't read.
-    pub(super) fn of(type_name: &str) -> Option<Self> {
-        Some(match type_name {
-            "INT2" => Self::Int2,
-            "INT4" => Self::Int4,
-            "INT8" => Self::Int8,
-            "FLOAT4" => Self::Float4,
-            "FLOAT8" => Self::Float8,
-            "BOOL" => Self::Bool,
-            "TEXT" | "VARCHAR" | "CHAR" | "NAME" => Self::Text,
-            "UUID" => Self::Uuid,
-            "JSON" | "JSONB" => Self::Json,
-            "NUMERIC" => Self::Numeric,
-            "DATE" => Self::Date,
-            "TIMESTAMP" => Self::Timestamp,
-            "TIMESTAMPTZ" => Self::TimestampTz,
-            "BYTEA" => Self::Bytes,
-            _ => return None,
-        })
-    }
-
-    /// The smeltd type the column's values get.
-    pub(super) fn value_type(self) -> ValueType {
-        match self {
-            Self::Int2 | Self::Int4 | Self::Int8 => ValueType::Integer,
-            Self::Float4 | Self::Float8 => ValueType::Number,
-            Self::Bool => ValueType::Boolean,
-            Self::Text | Self::Uuid => ValueType::String,
-            Self::Json => ValueType::Json,
-            Self::Numeric => ValueType::BigNumber,
-            Self::Date => ValueType::Date,
-            Self::Timestamp | Self::TimestampTz => ValueType::Timestamp,
-            Self::Bytes => ValueType::Binary,
-        }
-    }
-}
 
 /// A builder per column kind.
 enum Builder {

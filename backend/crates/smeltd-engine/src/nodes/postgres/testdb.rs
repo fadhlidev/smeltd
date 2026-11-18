@@ -66,8 +66,8 @@ fn server() -> &'static Server {
     })
 }
 
-/// A `table_input` config reading `sql` from the test server.
-pub(crate) fn config(sql: &str) -> Value {
+/// The login keys of a config for the test server.
+pub(crate) fn login() -> Value {
     let s = server();
     json!({
         "host": s.host,
@@ -76,8 +76,14 @@ pub(crate) fn config(sql: &str) -> Value {
         "user": USER,
         "password": PASSWORD,
         "sslmode": "disable",
-        "sql": sql,
     })
+}
+
+/// A `table_input` config reading `sql` from the test server.
+pub(crate) fn config(sql: &str) -> Value {
+    let mut v = login();
+    v["sql"] = json!(sql);
+    v
 }
 
 /// Host and port of the test server.
@@ -97,8 +103,20 @@ pub(crate) const fn password() -> &'static str {
 /// # Panics
 /// A statement fails.
 pub(crate) async fn seed(sql: &str) {
+    let mut conn = connect().await;
+    sqlx::raw_sql(AssertSqlSafe(sql.to_owned()))
+        .execute(&mut conn)
+        .await
+        .expect("seed statements");
+}
+
+/// A connection to the test server.
+///
+/// # Panics
+/// The server can't be reached.
+async fn connect() -> PgConnection {
     let s = server();
-    let mut conn: PgConnection = PgConnectOptions::new_without_pgpass()
+    PgConnectOptions::new_without_pgpass()
         .host(&s.host)
         .port(s.port)
         .username(USER)
@@ -106,9 +124,21 @@ pub(crate) async fn seed(sql: &str) {
         .database(DATABASE)
         .connect()
         .await
-        .expect("connect to the test server");
-    sqlx::raw_sql(AssertSqlSafe(sql.to_owned()))
-        .execute(&mut conn)
+        .expect("connect to the test server")
+}
+
+/// The rows `sql` returns, its one column read as text (null as `NULL`),
+/// to check what a test wrote.
+///
+/// # Panics
+/// The query fails.
+pub(crate) async fn texts(sql: &str) -> Vec<String> {
+    let mut conn = connect().await;
+    sqlx::query_scalar::<_, Option<String>>(AssertSqlSafe(sql.to_owned()))
+        .fetch_all(&mut conn)
         .await
-        .expect("seed statements");
+        .expect("query")
+        .into_iter()
+        .map(|v| v.unwrap_or_else(|| "NULL".to_owned()))
+        .collect()
 }

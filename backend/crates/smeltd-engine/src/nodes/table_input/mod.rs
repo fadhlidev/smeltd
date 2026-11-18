@@ -31,15 +31,14 @@
 mod columns;
 mod read;
 #[cfg(test)]
-pub(crate) mod testdb;
-#[cfg(test)]
 mod tests;
 
 use schemars::JsonSchema;
 use serde::Deserialize;
-use smeltd_core::{Diagnostic, KeyPath};
-use sqlx::postgres::{PgConnectOptions, PgSslMode};
+use smeltd_core::Diagnostic;
 
+pub use super::postgres::SslMode;
+use super::postgres::{Login, Server, default_port, not_blank};
 use crate::pipeline::Node;
 use crate::registry::NodeSpec;
 use read::Reader;
@@ -86,45 +85,6 @@ impl std::fmt::Debug for TableInputConfig {
     }
 }
 
-/// Default for `port`: the PostgreSQL port.
-fn default_port() -> u16 {
-    5432
-}
-
-/// How the connection is encrypted, from never to always with a checked
-/// server certificate.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum SslMode {
-    /// Never encrypt.
-    Disable,
-    /// Encrypt only when the server insists.
-    Allow,
-    /// Encrypt when the server can, else not.
-    #[default]
-    Prefer,
-    /// Always encrypt; don't check the certificate.
-    Require,
-    /// Always encrypt; the certificate must be signed by a trusted authority.
-    VerifyCa,
-    /// Like `verify-ca`, and the certificate must name the host.
-    VerifyFull,
-}
-
-impl From<SslMode> for PgSslMode {
-    /// The driver's mode for `m`.
-    fn from(m: SslMode) -> Self {
-        match m {
-            SslMode::Disable => Self::Disable,
-            SslMode::Allow => Self::Allow,
-            SslMode::Prefer => Self::Prefer,
-            SslMode::Require => Self::Require,
-            SslMode::VerifyCa => Self::VerifyCa,
-            SslMode::VerifyFull => Self::VerifyFull,
-        }
-    }
-}
-
 impl NodeSpec for TableInput {
     const TYPE: &'static str = "table_input";
     type Config = TableInputConfig;
@@ -138,49 +98,26 @@ impl NodeSpec for TableInput {
 
 /// The checked config: where to connect and what to run.
 pub(super) struct Checked {
-    /// Connection settings. Never logged or shown: they hold the password.
-    options: PgConnectOptions,
-    /// `host:port`, for messages.
-    server: String,
+    /// The server, logged in.
+    server: Server,
     /// The query.
     sql: String,
 }
 
-/// Checks the keys serde can't: names that must not be blank, and the
-/// port. Builds the connection settings from the config alone, never from
-/// the `PG*` environment of the process.
+/// Checks the login keys and that the query isn't blank.
 ///
 /// # Errors
 /// The first problem, pointed at its key.
 fn check(c: TableInputConfig) -> Result<Checked, Diagnostic> {
-    for (key, value) in [
-        ("host", &c.host),
-        ("database", &c.database),
-        ("user", &c.user),
-        ("sql", &c.sql),
-    ] {
-        if value.trim().is_empty() {
-            return Err(Diagnostic::error(format!("\"{key}\" can't be empty."))
-                .at_path(KeyPath::root().key(key)));
-        }
+    let server = Login {
+        host: &c.host,
+        port: c.port,
+        database: &c.database,
+        user: &c.user,
+        password: c.password.as_deref(),
+        sslmode: c.sslmode,
     }
-    if c.port == 0 {
-        return Err(Diagnostic::error("\"port\" must be between 1 and 65535.")
-            .at_path(KeyPath::root().key("port")));
-    }
-    let mut options = PgConnectOptions::new_without_pgpass()
-        .host(&c.host)
-        .port(c.port)
-        .database(&c.database)
-        .username(&c.user)
-        .ssl_mode(c.sslmode.into())
-        .application_name("smeltd");
-    if let Some(p) = &c.password {
-        options = options.password(p);
-    }
-    Ok(Checked {
-        options,
-        server: format!("{}:{}", c.host, c.port),
-        sql: c.sql,
-    })
+    .check()?;
+    not_blank("sql", &c.sql)?;
+    Ok(Checked { server, sql: c.sql })
 }

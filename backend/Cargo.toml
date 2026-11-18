@@ -88,6 +88,10 @@ rust_xlsxwriter = { version = "0.102.0", default-features = false, features = ["
 # PostgreSQL client for the database nodes: async, pure Rust, TLS through
 # rustls with the Mozilla roots. Pinned: 0.x releases change the API.
 sqlx = { version = "=0.9.0", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls-ring-webpki", "bigdecimal", "chrono", "json", "uuid"] }
+# Arrow record batches to PostgreSQL's binary COPY format, for table_output.
+pgpq = "0.12.0"
+# Byte buffers pgpq encodes into.
+bytes = "1.12"
 # `try_next` over the row stream sqlx returns.
 futures-util = { version = "0.3.34", default-features = false }
 tower-http = { version = "0.7", features = ["cors", "trace"] }

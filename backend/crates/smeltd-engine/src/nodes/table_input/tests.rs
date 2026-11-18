@@ -12,8 +12,8 @@ use smeltd_core::{Diagnostic, ValueType};
 use sqlx::types::BigDecimal;
 
 use super::columns::{Kind, decimal};
-use super::testdb;
 use super::*;
+use crate::nodes::postgres::testdb;
 use crate::nodes::testing::{collect, config, io};
 use crate::pipeline::BATCH_ROWS;
 use crate::types::{TYPE_KEY, value_type};
@@ -76,21 +76,6 @@ fn refuses_unknown_keys_and_modes() {
         serde_json::from_value(offline_with("sslmode", json!("verify-full"))).expect("mode");
     assert_eq!(ok.sslmode, SslMode::VerifyFull);
     assert_eq!(ok.port, 5432);
-}
-
-/// Every ssl mode maps to the driver's mode of the same name.
-#[test]
-fn maps_ssl_modes() {
-    for (m, want) in [
-        (SslMode::Disable, "Disable"),
-        (SslMode::Allow, "Allow"),
-        (SslMode::Prefer, "Prefer"),
-        (SslMode::Require, "Require"),
-        (SslMode::VerifyCa, "VerifyCa"),
-        (SslMode::VerifyFull, "VerifyFull"),
-    ] {
-        assert_eq!(format!("{:?}", PgSslMode::from(m)), want);
-    }
 }
 
 /// The password never shows in the config's `Debug`.

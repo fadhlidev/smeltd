@@ -330,6 +330,7 @@ mod tests {
                 "string_operations",
                 "switch",
                 "table_input",
+                "table_output",
                 "text_file_input",
                 "text_file_output",
                 "value_mapper",

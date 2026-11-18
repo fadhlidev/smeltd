@@ -5,6 +5,10 @@
 //! Podman). The container is reused across runs, like the tests' one.
 
 use std::hint::black_box;
+use std::sync::Arc;
+
+use arrow_array::{ArrayRef, Date32Array, Float64Array, Int64Array, RecordBatch, StringArray};
+use arrow_schema::{DataType, Field, Schema};
 
 use criterion::{BatchSize, Criterion, Throughput, criterion_group, criterion_main};
 use serde_json::{Value, json};
@@ -105,5 +109,63 @@ fn bench_table_input(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, bench_table_input);
+/// Records like those of `bench_rows`: id, name, amount, day.
+fn records(rows: usize) -> Vec<RecordBatch> {
+    let schema = Arc::new(Schema::new(vec![
+        Field::new("id", DataType::Int64, true),
+        Field::new("name", DataType::Utf8, true),
+        Field::new("amount", DataType::Float64, true),
+        Field::new("day", DataType::Date32, true),
+    ]));
+    (0..rows.div_ceil(BATCH_ROWS))
+        .map(|b| {
+            let ids: Vec<i64> = (b * BATCH_ROWS..((b + 1) * BATCH_ROWS).min(rows))
+                .map(|i| i64::try_from(i).expect("row"))
+                .collect();
+            let columns: Vec<ArrayRef> = vec![
+                Arc::new(Int64Array::from(ids.clone())),
+                Arc::new(StringArray::from_iter_values(
+                    ids.iter().map(|i| format!("name-{i}")),
+                )),
+                #[allow(clippy::cast_precision_loss)] // bench ids stay far below 2^52
+                Arc::new(Float64Array::from_iter_values(
+                    ids.iter().map(|&i| i as f64 * 0.5),
+                )),
+                Arc::new(Date32Array::from_iter_values(
+                    ids.iter()
+                        .map(|&i| 19_723 + i32::try_from(i % 365).expect("day")),
+                )),
+            ];
+            RecordBatch::try_new(schema.clone(), columns).expect("batch")
+        })
+        .collect()
+}
+
+/// Measures `table_output` writing a four-column table, emptied first;
+/// connecting and committing are part of each run, as they are of a real
+/// one.
+fn bench_table_output(c: &mut Criterion) {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("runtime");
+    let rows = BATCH_ROWS * BATCHES;
+    let (_container, host, port) = server();
+    seed(&rt, &host, port, 0);
+    let input = records(rows);
+    let config = json!({ "host": host, "port": port, "database": DATABASE, "user": USER,
+        "password": PASSWORD, "sslmode": "disable", "table": "bench_rows", "truncate": true });
+    let mut group = c.benchmark_group("sink");
+    group.throughput(Throughput::Elements(rows as u64));
+    group.bench_function("table_output", |b| {
+        b.iter_batched(
+            || (build("table_output", &config), input.clone()),
+            |(node, input)| black_box(rt.block_on(run_detached(node, Some(input), &[]))),
+            BatchSize::SmallInput,
+        );
+    });
+    group.finish();
+}
+
+criterion_group!(benches, bench_table_input, bench_table_output);
 criterion_main!(benches);

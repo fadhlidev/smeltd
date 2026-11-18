@@ -45,6 +45,8 @@ calamine.workspace = true
 rust_xlsxwriter.workspace = true
 sqlx.workspace = true
 futures-util.workspace = true
+pgpq.workspace = true
+bytes.workspace = true
 
 [dev-dependencies]
 criterion.workspace = true

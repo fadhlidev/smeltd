@@ -5,10 +5,11 @@ use futures_util::TryStreamExt as _;
 use smeltd_core::{Diagnostic, KeyPath};
 use sqlx::Statement as _;
 use sqlx::postgres::PgConnection;
-use sqlx::{AssertSqlSafe, ConnectOptions as _, Connection as _, Executor as _, SqlSafeStr as _};
+use sqlx::{AssertSqlSafe, Executor as _, SqlSafeStr as _};
 
 use super::Checked;
 use super::columns::Columns;
+use crate::nodes::postgres::close;
 use crate::pipeline::{BATCH_ROWS, Node, NodeFuture, NodeIo};
 
 /// Runnable `table_input`.
@@ -21,22 +22,6 @@ impl Reader {
     /// A reader for a checked config.
     pub(super) fn new(config: Checked) -> Self {
         Self { config }
-    }
-
-    /// Opens a connection. Statements aren't logged: the query may quote
-    /// values that are nobody else's business.
-    ///
-    /// # Errors
-    /// The server can't be reached or refuses the login.
-    async fn connect(&self) -> Result<PgConnection, Diagnostic> {
-        let options = self.config.options.clone().disable_statement_logging();
-        PgConnection::connect_with(&options).await.map_err(|e| {
-            Diagnostic::error(format!(
-                "Could not connect to the database at {}.",
-                self.config.server
-            ))
-            .with_detail(e.to_string())
-        })
     }
 
     /// Runs the query on `conn` and sends its rows. Stops early, without
@@ -75,11 +60,9 @@ impl Node for Reader {
     /// Connects, sends every row of the query, and closes the connection.
     fn run(self: Box<Self>, mut io: NodeIo) -> NodeFuture {
         Box::pin(async move {
-            let mut conn = self.connect().await?;
+            let mut conn = self.config.server.connect().await?;
             let sent = self.send_rows(&mut conn, &mut io).await;
-            // Closing politely only matters to the server's log; a failure
-            // here changes nothing about the records already sent.
-            let _ = conn.close().await;
+            close(conn).await;
             sent
         })
     }
