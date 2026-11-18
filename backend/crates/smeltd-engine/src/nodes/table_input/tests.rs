@@ -11,8 +11,9 @@ use serde_json::json;
 use smeltd_core::{Diagnostic, ValueType};
 use sqlx::types::BigDecimal;
 
-use super::columns::{Kind, decimal};
 use super::*;
+use crate::nodes::postgres::Kind;
+use crate::nodes::postgres::columns::decimal;
 use crate::nodes::postgres::testdb;
 use crate::nodes::testing::{collect, config, io};
 use crate::pipeline::BATCH_ROWS;

@@ -16,8 +16,8 @@ use sqlx::postgres::{PgColumn, PgRow, PgValueRef, Postgres};
 use sqlx::types::{BigDecimal, JsonRawValue, Uuid};
 use sqlx::{Column, Decode, Row, TypeInfo};
 
+use super::Kind;
 use crate::nodes::file_read::arrow_problem;
-pub(super) use crate::nodes::postgres::Kind;
 use crate::pipeline::BATCH_ROWS;
 use crate::types::{self, DECIMAL_PRECISION, DEFAULT_SCALE};
 
@@ -47,7 +47,7 @@ enum Builder {
 
 /// The columns of a result and the values read so far into the batch
 /// being built.
-pub(super) struct Columns {
+pub(crate) struct Columns {
     /// Kind of each column, in order.
     kinds: Vec<Kind>,
     /// Column names, for messages.
@@ -65,9 +65,9 @@ impl Columns {
     ///
     /// # Errors
     /// A column of a type the node can't read, or two columns with one
-    /// name; both pointed at `sql`.
-    pub(super) fn new(columns: &[PgColumn]) -> Result<Self, Diagnostic> {
-        let at = || KeyPath::root().key("sql");
+    /// name; both pointed at `at` (the config key naming the columns).
+    pub(crate) fn new(columns: &[PgColumn], at: &KeyPath) -> Result<Self, Diagnostic> {
+        let at = || at.clone();
         let mut kinds = Vec::with_capacity(columns.len());
         let mut names: Vec<String> = Vec::with_capacity(columns.len());
         for c in columns {
@@ -106,8 +106,13 @@ impl Columns {
         })
     }
 
+    /// Fields of every batch.
+    pub(crate) fn schema(&self) -> &SchemaRef {
+        &self.schema
+    }
+
     /// Records in the batch being built.
-    pub(super) fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.rows
     }
 
@@ -117,7 +122,7 @@ impl Columns {
     /// # Errors
     /// A value the driver can't decode, or a `numeric` that doesn't fit a
     /// big_number without rounding.
-    pub(super) fn push(&mut self, row: &PgRow, n: u64) -> Result<(), Diagnostic> {
+    pub(crate) fn push(&mut self, row: &PgRow, n: u64) -> Result<(), Diagnostic> {
         for (i, (kind, b)) in self.kinds.iter().zip(&mut self.builders).enumerate() {
             let bad = |detail: String| {
                 Diagnostic::error(format!(
@@ -138,7 +143,7 @@ impl Columns {
     ///
     /// # Errors
     /// Only on a bug: the columns are built to match the schema.
-    pub(super) fn finish(&mut self) -> Result<RecordBatch, Diagnostic> {
+    pub(crate) fn finish(&mut self) -> Result<RecordBatch, Diagnostic> {
         let arrays: Vec<ArrayRef> = self.builders.iter_mut().map(finish).collect();
         self.rows = 0;
         RecordBatch::try_new(self.schema.clone(), arrays).map_err(arrow_problem)
@@ -235,7 +240,7 @@ fn days(d: NaiveDate) -> i32 {
 /// # Errors
 /// More digits after the point than the scale (the value would be
 /// rounded), or too many digits in all.
-pub(super) fn decimal(d: &BigDecimal) -> Result<i128, String> {
+pub(crate) fn decimal(d: &BigDecimal) -> Result<i128, String> {
     let scaled = d.with_scale(i64::from(DEFAULT_SCALE));
     if scaled != *d {
         return Err(format!(

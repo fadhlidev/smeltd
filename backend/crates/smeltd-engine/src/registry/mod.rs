@@ -311,6 +311,7 @@ mod tests {
                 "concat_fields",
                 "csv_file_input",
                 "data_grid",
+                "database_lookup",
                 "delete",
                 "dummy",
                 "excel_input",

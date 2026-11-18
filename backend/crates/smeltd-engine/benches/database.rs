@@ -208,5 +208,55 @@ fn bench_upsert(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, bench_table_input, bench_table_output, bench_upsert);
+/// Measures `database_lookup` of every record's `id` in a keyed table of
+/// the same rows, adding two columns.
+fn bench_database_lookup(c: &mut Criterion) {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("runtime");
+    let rows = BATCH_ROWS * BATCHES;
+    let (_container, host, port) = server();
+    seed(&rt, &host, port, rows);
+    rt.block_on(async {
+        let mut conn: PgConnection = PgConnectOptions::new_without_pgpass()
+            .host(&host)
+            .port(port)
+            .username(USER)
+            .password(PASSWORD)
+            .database(DATABASE)
+            .connect()
+            .await
+            .expect("connect");
+        sqlx::raw_sql("ALTER TABLE bench_rows ADD PRIMARY KEY (id)")
+            .execute(&mut conn)
+            .await
+            .expect("key");
+    });
+    let input: Vec<RecordBatch> = records(rows)
+        .into_iter()
+        .map(|b| b.project(&[0]).expect("id"))
+        .collect();
+    let config = json!({ "host": host, "port": port, "database": DATABASE, "user": USER,
+        "password": PASSWORD, "sslmode": "disable", "table": "bench_rows",
+        "keys": [{ "name": "id" }], "values": [{ "column": "name" }, { "column": "amount" }] });
+    let mut group = c.benchmark_group("lookup");
+    group.throughput(Throughput::Elements(rows as u64));
+    group.bench_function("database_lookup", |b| {
+        b.iter_batched(
+            || (build("database_lookup", &config), input.clone()),
+            |(node, input)| black_box(rt.block_on(run_detached(node, Some(input), &[]))),
+            BatchSize::SmallInput,
+        );
+    });
+    group.finish();
+}
+
+criterion_group!(
+    benches,
+    bench_table_input,
+    bench_table_output,
+    bench_upsert,
+    bench_database_lookup
+);
 criterion_main!(benches);

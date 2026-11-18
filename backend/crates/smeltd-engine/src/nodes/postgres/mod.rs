@@ -2,6 +2,7 @@
 //! connection is opened without leaking the password, and how names are
 //! quoted into statements.
 
+pub(crate) mod columns;
 pub(crate) mod copy;
 pub(crate) mod feed;
 pub(crate) mod fields;

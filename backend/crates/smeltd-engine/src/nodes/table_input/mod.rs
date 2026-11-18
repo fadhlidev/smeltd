@@ -28,7 +28,6 @@
 //! so a large result never sits in memory whole. The node runs as one copy:
 //! copies would each run the query and repeat its records.
 
-mod columns;
 mod read;
 #[cfg(test)]
 mod tests;

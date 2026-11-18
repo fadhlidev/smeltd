@@ -11,6 +11,7 @@ pub mod concat_fields;
 mod constant;
 pub mod csv_file_input;
 pub mod data_grid;
+pub mod database_lookup;
 pub mod delete;
 pub mod dummy;
 pub mod excel_input;
@@ -59,6 +60,7 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<concat_fields::ConcatFields>()
         .register_node::<csv_file_input::CsvFileInput>()
         .register_node::<data_grid::DataGrid>()
+        .register_node::<database_lookup::DatabaseLookup>()
         .register_node::<delete::Delete>()
         .register_node::<dummy::Dummy>()
         .register_node::<excel_input::ExcelInput>()

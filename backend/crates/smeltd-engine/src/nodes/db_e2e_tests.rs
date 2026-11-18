@@ -257,3 +257,35 @@ async fn keyed_failure_changes_nothing() {
     );
     assert_eq!(testdb::texts("SELECT name FROM e2e_kfail").await, ["a"]);
 }
+
+/// Generated ids look up their names in a table batch by batch; ids the
+/// table lacks go down the error link.
+#[tokio::test]
+async fn database_lookup_enriches_records() {
+    testdb::seed(
+        "DROP TABLE IF EXISTS e2e_names;
+         CREATE TABLE e2e_names (id int4 PRIMARY KEY, name text);
+         INSERT INTO e2e_names SELECT g, 'n' || g FROM generate_series(1, 15000) g;",
+    )
+    .await;
+    let (host, port) = testdb::address();
+    let r = run(
+        &format!(
+            "[{}, {{ id: look, type: database_lookup, host: '{host}', port: {port}, database: smeltd, user: smeltd, password: '${{secret:PG}}', sslmode: disable, table: e2e_names, keys: [{{ name: id }}], values: [{{ column: name }}], missing: reject }},
+              {{ id: named, type: dummy }}, {{ id: lost, type: dummy }}]",
+            table_input("SELECT g AS id FROM generate_series(1, 20000) g")
+        ),
+        "[{ from: db, to: look }, { from: look, to: named }, { from: look, to: lost, kind: error }]",
+    )
+    .await;
+    assert_eq!(r.status, RunStatus::Succeeded, "{:?}", r.first_error());
+    let c = counts(&r);
+    assert!(
+        c.contains(&("named", StepStatus::Succeeded, 15000, 0)),
+        "{c:?}"
+    );
+    assert!(
+        c.contains(&("lost", StepStatus::Succeeded, 5000, 0)),
+        "{c:?}"
+    );
+}

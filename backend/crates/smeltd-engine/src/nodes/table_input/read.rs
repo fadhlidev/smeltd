@@ -8,8 +8,8 @@ use sqlx::postgres::PgConnection;
 use sqlx::{AssertSqlSafe, Executor as _, SqlSafeStr as _};
 
 use super::Checked;
-use super::columns::Columns;
 use crate::nodes::postgres::close;
+use crate::nodes::postgres::columns::Columns;
 use crate::pipeline::{BATCH_ROWS, Node, NodeFuture, NodeIo};
 
 /// Runnable `table_input`.
@@ -39,7 +39,7 @@ impl Reader {
         // Prepared first, so the columns are known even when no row comes.
         let sql = AssertSqlSafe(self.config.sql.clone()).into_sql_str();
         let statement = (&mut *conn).prepare(sql).await.map_err(failed)?;
-        let mut columns = Columns::new(statement.columns())?;
+        let mut columns = Columns::new(statement.columns(), &KeyPath::root().key("sql"))?;
         let mut rows = statement.query().fetch(&mut *conn);
         let mut read = 0_u64;
         while let Some(row) = rows.try_next().await.map_err(failed)? {
