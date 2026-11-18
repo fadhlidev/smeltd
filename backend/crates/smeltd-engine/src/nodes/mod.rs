@@ -35,6 +35,7 @@ pub mod replace_in_string;
 mod route;
 pub mod select_values;
 pub mod set_variables;
+pub mod sort;
 pub mod split_fields;
 mod stamp;
 pub mod string_operations;
@@ -79,6 +80,7 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<replace_in_string::ReplaceInString>()
         .register_node::<select_values::SelectValues>()
         .register_node::<set_variables::SetVariables>()
+        .register_node::<sort::Sort>()
         .register_node::<split_fields::SplitFields>()
         .register_node::<string_operations::StringOperations>()
         .register_node::<switch::Switch>()
@@ -191,3 +193,5 @@ mod db_e2e_tests;
 mod e2e_tests;
 #[cfg(test)]
 mod file_e2e_tests;
+#[cfg(test)]
+mod order_e2e_tests;

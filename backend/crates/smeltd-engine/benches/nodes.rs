@@ -121,6 +121,10 @@ fn transforms() -> Vec<Case> {
             "get_variables",
             json!({ "fields": [{ "name": "run", "variable": "run.name" }] }),
         ),
+        case(
+            "sort",
+            json!({ "fields": [{ "name": "qty", "order": "descending" }, { "name": "price" }] }),
+        ),
     ]
 }
 

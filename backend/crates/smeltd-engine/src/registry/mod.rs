@@ -329,6 +329,7 @@ mod tests {
                 "replace_in_string",
                 "select_values",
                 "set_variables",
+                "sort",
                 "split_fields",
                 "string_operations",
                 "switch",

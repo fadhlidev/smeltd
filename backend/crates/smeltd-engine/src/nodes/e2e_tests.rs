@@ -7,7 +7,7 @@ use crate::report::{RunReport, RunStatus, StepStatus};
 use crate::{Registry, RunContext};
 
 /// Runs a pipeline with the given `nodes:` and `links:` on the built-in registry.
-async fn run(nodes: &str, links: &str) -> RunReport {
+pub(super) async fn run(nodes: &str, links: &str) -> RunReport {
     let src =
         format!("apiVersion: smeltd/v1\nkind: Pipeline\nname: p\nnodes: {nodes}\nlinks: {links}\n");
     let registry = Registry::builtin();
