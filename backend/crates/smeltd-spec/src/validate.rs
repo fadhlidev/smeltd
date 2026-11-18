@@ -117,7 +117,7 @@ impl Definition {
 fn check_api_version(api: &str) -> Option<Diagnostic> {
     (api != API_VERSION).then(|| {
         Diagnostic::error(format!(
-            "This file uses apiVersion \"{api}\", which this version of smeltd can't read. Use \"{API_VERSION}\"."
+            "This file uses apiVersion \"{api}\", which this version of smeltd can't read or upgrade. Use \"{API_VERSION}\"."
         ))
         .with_detail(format!(
             "unsupported apiVersion `{api}`, expected `{API_VERSION}`"

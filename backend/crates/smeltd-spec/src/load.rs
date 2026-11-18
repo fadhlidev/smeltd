@@ -7,6 +7,9 @@
 //!    the key path of a mismatch. [`crate::source`] turns that path into a line
 //!    and column, parsing the text a second time only when a problem exists.
 //!
+//! Before stage 2, a file in an older format is upgraded in memory by
+//! [`crate::version`], with a warning.
+//!
 //! `kind` and `params` are read by hand instead of through serde attributes:
 //! serde's tagged enums and nested custom types lose the key path, and the path
 //! is what makes a message point at the right line.
@@ -19,7 +22,7 @@ use smeltd_core::{Diagnostic, Diagnostics, KeyPath, Result};
 
 use crate::model::Definition;
 use crate::params::{self, Param};
-use crate::{shape, source, suggest};
+use crate::{shape, source, suggest, version};
 
 /// Accepted `kind` values, in the order they are suggested.
 const KINDS: [&str; 2] = ["Pipeline", "Workflow"];
@@ -31,7 +34,7 @@ impl Definition {
     /// The first syntax or shape problem, with its line and column when known.
     pub fn parse(src: &str) -> std::result::Result<Self, Diagnostics> {
         match Self::read(src) {
-            Ok((def, found)) if found.is_empty() => Ok(def),
+            Ok((def, found)) if !found.has_errors() => Ok(def),
             Ok((_, mut ds)) | Err(mut ds) => {
                 source::fill_locations(src, &mut ds);
                 Err(ds)
@@ -156,6 +159,8 @@ fn from_value(value: Value) -> std::result::Result<(Definition, Diagnostics), Di
                 ));
             }
         };
+    // Older formats are upgraded before anything reads the document.
+    let upgraded = version::upgrade(&mut map)?;
     let kind = take_kind(&mut map)?;
     let params = take_params(&mut map)?;
     let rest = Value::Map(map);
@@ -169,7 +174,8 @@ fn from_value(value: Value) -> std::result::Result<(Definition, Diagnostics), Di
             (w.map(Definition::Workflow), found)
         }
     };
-    let found: Diagnostics = found.into_iter().collect();
+    let mut found: Diagnostics = found.into_iter().collect();
+    found.extend(upgraded);
     let Some(mut def) = def else {
         return Err(found);
     };

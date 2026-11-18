@@ -10,7 +10,8 @@
 //! Problems are reported as [`smeltd_core::Diagnostic`]s: [`shape`] words serde
 //! errors for humans, [`suggest`] adds "did you mean" hints and [`source`]
 //! maps key paths back to lines and columns. [`vars`] reads `${...}` references
-//! in step configs. [`fmt`] rewrites a file in canonical form.
+//! in step configs. [`fmt`] rewrites a file in canonical form; [`version`]
+//! upgrades files written in older formats.
 
 pub mod env_file;
 pub mod fmt;
@@ -23,14 +24,14 @@ pub mod source;
 pub mod suggest;
 pub mod validate;
 pub mod vars;
+pub mod version;
 
 pub use model::{
     Definition, Edge, EdgeCondition, Link, LinkKind, Movement, Node, Pipeline, Task, Workflow,
 };
 pub use params::Param;
 
-/// Only accepted `apiVersion` today. Bump it and add a migration when the format changes.
-pub const API_VERSION: &str = "smeltd/v1";
+pub use version::API_VERSION;
 
 /// Shared fixtures for unit tests across the crate's modules.
 #[cfg(test)]
