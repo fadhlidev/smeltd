@@ -219,7 +219,7 @@ Both are first-class; anything that works in one must work in the other.
   - Statics are never dropped, so name the shared container and mark it reusable (`.with_container_name(..)` + `.with_reuse(ReuseDirective::Always)`, feature `reusable-containers`): the next run picks it up instead of leaving another one behind. Tests create their own tables (`DROP TABLE IF EXISTS` first) under names no other test uses.
   - With Podman, testcontainers needs `DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock`; the root `Makefile` exports it, set it yourself when calling `cargo test` directly.
 - Coverage: `cargo llvm-cov --workspace --fail-under-lines 80`. `smeltd-spec`, validation, and expression code aim for 100%.
-- Example files in `examples/` must always pass `smeltd validate examples/*.yaml`.
+- Example files in `examples/` must always pass `smeltd validate examples/*.yaml` and `smeltd fmt --check examples/*.yaml`.
 - HTTP handlers tested via `tower::ServiceExt::oneshot` on `smeltd_server::router()` — no real sockets.
 
 ## Commits

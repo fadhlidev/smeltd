@@ -9,6 +9,7 @@ license.workspace = true
 [dependencies]
 smeltd-core.workspace = true
 petgraph.workspace = true
+pretty_yaml.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -16,6 +17,7 @@ serde_path_to_error.workspace = true
 serde-saphyr.workspace = true
 serde-value.workspace = true
 strsim.workspace = true
+yaml_parser.workspace = true
 
 [lints]
 workspace = true

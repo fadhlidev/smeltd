@@ -133,6 +133,16 @@ pub enum Command {
         #[arg(required = true)]
         files: Vec<PathBuf>,
     },
+    /// Rewrite definition files in canonical form: stable key order,
+    /// two-space indent, comments kept with their key.
+    Fmt {
+        /// One or more definition files.
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        /// Only report files that aren't formatted; exit 1 if any.
+        #[arg(long)]
+        check: bool,
+    },
     /// Manage the local encrypted secret store.
     #[command(subcommand)]
     Secret(SecretCommand),
@@ -231,6 +241,16 @@ mod tests {
         let cli = parse(&["validate", "a.yaml", "b.yaml"]).expect("parse");
         assert!(matches!(cli.command, Command::Validate { files } if files.len() == 2));
         assert!(parse(&["validate"]).is_err());
+    }
+
+    /// `fmt` needs files and takes `--check`.
+    #[test]
+    fn parses_fmt() {
+        let cli = parse(&["fmt", "--check", "a.yaml"]).expect("parse");
+        assert!(matches!(cli.command, Command::Fmt { files, check: true } if files.len() == 1));
+        let cli = parse(&["fmt", "a.yaml", "b.yaml"]).expect("parse");
+        assert!(matches!(cli.command, Command::Fmt { check: false, .. }));
+        assert!(parse(&["fmt"]).is_err());
     }
 
     /// `serve` falls back to localhost:8080 and rejects bad addresses.

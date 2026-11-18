@@ -46,6 +46,7 @@ pub async fn dispatch(
         }
         Command::Secret(cmd) => secret(cmd, store, input, out),
         Command::Validate { files } => validate(&files, out, err),
+        Command::Fmt { files, check } => crate::format::run(&files, check, out, err),
         Command::Schema => schema(out),
         Command::Serve { bind } => {
             let secrets = store.clone();

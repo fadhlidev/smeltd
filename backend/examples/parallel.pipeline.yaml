@@ -6,14 +6,14 @@ tags: [example]
 nodes:
   - id: gen
     type: generate_records
-    limit: 100000
     movement: distribute
+    limit: 100000
     fields:
       - { name: id, type: integer, value: 1 }
   - id: left
     type: write_to_log
-    level: debug
     copies: 4
+    level: debug
   - id: right
     type: write_to_log
     level: debug

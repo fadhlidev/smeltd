@@ -1,12 +1,14 @@
 //! `smeltd` binary: CLI runner and API server in one executable.
 //!
 //! Modules: [`cli`] defines the arguments, [`logging`] sets up tracing,
-//! [`commands`] runs each subcommand, [`render`] prints problems found in files
+//! [`commands`] runs each subcommand, [`format`] implements `smeltd fmt`,
+//! [`render`] prints problems found in files
 //! and [`exit`] picks the process exit code.
 
 mod cli;
 mod commands;
 mod exit;
+mod format;
 mod logging;
 mod render;
 

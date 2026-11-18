@@ -24,6 +24,10 @@ serde_path_to_error = "0.1"
 serde-saphyr = { version = "2.1", default-features = false, features = ["deserialize"] }
 # Format-neutral value tree: parse once, then deserialise with structured errors.
 serde-value = "0.7"
+# YAML syntax tree that keeps comments and spacing, for `smeltd fmt` key ordering.
+yaml_parser = "0.3"
+# YAML pretty-printer (indentation, spacing, quotes) on the same syntax tree.
+pretty_yaml = "0.6"
 # String similarity for "did you mean ...?" hints.
 strsim = "0.11"
 schemars = "1.2"

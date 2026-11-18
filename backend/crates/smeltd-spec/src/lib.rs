@@ -10,9 +10,10 @@
 //! Problems are reported as [`smeltd_core::Diagnostic`]s: [`shape`] words serde
 //! errors for humans, [`suggest`] adds "did you mean" hints and [`source`]
 //! maps key paths back to lines and columns. [`vars`] reads `${...}` references
-//! in step configs.
+//! in step configs. [`fmt`] rewrites a file in canonical form.
 
 pub mod env_file;
+pub mod fmt;
 mod graph;
 pub mod load;
 pub mod model;
