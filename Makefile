@@ -33,7 +33,12 @@ check:
 
 # Per-node benches. A change counts as regressed only when the whole
 # confidence interval of the slowdown is above 5%, so noise doesn't fail it.
-BENCH := cargo bench -p smeltd-engine --bench nodes --bench database -- --noise-threshold 0.05
+# File benches write to the temp folder; BENCH_TMPDIR keeps it on the same
+# (RAM-backed) disk for every run so disk speed doesn't skew comparisons.
+# BENCH_ARGS is a criterion name regex; quote it twice when it has a `|`:
+#   make bench-compare BENCH_ARGS="'sink/|lookup/'"
+BENCH_TMPDIR ?= /tmp
+BENCH := TMPDIR=$(BENCH_TMPDIR) cargo bench -p smeltd-engine --bench nodes --bench database -- --noise-threshold 0.05
 BASELINE ?= main
 
 bench:
