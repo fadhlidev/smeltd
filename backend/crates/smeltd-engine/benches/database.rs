@@ -252,11 +252,45 @@ fn bench_database_lookup(c: &mut Criterion) {
     group.finish();
 }
 
+/// Measures `execute_sql_script` running one parameterised UPDATE per
+/// record, the per-record path (one round-trip each).
+fn bench_execute_sql_script(c: &mut Criterion) {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("runtime");
+    // Per-record statements are round-trip bound (one per record): a small
+    // run keeps the bench within criterion's time budget.
+    let rows = 1024;
+    let (_container, host, port) = server();
+    seed(&rt, &host, port, rows);
+    let input: Vec<RecordBatch> = records(rows)
+        .into_iter()
+        .map(|b| b.project(&[0]).expect("id"))
+        .collect();
+    let config = json!({ "host": host, "port": port, "database": DATABASE, "user": USER,
+        "password": PASSWORD, "sslmode": "disable", "each_record": true,
+        "sql": "UPDATE bench_rows SET amount = amount WHERE id = $1",
+        "params": [{ "name": "id" }] });
+    let mut group = c.benchmark_group("script");
+    group.throughput(Throughput::Elements(rows as u64));
+    group.sample_size(10);
+    group.bench_function("execute_sql_script", |b| {
+        b.iter_batched(
+            || (build("execute_sql_script", &config), input.clone()),
+            |(node, input)| black_box(rt.block_on(run_detached(node, Some(input), &[]))),
+            BatchSize::SmallInput,
+        );
+    });
+    group.finish();
+}
+
 criterion_group!(
     benches,
     bench_table_input,
     bench_table_output,
     bench_upsert,
-    bench_database_lookup
+    bench_database_lookup,
+    bench_execute_sql_script
 );
 criterion_main!(benches);

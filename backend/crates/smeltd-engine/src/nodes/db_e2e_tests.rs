@@ -289,3 +289,39 @@ async fn database_lookup_enriches_records() {
         "{c:?}"
     );
 }
+
+/// `execute_sql_script` runs a setup script once, then archives every
+/// incoming record by key in one transaction; records pass on.
+#[tokio::test]
+async fn execute_sql_script_runs_per_record() {
+    testdb::seed(
+        "DROP TABLE IF EXISTS e2e_archive;
+         CREATE TABLE e2e_archive (id int4 PRIMARY KEY, archived bool NOT NULL DEFAULT false);
+         INSERT INTO e2e_archive (id) SELECT g FROM generate_series(1, 3000) g;",
+    )
+    .await;
+    let (host, port) = testdb::address();
+    let login = format!(
+        "host: '{host}', port: {port}, database: smeltd, user: smeltd, password: '${{secret:PG}}', sslmode: disable"
+    );
+    let r = run(
+        &format!(
+            "[{}, {{ id: setup, type: execute_sql_script, {login}, sql: 'UPDATE e2e_archive SET archived = false' }},
+              {{ id: archive, type: execute_sql_script, {login}, each_record: true, sql: 'UPDATE e2e_archive SET archived = true WHERE id = $1', params: [{{ name: id }}] }},
+              {{ id: done, type: dummy }}]",
+            table_input("SELECT g AS id FROM generate_series(1, 2000) g")
+        ),
+        "[{ from: db, to: archive }, { from: archive, to: done }]",
+    )
+    .await;
+    assert_eq!(r.status, RunStatus::Succeeded, "{:?}", r.first_error());
+    let c = counts(&r);
+    assert!(
+        c.contains(&("done", StepStatus::Succeeded, 2000, 0)),
+        "{c:?}"
+    );
+    assert_eq!(
+        testdb::texts("SELECT count(*)::text FROM e2e_archive WHERE archived").await,
+        ["2000"]
+    );
+}

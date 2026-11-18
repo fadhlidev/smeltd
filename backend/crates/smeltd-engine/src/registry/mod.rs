@@ -316,6 +316,7 @@ mod tests {
                 "dummy",
                 "excel_input",
                 "excel_output",
+                "execute_sql_script",
                 "filter_records",
                 "formula",
                 "generate_records",

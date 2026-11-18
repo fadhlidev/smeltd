@@ -16,6 +16,7 @@ pub mod delete;
 pub mod dummy;
 pub mod excel_input;
 pub mod excel_output;
+pub mod execute_sql_script;
 mod field_value;
 mod file_read;
 mod file_write;
@@ -65,6 +66,7 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<dummy::Dummy>()
         .register_node::<excel_input::ExcelInput>()
         .register_node::<excel_output::ExcelOutput>()
+        .register_node::<execute_sql_script::ExecuteSqlScript>()
         .register_node::<filter_records::FilterRecords>()
         .register_node::<formula::Formula>()
         .register_node::<generate_records::GenerateRecords>()
