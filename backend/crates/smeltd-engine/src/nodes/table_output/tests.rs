@@ -135,7 +135,7 @@ fn debug_hides_password() {
 /// Column types map to the last step to the encoder's type.
 #[test]
 fn maps_column_types() {
-    use plan::{NarrowTo, Target, kind_of};
+    use crate::nodes::postgres::plan::{NarrowTo, Target, kind_of};
     let target = |t: &str| kind_of(t).map(|k| k.1);
     assert_eq!(target("INT2"), Some(Target::Narrow(NarrowTo::Int16)));
     assert_eq!(target("INT4"), Some(Target::Narrow(NarrowTo::Int32)));

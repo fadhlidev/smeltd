@@ -110,6 +110,30 @@ pub(crate) async fn seed(sql: &str) {
         .expect("seed statements");
 }
 
+/// Creates (afresh) table `name` with the column definitions `cols`, and
+/// runs `rows` (statements filling it) after.
+///
+/// # Panics
+/// A statement fails.
+pub(crate) async fn table(name: &str, cols: &str, rows: &str) {
+    seed(&format!(
+        "DROP TABLE IF EXISTS {name}; CREATE TABLE {name} ({cols}); {rows}"
+    ))
+    .await;
+}
+
+/// The login keys of the test server plus `table` and the keys of `extra`.
+pub(crate) fn target(table: &str, extra: Value) -> Value {
+    let mut v = login();
+    v["table"] = json!(table);
+    if let Value::Object(m) = extra {
+        for (k, x) in m {
+            v[k] = x;
+        }
+    }
+    v
+}
+
 /// A connection to the test server.
 ///
 /// # Panics

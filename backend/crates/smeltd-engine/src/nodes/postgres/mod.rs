@@ -2,7 +2,12 @@
 //! connection is opened without leaking the password, and how names are
 //! quoted into statements.
 
+pub(crate) mod copy;
+pub(crate) mod feed;
+pub(crate) mod fields;
+pub(crate) mod keyed;
 mod kind;
+pub(crate) mod plan;
 #[cfg(test)]
 pub(crate) mod testdb;
 
@@ -145,6 +150,38 @@ impl Server {
     }
 }
 
+/// A table as named in a node's config.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct TableRef {
+    /// As written in messages (`sales.orders`).
+    pub name: String,
+    /// Quoted for statements (`"sales"."orders"`).
+    pub sql: String,
+}
+
+impl TableRef {
+    /// The `table` in `schema` (or the server's search path).
+    ///
+    /// # Errors
+    /// A blank `table` or `schema`, pointed at its key.
+    pub(crate) fn check(schema: Option<&str>, table: &str) -> Result<Self, Diagnostic> {
+        not_blank("table", table)?;
+        Ok(match schema {
+            Some(s) => {
+                not_blank("schema", s)?;
+                Self {
+                    name: format!("{s}.{table}"),
+                    sql: format!("{}.{}", quote(s), quote(table)),
+                }
+            }
+            None => Self {
+                name: table.to_owned(),
+                sql: quote(table),
+            },
+        })
+    }
+}
+
 /// Closes `conn` politely. Only the server's log cares, so a failure is
 /// ignored.
 pub(crate) async fn close(conn: PgConnection) {
@@ -182,6 +219,19 @@ mod tests {
         ] {
             assert_eq!(format!("{:?}", PgSslMode::from(m)), want);
         }
+    }
+
+    /// Tables are named plainly in messages and quoted in statements.
+    #[test]
+    fn table_refs() {
+        let t = TableRef::check(Some("Sales"), "orders").expect("ok");
+        assert_eq!(t.name, "Sales.orders");
+        assert_eq!(t.sql, "\"Sales\".\"orders\"");
+        assert_eq!(TableRef::check(None, "t").expect("ok").sql, "\"t\"");
+        let d = TableRef::check(Some(" "), "t").expect_err("schema");
+        assert_eq!(d.location.path.expect("path").to_string(), "schema");
+        let d = TableRef::check(None, "").expect_err("table");
+        assert_eq!(d.location.path.expect("path").to_string(), "table");
     }
 
     /// Blank names and port 0 are refused at their key.

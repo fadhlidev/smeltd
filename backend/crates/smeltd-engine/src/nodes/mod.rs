@@ -11,6 +11,7 @@ pub mod concat_fields;
 mod constant;
 pub mod csv_file_input;
 pub mod data_grid;
+pub mod delete;
 pub mod dummy;
 pub mod excel_input;
 pub mod excel_output;
@@ -41,6 +42,8 @@ pub mod table_output;
 pub mod text_file_input;
 pub mod text_file_output;
 mod text_rewrite;
+pub mod update;
+pub mod upsert;
 pub mod value_mapper;
 pub mod write_to_log;
 
@@ -56,6 +59,7 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<concat_fields::ConcatFields>()
         .register_node::<csv_file_input::CsvFileInput>()
         .register_node::<data_grid::DataGrid>()
+        .register_node::<delete::Delete>()
         .register_node::<dummy::Dummy>()
         .register_node::<excel_input::ExcelInput>()
         .register_node::<excel_output::ExcelOutput>()
@@ -78,6 +82,8 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<table_output::TableOutput>()
         .register_node::<text_file_input::TextFileInput>()
         .register_node::<text_file_output::TextFileOutput>()
+        .register_node::<update::Update>()
+        .register_node::<upsert::Upsert>()
         .register_node::<value_mapper::ValueMapper>()
         .register_node::<write_to_log::WriteToLog>();
 }

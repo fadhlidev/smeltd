@@ -158,3 +158,102 @@ async fn table_output_failure_leaves_the_table() {
     assert!(!format!("{r:?}").contains(testdb::password()));
     assert_eq!(testdb::texts("SELECT id::text FROM e2e_keyed").await, ["7"]);
 }
+
+/// A node of `ty` with id `id` changing `table` by key `id`, with the
+/// extra config `extra` (YAML flow keys, may be empty).
+fn keyed(id: &str, ty: &str, table: &str, extra: &str) -> String {
+    let (host, port) = testdb::address();
+    format!(
+        "{{ id: {id}, type: {ty}, host: '{host}', port: {port}, database: smeltd, user: smeltd, password: '${{secret:PG}}', sslmode: disable, table: {table}, keys: [{{ name: id }}]{extra} }}"
+    )
+}
+
+/// Fills table `out` with ids 4001..=6000 (name `old`, note `kept`),
+/// then upserts ids 1..=5000 (name `new-<id>`) into it.
+async fn upserted(out: &str) -> RunReport {
+    testdb::seed(&format!(
+        "DROP TABLE IF EXISTS {out};
+         CREATE TABLE {out} (id int8 PRIMARY KEY, name text, note text DEFAULT 'n');
+         INSERT INTO {out} SELECT g, 'old', 'kept' FROM generate_series(4001, 6000) g;"
+    ))
+    .await;
+    run(
+        &format!(
+            "[{}, {}]",
+            table_input("SELECT g AS id, 'new-' || g AS name FROM generate_series(1, 5000) g"),
+            keyed("up", "upsert", out, "")
+        ),
+        "[{ from: db, to: up }]",
+    )
+    .await
+}
+
+/// Rows read from one table update and extend another in one run.
+#[tokio::test]
+async fn upsert_merges_a_table() {
+    let r = upserted("e2e_kup").await;
+    assert_eq!(r.status, RunStatus::Succeeded, "{:?}", r.first_error());
+    assert_eq!(
+        testdb::texts(
+            "SELECT concat_ws('|', count(*), count(*) FILTER (WHERE name LIKE 'new-%'), \
+             count(*) FILTER (WHERE note = 'kept')) FROM e2e_kup"
+        )
+        .await,
+        ["6000|5000|2000"]
+    );
+}
+
+/// After an upsert, the odd ids are renamed and the even ones deleted,
+/// each node in its own transaction.
+#[tokio::test]
+async fn update_and_delete_by_key() {
+    let r = upserted("e2e_kchg").await;
+    assert_eq!(r.status, RunStatus::Succeeded, "{:?}", r.first_error());
+    let r = run(
+        &format!(
+            "[{}, {}, {}, {}]",
+            table_input("SELECT g AS id, 'odd' AS name FROM generate_series(1, 5000, 2) g"),
+            keyed("upd", "update", "e2e_kchg", ", missing: fail"),
+            table_input("SELECT id FROM e2e_kchg WHERE id % 2 = 0").replace("id: db", "id: evens"),
+            keyed("del", "delete", "e2e_kchg", ""),
+        ),
+        "[{ from: db, to: upd }, { from: evens, to: del }]",
+    )
+    .await;
+    assert_eq!(r.status, RunStatus::Succeeded, "{:?}", r.first_error());
+    assert_eq!(
+        testdb::texts(
+            "SELECT concat_ws('|', count(*), count(*) FILTER (WHERE name = 'odd')) FROM e2e_kchg"
+        )
+        .await,
+        ["3000|2500"]
+    );
+}
+
+/// A key missing with `missing: fail` fails the run and changes nothing.
+#[tokio::test]
+async fn keyed_failure_changes_nothing() {
+    testdb::seed(
+        "DROP TABLE IF EXISTS e2e_kfail;
+         CREATE TABLE e2e_kfail (id int8, name text);
+         INSERT INTO e2e_kfail VALUES (1, 'a');",
+    )
+    .await;
+    let r = run(
+        &format!(
+            "[{}, {}]",
+            table_input("SELECT g AS id FROM generate_series(1, 3) g"),
+            keyed("del", "delete", "e2e_kfail", ", missing: fail")
+        ),
+        "[{ from: db, to: del }]",
+    )
+    .await;
+    assert_eq!(r.status, RunStatus::Failed);
+    let e = r.first_error().expect("error");
+    assert!(
+        e.summary.starts_with("2 keys match no row"),
+        "{}",
+        e.summary
+    );
+    assert_eq!(testdb::texts("SELECT name FROM e2e_kfail").await, ["a"]);
+}

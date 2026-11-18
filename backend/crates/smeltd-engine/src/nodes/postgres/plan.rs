@@ -1,4 +1,4 @@
-//! What `table_output` does with one set of incoming fields: which field
+//! What a writing node does with one set of incoming fields: which field
 //! goes to which column, and how its values are turned into the column's
 //! type.
 
@@ -15,15 +15,14 @@ use smeltd_core::{Diagnostic, KeyPath, ValueType};
 use smeltd_spec::suggest;
 use uuid::Uuid;
 
-use super::FieldColumn;
+use super::Kind;
 use crate::nodes::file_read::arrow_problem;
-use crate::nodes::postgres::Kind;
 use crate::pipeline::Rejection;
 use crate::types::{self, Converter, DEFAULT_SCALE, Format};
 
 /// A column of the table, as the database describes it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct TableColumn {
+pub(crate) struct TableColumn {
     /// Column name.
     pub name: String,
     /// Type name as the driver reports it (`INT4`).
@@ -32,7 +31,7 @@ pub(super) struct TableColumn {
 
 /// How values reach a column: the Arrow type the encoder writes for it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Target {
+pub(crate) enum Target {
     /// Written as its smeltd type unchanged.
     Same,
     /// Narrowed to a smaller Arrow type that may not hold every value.
@@ -43,7 +42,7 @@ pub(super) enum Target {
 
 /// Arrow types narrower than smeltd's own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum NarrowTo {
+pub(crate) enum NarrowTo {
     /// `int2`.
     Int16,
     /// `int4`.
@@ -63,6 +62,40 @@ impl NarrowTo {
     }
 }
 
+/// One field to write and the column it goes to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Pick {
+    /// Incoming field.
+    pub field: String,
+    /// Column it goes to.
+    pub column: String,
+    /// Config path of the list item naming it (its `name` and `column`
+    /// keys are below); `None` for fields written by default, whose
+    /// problems point at `table`.
+    pub at: Option<KeyPath>,
+    /// True for a key: a record whose value is null is rejected
+    /// (`null_key`), since it can't match any row.
+    pub key: bool,
+}
+
+impl Pick {
+    /// Every field of `input` to the column of its name, minus the fields
+    /// named in `skip`.
+    pub(crate) fn every(input: &Schema, skip: &[&str]) -> Vec<Self> {
+        input
+            .fields()
+            .iter()
+            .filter(|f| !skip.contains(&f.name().as_str()))
+            .map(|f| Self {
+                field: f.name().clone(),
+                column: f.name().clone(),
+                at: None,
+                key: false,
+            })
+            .collect()
+    }
+}
+
 /// One written column.
 struct Column {
     /// Index of the incoming field.
@@ -75,10 +108,12 @@ struct Column {
     convert: Option<Converter>,
     /// Last step to the encoder's type.
     target: Target,
+    /// Null values are rejected.
+    key: bool,
 }
 
 /// The work for one set of incoming fields.
-pub(super) struct Plan {
+pub(crate) struct Plan {
     /// Written columns, in order.
     columns: Vec<Column>,
     /// Fields of the batches handed to the encoder (named after columns).
@@ -89,7 +124,7 @@ pub(super) struct Plan {
 
 /// A converted batch: records to write, their rejections, and the incoming
 /// records that were written (to send on).
-pub(super) struct Converted {
+pub(crate) struct Converted {
     /// Records for the encoder.
     pub out: RecordBatch,
     /// Incoming records written, in order.
@@ -99,39 +134,39 @@ pub(super) struct Converted {
 }
 
 impl Plan {
-    /// Binds `fields` (or every incoming field) to the `table` columns.
+    /// Binds the `picks` to the `table` columns.
     ///
     /// # Errors
-    /// A listed field missing from the records, a column missing from the
+    /// A picked field missing from the records, a column missing from the
     /// table or of a type the node can't write, or a field whose type
     /// can't be turned into the column's.
-    pub(super) fn new(
-        fields: Option<&[FieldColumn]>,
+    pub(crate) fn new(
+        picks: &[Pick],
         table: &[TableColumn],
         table_name: &str,
         input: &Schema,
     ) -> Result<Self, Diagnostic> {
-        let picks: Vec<(usize, String, Option<KeyPath>)> = match fields {
-            Some(list) => list
-                .iter()
-                .enumerate()
-                .map(|(i, f)| {
-                    let at = KeyPath::root().key("fields").index(i);
-                    let index = find_field(input, &f.name, at.clone().key("name"))?;
-                    Ok((index, f.column().to_owned(), Some(at.key("column"))))
-                })
-                .collect::<Result<_, Diagnostic>>()?,
-            None => (0..input.fields().len())
-                .map(|i| (i, input.field(i).name().clone(), None))
-                .collect(),
-        };
+        let keys: Vec<bool> = picks.iter().map(|p| p.key).collect();
+        let picks: Vec<(usize, &str, KeyPath)> = picks
+            .iter()
+            .map(|p| {
+                let (name_at, column_at) = match &p.at {
+                    Some(at) => (at.clone().key("name"), at.clone().key("column")),
+                    None => (KeyPath::root().key("table"), KeyPath::root().key("table")),
+                };
+                Ok((
+                    find_field(input, &p.field, name_at)?,
+                    p.column.as_str(),
+                    column_at,
+                ))
+            })
+            .collect::<Result<_, Diagnostic>>()?;
         let mut columns = Vec::with_capacity(picks.len());
         let mut out_fields = Vec::with_capacity(picks.len());
         let mut jsonb = Vec::with_capacity(picks.len());
-        for (index, name, at) in picks {
+        for ((index, name, at), key) in picks.into_iter().zip(keys) {
             let field = input.field(index);
-            let at = at.unwrap_or_else(|| KeyPath::root().key("table"));
-            let col = find_column(table, &name, table_name, field.name(), &at)?;
+            let col = find_column(table, name, table_name, field.name(), &at)?;
             let (kind, target) = kind_of(&col.type_name).ok_or_else(|| {
                 Diagnostic::error(format!(
                     "Column \"{name}\" has the type {}, which can't be written.",
@@ -154,7 +189,7 @@ impl Plan {
                 Target::Narrow(n) => n.data_type(),
                 Target::Uuid => DataType::FixedSizeBinary(16),
             };
-            out_fields.push(Field::new(&name, data_type, true));
+            out_fields.push(Field::new(name, data_type, true));
             jsonb.push(col.type_name == "JSONB");
             columns.push(Column {
                 index,
@@ -162,6 +197,7 @@ impl Plan {
                 type_name: col.type_name.to_lowercase(),
                 convert,
                 target,
+                key,
             });
         }
         Ok(Self {
@@ -172,7 +208,7 @@ impl Plan {
     }
 
     /// Column names, in order, for the copy statement.
-    pub(super) fn column_names(&self) -> impl Iterator<Item = &str> {
+    pub(crate) fn column_names(&self) -> impl Iterator<Item = &str> + Clone {
         self.schema.fields().iter().map(|f| f.name().as_str())
     }
 
@@ -181,7 +217,7 @@ impl Plan {
     ///
     /// # Errors
     /// Only on a bug: conversions are checked when the plan is built.
-    pub(super) fn apply(&self, batch: &RecordBatch) -> Result<Converted, Diagnostic> {
+    pub(crate) fn apply(&self, batch: &RecordBatch) -> Result<Converted, Diagnostic> {
         let mut rejected: Vec<Rejection> = Vec::new();
         let mut arrays: Vec<ArrayRef> = Vec::with_capacity(self.columns.len());
         for c in &self.columns {
@@ -206,6 +242,14 @@ impl Plan {
                     )
                     .on_field(&c.field),
                 );
+            }
+            if c.key && last.null_count() > 0 {
+                for row in (0..last.len()).filter(|&i| last.is_null(i)) {
+                    rejected.push(
+                        Rejection::new(row, "null_key", "The key is empty, so it matches no row.")
+                            .on_field(&c.field),
+                    );
+                }
             }
             arrays.push(last);
         }
@@ -234,7 +278,7 @@ impl Plan {
 
 /// The kind of a column type name and the last step to its Arrow type,
 /// or `None` for types the node can't write.
-pub(super) fn kind_of(type_name: &str) -> Option<(Kind, Target)> {
+pub(crate) fn kind_of(type_name: &str) -> Option<(Kind, Target)> {
     let kind = Kind::of(type_name)?;
     let target = match kind {
         Kind::Int2 => Target::Narrow(NarrowTo::Int16),

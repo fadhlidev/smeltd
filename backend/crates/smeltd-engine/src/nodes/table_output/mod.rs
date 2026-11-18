@@ -39,16 +39,17 @@
 
 #[cfg(test)]
 mod fail_tests;
-mod plan;
 #[cfg(test)]
 mod tests;
 mod write;
 
 use schemars::JsonSchema;
 use serde::Deserialize;
-use smeltd_core::{Diagnostic, KeyPath};
+use smeltd_core::Diagnostic;
 
-use super::postgres::{Login, Server, SslMode, default_port, not_blank, quote};
+pub use super::postgres::fields::FieldColumn;
+use super::postgres::fields::check_fields;
+use super::postgres::{Login, Server, SslMode, TableRef, default_port};
 use crate::pipeline::Node;
 use crate::registry::NodeSpec;
 use write::Writer;
@@ -90,24 +91,6 @@ pub struct TableOutputConfig {
     pub fields: Option<Vec<FieldColumn>>,
 }
 
-/// One field written to one column.
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct FieldColumn {
-    /// Incoming field.
-    pub name: String,
-    /// Column it goes to; the field's name when left out.
-    #[serde(default)]
-    pub column: Option<String>,
-}
-
-impl FieldColumn {
-    /// The column the field goes to.
-    fn column(&self) -> &str {
-        self.column.as_deref().unwrap_or(&self.name)
-    }
-}
-
 impl std::fmt::Debug for TableOutputConfig {
     /// Shows every key but the password, which reads `***` when set.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -141,10 +124,8 @@ impl NodeSpec for TableOutput {
 pub(super) struct Checked {
     /// The server, logged in.
     server: Server,
-    /// The table as written in messages (`sales.orders`).
-    table_name: String,
-    /// The table quoted for statements (`"sales"."orders"`).
-    table_sql: String,
+    /// The table.
+    table: TableRef,
     /// Empty the table first.
     truncate: bool,
     /// Fields and columns, when listed.
@@ -166,57 +147,14 @@ fn check(c: TableOutputConfig) -> Result<Checked, Diagnostic> {
         sslmode: c.sslmode,
     }
     .check()?;
-    not_blank("table", &c.table)?;
-    if let Some(s) = &c.schema {
-        not_blank("schema", s)?;
-    }
+    let table = TableRef::check(c.schema.as_deref(), &c.table)?;
     if let Some(fields) = &c.fields {
-        check_fields(fields)?;
+        check_fields(fields, "fields", &[])?;
     }
-    let (table_name, table_sql) = match &c.schema {
-        Some(s) => (
-            format!("{s}.{}", c.table),
-            format!("{}.{}", quote(s), quote(&c.table)),
-        ),
-        None => (c.table.clone(), quote(&c.table)),
-    };
     Ok(Checked {
         server,
-        table_name,
-        table_sql,
+        table,
         truncate: c.truncate,
         fields: c.fields,
     })
-}
-
-/// Checks a `fields` list: not empty, every name and column set, no
-/// column written twice.
-///
-/// # Errors
-/// The first problem, pointed at it.
-fn check_fields(fields: &[FieldColumn]) -> Result<(), Diagnostic> {
-    let at = |i: usize, key: &str| KeyPath::root().key("fields").index(i).key(key);
-    if fields.is_empty() {
-        return Err(Diagnostic::error(
-            "\"fields\" lists no field. Leave it out to write every field.",
-        )
-        .at_path(KeyPath::root().key("fields")));
-    }
-    for (i, f) in fields.iter().enumerate() {
-        if f.name.trim().is_empty() {
-            return Err(Diagnostic::error("The field name can't be empty.").at_path(at(i, "name")));
-        }
-        if f.column().trim().is_empty() {
-            return Err(
-                Diagnostic::error("The column name can't be empty.").at_path(at(i, "column"))
-            );
-        }
-        if fields[..i].iter().any(|g| g.column() == f.column()) {
-            return Err(
-                Diagnostic::error(format!("Column \"{}\" is written twice.", f.column()))
-                    .at_path(at(i, "column")),
-            );
-        }
-    }
-    Ok(())
 }

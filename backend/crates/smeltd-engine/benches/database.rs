@@ -167,5 +167,46 @@ fn bench_table_output(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, bench_table_input, bench_table_output);
+/// Measures `upsert` of a four-column table keyed by `id`: after the
+/// first run every record updates a row, the costly case.
+fn bench_upsert(c: &mut Criterion) {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("runtime");
+    let rows = BATCH_ROWS * BATCHES;
+    let (_container, host, port) = server();
+    seed(&rt, &host, port, 0);
+    rt.block_on(async {
+        let mut conn: PgConnection = PgConnectOptions::new_without_pgpass()
+            .host(&host)
+            .port(port)
+            .username(USER)
+            .password(PASSWORD)
+            .database(DATABASE)
+            .connect()
+            .await
+            .expect("connect");
+        sqlx::raw_sql("ALTER TABLE bench_rows ADD PRIMARY KEY (id)")
+            .execute(&mut conn)
+            .await
+            .expect("key");
+    });
+    let input = records(rows);
+    let config = json!({ "host": host, "port": port, "database": DATABASE, "user": USER,
+        "password": PASSWORD, "sslmode": "disable", "table": "bench_rows",
+        "keys": [{ "name": "id" }] });
+    let mut group = c.benchmark_group("sink");
+    group.throughput(Throughput::Elements(rows as u64));
+    group.bench_function("upsert", |b| {
+        b.iter_batched(
+            || (build("upsert", &config), input.clone()),
+            |(node, input)| black_box(rt.block_on(run_detached(node, Some(input), &[]))),
+            BatchSize::SmallInput,
+        );
+    });
+    group.finish();
+}
+
+criterion_group!(benches, bench_table_input, bench_table_output, bench_upsert);
 criterion_main!(benches);

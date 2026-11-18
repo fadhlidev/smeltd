@@ -311,6 +311,7 @@ mod tests {
                 "concat_fields",
                 "csv_file_input",
                 "data_grid",
+                "delete",
                 "dummy",
                 "excel_input",
                 "excel_output",
@@ -333,6 +334,8 @@ mod tests {
                 "table_output",
                 "text_file_input",
                 "text_file_output",
+                "update",
+                "upsert",
                 "value_mapper",
                 "write_to_log",
             ]
