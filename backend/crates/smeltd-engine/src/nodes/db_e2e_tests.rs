@@ -291,7 +291,9 @@ async fn database_lookup_enriches_records() {
 }
 
 /// `execute_sql_script` runs a setup script once, then archives every
-/// incoming record by key in one transaction; records pass on.
+/// incoming record by key in one transaction; records pass on. The setup
+/// node has no links and runs alongside the archive, so it touches a row the
+/// archive never does: the outcome holds in either order.
 #[tokio::test]
 async fn execute_sql_script_runs_per_record() {
     testdb::seed(
@@ -306,7 +308,7 @@ async fn execute_sql_script_runs_per_record() {
     );
     let r = run(
         &format!(
-            "[{}, {{ id: setup, type: execute_sql_script, {login}, sql: 'UPDATE e2e_archive SET archived = false' }},
+            "[{}, {{ id: setup, type: execute_sql_script, {login}, sql: 'UPDATE e2e_archive SET archived = true WHERE id = 3000' }},
               {{ id: archive, type: execute_sql_script, {login}, each_record: true, sql: 'UPDATE e2e_archive SET archived = true WHERE id = $1', params: [{{ name: id }}] }},
               {{ id: done, type: dummy }}]",
             table_input("SELECT g AS id FROM generate_series(1, 2000) g")
@@ -322,6 +324,6 @@ async fn execute_sql_script_runs_per_record() {
     );
     assert_eq!(
         testdb::texts("SELECT count(*)::text FROM e2e_archive WHERE archived").await,
-        ["2000"]
+        ["2001"]
     );
 }
