@@ -145,3 +145,60 @@ pub(super) fn bind<'q>(
 fn unbindable(e: &dyn std::fmt::Display) -> Diagnostic {
     Diagnostic::error("A value could not be bound to the SQL.").with_detail(e.to_string())
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use arrow_array::types::Decimal128Type;
+    use arrow_array::{FixedSizeBinaryArray, PrimitiveArray, StringArray};
+
+    use super::*;
+
+    /// Binds row `i` of `a` as `kind` into an empty query (no server needed).
+    fn bound(kind: Kind, a: &ArrayRef, i: usize) -> Result<(), Diagnostic> {
+        bind(sqlx::query::<Postgres>("SELECT $1"), kind, a, i).map(drop)
+    }
+
+    /// A uuid field of the wrong width can't be bound, and says so.
+    #[test]
+    fn rejects_bad_uuids() {
+        let a: ArrayRef = Arc::new(
+            FixedSizeBinaryArray::try_from_iter([b"abc".as_slice()].into_iter()).expect("array"),
+        );
+        let e = bound(Kind::Uuid, &a, 0).expect_err("3 bytes");
+        assert_eq!(e.summary, "A value could not be bound to the SQL.");
+        assert!(e.detail.is_some_and(|d| !d.is_empty()));
+    }
+
+    /// Text that isn't JSON can't be bound as json; null and real JSON can.
+    #[test]
+    fn rejects_bad_json() {
+        let a: ArrayRef = Arc::new(StringArray::from(vec![Some("{oops"), None, Some("[1]")]));
+        let e = bound(Kind::Json, &a, 0).expect_err("not json");
+        assert_eq!(e.summary, "A value could not be bound to the SQL.");
+        bound(Kind::Json, &a, 1).expect("null");
+        bound(Kind::Json, &a, 2).expect("json");
+    }
+
+    /// Valid uuids and decimals bind, nulls included.
+    #[test]
+    fn binds_uuids_and_numerics() {
+        let id: ArrayRef = Arc::new(
+            FixedSizeBinaryArray::try_from_sparse_iter_with_size(
+                [Some([7u8; 16]), None].into_iter(),
+                16,
+            )
+            .expect("array"),
+        );
+        bound(Kind::Uuid, &id, 0).expect("uuid");
+        bound(Kind::Uuid, &id, 1).expect("null");
+        let n: ArrayRef = Arc::new(
+            PrimitiveArray::<Decimal128Type>::from(vec![Some(12_345), None])
+                .with_precision_and_scale(10, 2)
+                .expect("decimal"),
+        );
+        bound(Kind::Numeric, &n, 0).expect("numeric");
+        bound(Kind::Numeric, &n, 1).expect("null");
+    }
+}
