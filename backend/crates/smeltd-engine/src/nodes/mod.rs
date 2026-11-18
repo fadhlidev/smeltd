@@ -28,6 +28,7 @@ pub mod get_variables;
 pub mod if_null;
 pub mod json_input;
 pub mod json_output;
+mod keys;
 pub mod null_if;
 mod plan_cache;
 mod postgres;
@@ -45,6 +46,7 @@ pub mod table_output;
 pub mod text_file_input;
 pub mod text_file_output;
 mod text_rewrite;
+pub mod unique_rows;
 pub mod update;
 pub mod upsert;
 pub mod value_mapper;
@@ -88,6 +90,8 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<table_output::TableOutput>()
         .register_node::<text_file_input::TextFileInput>()
         .register_node::<text_file_output::TextFileOutput>()
+        .register_node::<unique_rows::UniqueRowsHash>()
+        .register_node::<unique_rows::UniqueRowsSorted>()
         .register_node::<update::Update>()
         .register_node::<upsert::Upsert>()
         .register_node::<value_mapper::ValueMapper>()

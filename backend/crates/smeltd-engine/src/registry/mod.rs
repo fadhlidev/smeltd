@@ -337,6 +337,8 @@ mod tests {
                 "table_output",
                 "text_file_input",
                 "text_file_output",
+                "unique_rows_hash",
+                "unique_rows_sorted",
                 "update",
                 "upsert",
                 "value_mapper",

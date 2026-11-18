@@ -47,6 +47,11 @@ arrow-json = "59.3"
 arrow-cast = { version = "59.3", default-features = false }
 # Row picking (`take`) to split rejected records off a batch.
 arrow-select = { version = "59.3", default-features = false }
+# Byte-comparable row encoding of key fields, to compare and hash multi-field
+# keys (unique rows, grouping, lookups); same release as arrow.
+arrow-row = "59.3"
+# Hash table keyed by encoded rows; already pulled in by arrow and datafusion.
+hashbrown = { version = "0.17", default-features = false, features = ["default-hasher", "inline-more"] }
 # Comparison kernels (`eq`, `lt`, ...) for record conditions.
 arrow-ord = { version = "59.3", default-features = false }
 # Boolean kernels (`and`, `or`, `not`, `is_null`) to combine conditions.

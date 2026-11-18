@@ -125,6 +125,11 @@ fn transforms() -> Vec<Case> {
             "sort",
             json!({ "fields": [{ "name": "qty", "order": "descending" }, { "name": "price" }] }),
         ),
+        case(
+            "unique_rows_sorted",
+            json!({ "fields": ["code"], "count_field": "n" }),
+        ),
+        case("unique_rows_hash", json!({ "fields": ["code", "qty"] })),
     ]
 }
 

@@ -24,3 +24,38 @@ async fn sort_orders_records() {
     assert_eq!(c[1], ("order", StepStatus::Succeeded, 4, 4));
     assert_eq!(c[5], ("ok", StepStatus::Succeeded, 1, 0));
 }
+
+/// `unique_rows_hash` keeps one record per key in any order, and sorted
+/// input through `unique_rows_sorted` counts each key's records.
+#[tokio::test]
+async fn unique_rows_keep_one_per_key() {
+    let r = run(
+        "[{ id: grid, type: data_grid,
+            fields: [{ name: k, type: integer }, { name: s, type: string }],
+            rows: [[2, b], [1, a], [2, c], [1, d], [3, e]] },
+          { id: hash, type: unique_rows_hash, fields: [k], reject_duplicates: true },
+          { id: dup, type: dummy },
+          { id: order, type: sort, fields: [{ name: k }] },
+          { id: sorted, type: unique_rows_sorted, fields: [k], count_field: n },
+          { id: twice, type: filter_records, condition: { field: n, op: eq, value: 2 } },
+          { id: ok, type: dummy },
+          { id: grid2, type: data_grid,
+            fields: [{ name: k, type: integer }], rows: [[2], [1], [2], [1], [1]] },
+          { id: order2, type: sort, fields: [{ name: k }] },
+          { id: counted, type: unique_rows_sorted, count_field: n },
+          { id: three, type: filter_records, condition: { field: n, op: eq, value: 3 } },
+          { id: ok2, type: dummy }]",
+        "[{ from: grid, to: hash }, { from: hash, to: dup, kind: error },
+          { from: hash, to: order }, { from: order, to: sorted }, { from: sorted, to: twice },
+          { from: twice, to: ok, port: \"false\" },
+          { from: grid2, to: order2 }, { from: order2, to: counted },
+          { from: counted, to: three }, { from: three, to: ok2, port: \"true\" }]",
+    )
+    .await;
+    assert_eq!(r.status, RunStatus::Succeeded, "{:?}", r.first_error());
+    let c = counts(&r);
+    assert_eq!(c[1], ("hash", StepStatus::Succeeded, 5, 3));
+    assert_eq!(c[2], ("dup", StepStatus::Succeeded, 2, 0));
+    assert_eq!(c[6], ("ok", StepStatus::Succeeded, 3, 0));
+    assert_eq!(c[11], ("ok2", StepStatus::Succeeded, 1, 0));
+}
