@@ -12,12 +12,12 @@ mod exec;
 mod tests;
 
 use std::collections::HashSet;
-use std::path::PathBuf;
 
 use schemars::JsonSchema;
 use serde::Deserialize;
 use smeltd_core::{Diagnostic, KeyPath};
 
+use crate::nodes::feed;
 use crate::pipeline::{Node, NodeFuture, NodeIo};
 use crate::registry::NodeSpec;
 
@@ -146,25 +146,9 @@ impl Node for Sorter {
             let spill = self
                 .temp_folder
                 .as_deref()
-                .map(|f| spill_dir(&io, f))
+                .map(|f| feed::spill_dir(&io, f))
                 .transpose()?;
             exec::sort(io, &self.keys, self.memory, spill).await
         })
-    }
-}
-
-/// Resolves the spill folder, which must exist (a missing one would be
-/// created by the sort, hiding a typo).
-fn spill_dir(io: &NodeIo, folder: &str) -> Result<PathBuf, Diagnostic> {
-    let at = KeyPath::root().key("temp_folder");
-    let dir = io.vars.locate(folder).map_err(|d| d.at_path(at.clone()))?;
-    if dir.is_dir() {
-        Ok(dir)
-    } else {
-        Err(Diagnostic::error(format!(
-            "Can't find the folder \"{folder}\" for temporary files. Create it or pick another one."
-        ))
-        .with_detail(format!("{} is not a folder", dir.display()))
-        .at_path(at))
     }
 }

@@ -68,7 +68,20 @@ async fn sorts_ascending_across_batches() {
     .expect("sorts");
     assert_eq!(ints(&out, "n"), [Some(1), Some(2), Some(3), None]);
     assert_eq!(texts(&out, "s"), ["a", "b", "c", "x"]);
-    assert_eq!(out[0].schema(), first.schema());
+    // Same fields and types; every field may hold nulls, since a later
+    // batch may have them where the first had none.
+    let shape = |b: &RecordBatch| -> Vec<(String, arrow_schema::DataType, bool)> {
+        b.schema()
+            .fields()
+            .iter()
+            .map(|f| (f.name().clone(), f.data_type().clone(), f.is_nullable()))
+            .collect()
+    };
+    let mut expected = shape(&first);
+    for f in &mut expected {
+        f.2 = true;
+    }
+    assert_eq!(shape(&out[0]), expected);
 }
 
 /// Descending with nulls first, and a second key breaking ties.

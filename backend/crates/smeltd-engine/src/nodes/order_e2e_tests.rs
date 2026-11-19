@@ -59,3 +59,33 @@ async fn unique_rows_keep_one_per_key() {
     assert_eq!(c[6], ("ok", StepStatus::Succeeded, 3, 0));
     assert_eq!(c[11], ("ok2", StepStatus::Succeeded, 1, 0));
 }
+
+/// `memory_group_by` totals unsorted records per key; `group_by` does the
+/// same on sorted input, one record per key.
+#[tokio::test]
+async fn group_by_totals_per_key() {
+    let r = run(
+        "[{ id: grid, type: data_grid,
+            fields: [{ name: k, type: string }, { name: v, type: integer }],
+            rows: [[b, 1], [a, 2], [b, 3], [a, 4], [c, 5]] },
+          { id: mem, type: memory_group_by, group: [k],
+            aggregates: [{ name: t, op: sum, field: v }, { name: n, op: count_rows }] },
+          { id: big, type: filter_records, condition: { field: t, op: eq, value: 6 } },
+          { id: ok, type: dummy },
+          { id: order, type: sort, fields: [{ name: k }] },
+          { id: grp, type: group_by, group: [k],
+            aggregates: [{ name: vs, op: concat, field: v, separator: \"+\" }] },
+          { id: two, type: filter_records, condition: { field: vs, op: eq, value: \"1+3\" } },
+          { id: ok2, type: dummy }]",
+        "[{ from: grid, to: mem }, { from: mem, to: big }, { from: big, to: ok, port: \"true\" },
+          { from: grid, to: order }, { from: order, to: grp }, { from: grp, to: two },
+          { from: two, to: ok2, port: \"true\" }]",
+    )
+    .await;
+    assert_eq!(r.status, RunStatus::Succeeded, "{:?}", r.first_error());
+    let c = counts(&r);
+    assert_eq!(c[1], ("mem", StepStatus::Succeeded, 5, 3));
+    assert_eq!(c[3], ("ok", StepStatus::Succeeded, 1, 0));
+    assert_eq!(c[5], ("grp", StepStatus::Succeeded, 5, 3));
+    assert_eq!(c[7], ("ok2", StepStatus::Succeeded, 1, 0));
+}

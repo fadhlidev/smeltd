@@ -17,6 +17,7 @@ pub mod dummy;
 pub mod excel_input;
 pub mod excel_output;
 pub mod execute_sql_script;
+mod feed;
 mod field_value;
 mod file_read;
 mod file_write;
@@ -25,6 +26,7 @@ pub mod formula;
 pub mod generate_records;
 pub mod get_system_info;
 pub mod get_variables;
+pub mod group_by;
 pub mod if_null;
 pub mod json_input;
 pub mod json_output;
@@ -75,9 +77,11 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<generate_records::GenerateRecords>()
         .register_node::<get_system_info::GetSystemInfo>()
         .register_node::<get_variables::GetVariables>()
+        .register_node::<group_by::GroupBy>()
         .register_node::<if_null::IfNull>()
         .register_node::<json_input::JsonInput>()
         .register_node::<json_output::JsonOutput>()
+        .register_node::<group_by::MemoryGroupBy>()
         .register_node::<null_if::NullIf>()
         .register_node::<replace_in_string::ReplaceInString>()
         .register_node::<select_values::SelectValues>()

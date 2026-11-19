@@ -130,6 +130,18 @@ fn transforms() -> Vec<Case> {
             json!({ "fields": ["code"], "count_field": "n" }),
         ),
         case("unique_rows_hash", json!({ "fields": ["code", "qty"] })),
+        case(
+            "group_by",
+            json!({ "group": ["id"], "aggregates": [{ "name": "t", "op": "sum", "field": "qty" }] }),
+        ),
+        case(
+            "memory_group_by",
+            json!({ "group": ["code"], "aggregates": [
+                { "name": "t", "op": "sum", "field": "qty" },
+                { "name": "p", "op": "average", "field": "price" },
+                { "name": "n", "op": "count_rows" },
+            ] }),
+        ),
     ]
 }
 
