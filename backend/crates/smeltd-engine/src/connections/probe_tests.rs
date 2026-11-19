@@ -131,3 +131,14 @@ fn every_dialect_has_queries() {
         assert!(super::probe::columns_sql(d).contains("ORDER BY"));
     }
 }
+
+/// Only a deadlock-victim error from the server makes a catalog read rerun.
+#[test]
+fn reruns_deadlock_victims_only() {
+    use tiberius::error::Error;
+    assert!(!super::probe::rerunnable(&Error::Protocol("boom".into())));
+    assert!(!super::probe::rerunnable(&Error::Io {
+        kind: std::io::ErrorKind::TimedOut,
+        message: "late".into()
+    }));
+}

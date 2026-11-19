@@ -7,6 +7,7 @@ use smeltd_core::{Diagnostic, ValueType};
 use sqlx::AssertSqlSafe;
 
 use super::database::{Database, Pool};
+use super::sqlserver::SqlServerClient;
 use crate::dialect::Dialect;
 
 /// One column of a table, as the database describes it.
@@ -157,12 +158,15 @@ impl Database {
             }
             Pool::Sqlserver(p) => {
                 let mut conn = p.get().await.map_err(|e| connect(&e))?;
-                let stream = conn.simple_query(sql.0).await.map_err(|e| failed(&e))?;
-                let rows: Vec<tiberius::Row> = stream
-                    .into_row_stream()
-                    .try_collect()
-                    .await
-                    .map_err(|e| failed(&e))?;
+                // Catalog reads can be chosen as a deadlock victim while
+                // another session changes tables; the server asks to rerun.
+                let mut left = DEADLOCK_RERUNS;
+                let rows = loop {
+                    match catalog_rows(&mut conn, sql.0).await {
+                        Err(e) if left > 0 && rerunnable(&e) => left -= 1,
+                        done => break done.map_err(|e| failed(&e))?,
+                    }
+                };
                 rows.iter()
                     .map(|r| {
                         (0..width)
@@ -177,6 +181,30 @@ impl Database {
             }
         }
     }
+}
+
+/// How many times a read the server ended as a deadlock victim is rerun.
+const DEADLOCK_RERUNS: usize = 3;
+
+/// Whether a failed read may simply be run again: the server chose it as
+/// a deadlock victim and asks for a rerun.
+pub(super) fn rerunnable(e: &tiberius::error::Error) -> bool {
+    e.is_deadlock()
+}
+
+/// All rows of `sql` on one SQL Server connection.
+///
+/// # Errors
+/// The server refuses the query or the rows can't be read.
+async fn catalog_rows(
+    conn: &mut SqlServerClient,
+    sql: &str,
+) -> Result<Vec<tiberius::Row>, tiberius::error::Error> {
+    conn.simple_query(sql)
+        .await?
+        .into_row_stream()
+        .try_collect()
+        .await
 }
 
 /// `connect` for errors reaching the database, `failed` for the rest.
