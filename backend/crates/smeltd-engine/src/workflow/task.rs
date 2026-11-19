@@ -11,7 +11,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::registry::Registry;
 pub use crate::result::TaskResult;
-use crate::vars::RunContext;
+use crate::vars::{RunContext, RunVars};
 
 /// Everything one run of a task can use.
 #[derive(Clone)]
@@ -25,6 +25,9 @@ pub struct TaskContext {
     pub registry: Arc<Registry>,
     /// The workflow's run context (values, secrets, folders).
     pub run: Arc<RunContext>,
+    /// Variables as running steps see them (built-ins, parameters, values
+    /// given or set during the run).
+    pub vars: Arc<RunVars>,
     /// Cancelled when the run is cancelled or aborted.
     pub cancel: CancellationToken,
 }

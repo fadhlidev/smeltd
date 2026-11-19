@@ -359,6 +359,7 @@ mod tests {
                 "run_pipeline",
                 "run_workflow",
                 "set_variables",
+                "simple_evaluation",
                 "start",
                 "success"
             ]

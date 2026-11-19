@@ -61,6 +61,7 @@ fn temp_dir(name: &str) -> PathBuf {
 
 use StepStatus::{Cancelled, Failed, Skipped, Succeeded};
 
+mod conditions;
 mod control;
 mod nested;
 mod pipelines;

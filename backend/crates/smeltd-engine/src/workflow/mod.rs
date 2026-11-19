@@ -32,7 +32,7 @@ pub use task::{Task, TaskContext, TaskFuture, TaskResult};
 
 use crate::registry::Registry;
 use crate::report::{RunStatus, StepReport, StepStatus, throughput};
-use crate::vars::{Prepared, RunContext};
+use crate::vars::{Prepared, RunContext, RunVars};
 
 /// How one task run (or one `for_each_record` series) ended.
 enum Outcome {
@@ -79,6 +79,8 @@ struct Env {
     registry: Arc<Registry>,
     /// The workflow's run context.
     run: Arc<RunContext>,
+    /// Variables of the run, for tasks reading them.
+    vars: Arc<RunVars>,
     /// Child of the caller's token, cancelled by an abort too.
     cancel: CancellationToken,
 }
@@ -103,6 +105,7 @@ pub(crate) async fn execute(
         tasks: build(registry, w)?,
         registry: Arc::new(registry.clone()),
         run: Arc::new(ctx.clone()),
+        vars: Arc::clone(&ready.vars),
         cancel: cancel.child_token(),
     });
     let mut tally: Vec<Tally> = w.tasks.iter().map(|_| Tally::default()).collect();
@@ -242,6 +245,7 @@ fn run_task(
             record,
             registry: Arc::clone(&env.registry),
             run: Arc::clone(&env.run),
+            vars: Arc::clone(&env.vars),
             cancel: env.cancel.clone(),
         };
         let task = &env.tasks[i];

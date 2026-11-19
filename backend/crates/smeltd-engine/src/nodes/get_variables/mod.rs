@@ -92,10 +92,11 @@ impl NodeSpec for GetVariables {
 }
 
 /// Checks one field: a unique name, a variable name and a usable format.
+/// Also used by the `simple_evaluation` task.
 ///
 /// # Errors
 /// The first problem, at its path under `at`.
-fn check_field<'a>(
+pub(crate) fn check_field<'a>(
     f: &'a VariableField,
     at: &KeyPath,
     seen: &mut HashSet<&'a str>,
@@ -129,14 +130,20 @@ struct Runner {
     config: GetVariablesConfig,
 }
 
-/// Reads every variable now, typed, as fields to stamp.
+/// Reads every variable now, typed, as fields to stamp. Also used by the
+/// `simple_evaluation` task, whose list sits under another key: `root` is
+/// the key path of the list.
 ///
 /// # Errors
 /// A value that doesn't fit its field's type, at the field's `variable`.
-fn read(fields: &[VariableField], vars: &RunVars) -> Result<Stamp, Diagnostic> {
+pub(crate) fn read(
+    fields: &[VariableField],
+    vars: &RunVars,
+    root: &KeyPath,
+) -> Result<Stamp, Diagnostic> {
     let mut stamped = Vec::with_capacity(fields.len());
     for (i, f) in fields.iter().enumerate() {
-        let at = KeyPath::root().key("fields").index(i);
+        let at = root.clone().index(i);
         let mut value = vars.get(&f.variable).unwrap_or_default();
         if let serde_json::Value::String(text) = &value
             && matches!(
@@ -196,6 +203,10 @@ impl Node for Runner {
     /// Sends one record as a source, else appends the values to every batch.
     fn run(self: Box<Self>, io: NodeIo) -> NodeFuture {
         let fields = self.config.fields;
-        Box::pin(async move { read(&fields, &io.vars)?.run(io).await })
+        Box::pin(async move {
+            read(&fields, &io.vars, &KeyPath::root().key("fields"))?
+                .run(io)
+                .await
+        })
     }
 }

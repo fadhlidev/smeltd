@@ -3,6 +3,7 @@
 mod run_pipeline;
 mod run_workflow;
 mod set_variables;
+mod simple_evaluation;
 
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -11,6 +12,7 @@ use smeltd_core::Diagnostic;
 pub use run_pipeline::{RunPipeline, RunPipelineConfig};
 pub use run_workflow::{RunWorkflow, RunWorkflowConfig};
 pub use set_variables::{SetVariables, SetVariablesConfig, Variable};
+pub use simple_evaluation::{SimpleEvaluation, SimpleEvaluationConfig};
 
 use crate::registry::{Registry, TaskSpec};
 use crate::workflow::{Task, TaskContext, TaskFuture, TaskResult};
@@ -135,6 +137,7 @@ pub(crate) fn register(r: &mut Registry) {
         .register_task::<RunPipeline>()
         .register_task::<RunWorkflow>()
         .register_task::<SetVariables>()
+        .register_task::<SimpleEvaluation>()
         .register_task::<Start>()
         .register_task::<Success>();
 }

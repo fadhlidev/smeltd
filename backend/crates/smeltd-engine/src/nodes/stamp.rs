@@ -74,6 +74,25 @@ impl Stamp {
     }
 }
 
+impl Stamp {
+    /// One record holding just the stamped values (e.g. for a task that
+    /// checks variables).
+    ///
+    /// # Errors
+    /// Arrow refusing the batch (a bug).
+    pub fn record(self) -> Result<RecordBatch, Diagnostic> {
+        self.on(&one_empty_record())
+    }
+
+    /// `batch` (one record, say) with the values appended.
+    ///
+    /// # Errors
+    /// See [`Stamp::add`].
+    pub fn on(mut self, batch: &RecordBatch) -> Result<RecordBatch, Diagnostic> {
+        self.add(batch)
+    }
+}
+
 /// A batch of one record without fields.
 fn one_empty_record() -> RecordBatch {
     let options = RecordBatchOptions::new().with_row_count(Some(1));
