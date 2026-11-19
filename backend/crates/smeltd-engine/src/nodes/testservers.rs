@@ -50,6 +50,62 @@ fn start<I: Image + Send + 'static>(
     .expect("container start-up thread")
 }
 
+/// How long a server may take to answer after its container starts.
+const READY_WITHIN: std::time::Duration = std::time::Duration::from_secs(180);
+
+/// Waits on a thread of its own until `server` answers `SELECT 1`. A
+/// reused container that was stopped is started again by testcontainers
+/// without waiting for it to be ready; tests would then fail to connect.
+///
+/// # Panics
+/// The server doesn't answer within [`READY_WITHIN`].
+fn wait_ready(server: Server) -> Server {
+    std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("runtime");
+        let started = std::time::Instant::now();
+        let mut last = String::new();
+        while started.elapsed() < READY_WITHIN {
+            match rt.block_on(ping(&server)) {
+                Ok(()) => return server,
+                Err(e) => last = e,
+            }
+            std::thread::sleep(std::time::Duration::from_secs(1));
+        }
+        panic!("the test server did not get ready: {last}");
+    })
+    .join()
+    .expect("readiness thread")
+}
+
+/// Runs `SELECT 1` on `server` through a fresh pool.
+///
+/// # Errors
+/// The connection or the query failed; the message says why.
+async fn ping(server: &Server) -> Result<(), String> {
+    let conn = serde_json::from_value(server.connection.clone()).expect("connection");
+    let db = Database::open(&conn).map_err(|d| d.summary)?;
+    let done = match &db.pool {
+        Pool::Mysql(p) => sqlx::raw_sql("SELECT 1")
+            .execute(p)
+            .await
+            .map(drop)
+            .map_err(|e| e.to_string()),
+        Pool::Sqlserver(p) => match p.get().await {
+            Ok(mut c) => match c.simple_query("SELECT 1").await {
+                Ok(s) => s.into_results().await.map(drop).map_err(|e| e.to_string()),
+                Err(e) => Err(e.to_string()),
+            },
+            Err(e) => Err(e.to_string()),
+        },
+        Pool::Sqlite(_) | Pool::Postgres(_) => Ok(()),
+    };
+    db.close().await;
+    done
+}
+
 /// The MySQL 8.4 server (user `root`, no password, database `test`).
 pub(crate) fn mysql() -> &'static Server {
     static S: OnceLock<Server> = OnceLock::new();
@@ -63,10 +119,10 @@ pub(crate) fn mysql() -> &'static Server {
             },
             3306,
         );
-        Server {
+        wait_ready(Server {
             connection: json!({ "name": "my", "type": "mysql", "host": host, "port": port,
                 "database": "test", "user": "root", "sslmode": "disable" }),
-        }
+        })
     })
 }
 
@@ -83,10 +139,10 @@ pub(crate) fn mariadb() -> &'static Server {
             },
             3306,
         );
-        Server {
+        wait_ready(Server {
             connection: json!({ "name": "maria", "type": "mariadb", "host": host, "port": port,
                 "database": "test", "user": "root", "sslmode": "disable" }),
-        }
+        })
     })
 }
 
@@ -104,11 +160,11 @@ pub(crate) fn sqlserver() -> &'static Server {
             },
             1433,
         );
-        Server {
+        wait_ready(Server {
             connection: json!({ "name": "ms", "type": "sqlserver", "host": host, "port": port,
                 "database": "master", "user": "sa",
                 "password": MssqlServer::DEFAULT_SA_PASSWORD, "sslmode": "require" }),
-        }
+        })
     })
 }
 
