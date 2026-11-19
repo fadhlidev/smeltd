@@ -1,0 +1,192 @@
+//! Looking at a database without running a pipeline: whether it answers
+//! (`smeltd connection test`) and what tables and columns it holds
+//! (`smeltd connection schema`).
+
+use futures_util::TryStreamExt as _;
+use smeltd_core::{Diagnostic, ValueType};
+use sqlx::AssertSqlSafe;
+
+use super::database::{Database, Pool};
+use crate::dialect::Dialect;
+
+/// One column of a table, as the database describes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ColumnInfo {
+    /// Schema (PostgreSQL, SQL Server) or database (MySQL) holding the
+    /// table; empty for SQLite.
+    pub schema: String,
+    /// Table or view name.
+    pub table: String,
+    /// Column name.
+    pub column: String,
+    /// Column type as the database names it.
+    pub type_name: String,
+    /// The smeltd type the column is read as, if any.
+    pub value_type: Option<ValueType>,
+}
+
+/// The query listing every column of the user's tables and views, in
+/// table and column order, as text columns schema, table, column, type.
+pub(super) fn columns_sql(dialect: Dialect) -> &'static str {
+    match dialect {
+        Dialect::Postgres => {
+            "SELECT table_schema::text, table_name::text, column_name::text, udt_name::text \
+             FROM information_schema.columns \
+             WHERE table_schema NOT IN ('pg_catalog', 'information_schema') \
+             ORDER BY table_schema, table_name, ordinal_position"
+        }
+        Dialect::Mysql => {
+            "SELECT CAST(table_schema AS CHAR), CAST(table_name AS CHAR), \
+                    CAST(column_name AS CHAR), CAST(column_type AS CHAR) \
+             FROM information_schema.columns WHERE table_schema = DATABASE() \
+             ORDER BY table_name, ordinal_position"
+        }
+        Dialect::Sqlite => {
+            "SELECT '', m.name, p.name, p.type \
+             FROM sqlite_master m JOIN pragma_table_info(m.name) p \
+             WHERE m.type IN ('table', 'view') AND m.name NOT LIKE 'sqlite_%' \
+             ORDER BY m.name, p.cid"
+        }
+        Dialect::Sqlserver => {
+            "SELECT TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, DATA_TYPE \
+             FROM INFORMATION_SCHEMA.COLUMNS \
+             ORDER BY TABLE_SCHEMA, TABLE_NAME, ORDINAL_POSITION"
+        }
+    }
+}
+
+/// The query returning the server's version as one text value.
+pub(super) fn version_sql(dialect: Dialect) -> &'static str {
+    match dialect {
+        Dialect::Postgres => "SELECT version()",
+        Dialect::Mysql => "SELECT VERSION()",
+        Dialect::Sqlite => "SELECT sqlite_version()",
+        Dialect::Sqlserver => "SELECT CAST(@@VERSION AS NVARCHAR(4000))",
+    }
+}
+
+impl Database {
+    /// Connects and asks the server its version: the first line of it.
+    ///
+    /// # Errors
+    /// The database can't be reached or refuses the login.
+    pub async fn version(&self) -> Result<String, Diagnostic> {
+        let rows = self.text_rows(version_sql(self.dialect), 1).await?;
+        let v = rows.into_iter().next().and_then(|r| r.into_iter().next());
+        Ok(v.unwrap_or_default()
+            .lines()
+            .next()
+            .unwrap_or_default()
+            .trim()
+            .to_owned())
+    }
+
+    /// Every column of the user's tables and views, in order.
+    ///
+    /// # Errors
+    /// The database can't be reached or refuses the query.
+    pub async fn columns(&self) -> Result<Vec<ColumnInfo>, Diagnostic> {
+        let rows = self.text_rows(columns_sql(self.dialect), 4).await?;
+        Ok(rows
+            .into_iter()
+            .map(|mut r| {
+                let type_name = r.pop().unwrap_or_default();
+                let column = r.pop().unwrap_or_default();
+                let table = r.pop().unwrap_or_default();
+                let schema = r.pop().unwrap_or_default();
+                let value_type = self.dialect.value_type(&type_name);
+                ColumnInfo {
+                    schema,
+                    table,
+                    column,
+                    type_name,
+                    value_type,
+                }
+            })
+            .collect())
+    }
+
+    /// The rows of `sql`, each its first `width` columns as text (null as
+    /// empty).
+    ///
+    /// # Errors
+    /// No connection, or the query fails.
+    async fn text_rows(
+        &self,
+        sql: &'static str,
+        width: usize,
+    ) -> Result<Vec<Vec<String>>, Diagnostic> {
+        let connect = |e: &dyn std::fmt::Display| self.fail("Could not connect to the database", e);
+        let failed = |e: &dyn std::fmt::Display| self.fail("The database refused the query", e);
+        /// Reads `width` text columns of each sqlx row.
+        fn texts<R: sqlx::Row>(rows: Vec<R>, width: usize) -> Result<Vec<Vec<String>>, sqlx::Error>
+        where
+            for<'r> Option<String>: sqlx::Decode<'r, R::Database> + sqlx::Type<R::Database>,
+            usize: sqlx::ColumnIndex<R>,
+        {
+            rows.iter()
+                .map(|r| {
+                    (0..width)
+                        .map(|i| Ok(r.try_get::<Option<String>, _>(i)?.unwrap_or_default()))
+                        .collect()
+                })
+                .collect()
+        }
+        let sql = AssertSqlSafe(sql);
+        match &self.pool {
+            Pool::Postgres(p) => {
+                let rows = sqlx::query(sql)
+                    .fetch_all(p)
+                    .await
+                    .map_err(|e| connect_or(&e, connect, failed))?;
+                texts(rows, width).map_err(|e| failed(&e))
+            }
+            Pool::Mysql(p) => {
+                let rows = sqlx::query(sql)
+                    .fetch_all(p)
+                    .await
+                    .map_err(|e| connect_or(&e, connect, failed))?;
+                texts(rows, width).map_err(|e| failed(&e))
+            }
+            Pool::Sqlite(p) => {
+                let rows = sqlx::query(sql)
+                    .fetch_all(p)
+                    .await
+                    .map_err(|e| connect_or(&e, connect, failed))?;
+                texts(rows, width).map_err(|e| failed(&e))
+            }
+            Pool::Sqlserver(p) => {
+                let mut conn = p.get().await.map_err(|e| connect(&e))?;
+                let stream = conn.simple_query(sql.0).await.map_err(|e| failed(&e))?;
+                let rows: Vec<tiberius::Row> = stream
+                    .into_row_stream()
+                    .try_collect()
+                    .await
+                    .map_err(|e| failed(&e))?;
+                rows.iter()
+                    .map(|r| {
+                        (0..width)
+                            .map(|i| {
+                                r.try_get::<&str, _>(i)
+                                    .map(|v| v.unwrap_or_default().to_owned())
+                                    .map_err(|e| failed(&e))
+                            })
+                            .collect()
+                    })
+                    .collect()
+            }
+        }
+    }
+}
+
+/// `connect` for errors reaching the database, `failed` for the rest.
+fn connect_or(
+    e: &sqlx::Error,
+    connect: impl Fn(&dyn std::fmt::Display) -> Diagnostic,
+    failed: impl Fn(&dyn std::fmt::Display) -> Diagnostic,
+) -> Diagnostic {
+    match e {
+        sqlx::Error::Database(_) | sqlx::Error::ColumnDecode { .. } => failed(e),
+        _ => connect(e),
+    }
+}

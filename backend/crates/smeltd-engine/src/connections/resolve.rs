@@ -127,7 +127,7 @@ fn read(
 }
 
 /// Where connection `name` of `project` is kept.
-pub(crate) fn file(project: &Path, name: &str) -> PathBuf {
+pub fn file(project: &Path, name: &str) -> PathBuf {
     project.join(DIR).join(format!("{name}.yaml"))
 }
 

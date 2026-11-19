@@ -4646,6 +4646,7 @@ dependencies = [
  "smeltd-engine",
  "smeltd-server",
  "smeltd-spec",
+ "sqlx",
  "tokio",
  "tokio-util",
  "tracing",

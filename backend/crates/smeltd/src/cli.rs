@@ -72,6 +72,43 @@ pub enum SecretCommand {
     },
 }
 
+/// Where a `smeltd connection` action finds the connection and the values
+/// of its `${...}` references: the same flags as `run`.
+#[derive(Debug, clap::Args)]
+pub struct ConnectionArgs {
+    /// Value for `${NAME}`, as `NAME=VALUE`. Repeat for more.
+    #[arg(short = 'p', long = "param", value_name = "NAME=VALUE", value_parser = parse_param)]
+    pub params: Vec<(String, String)>,
+    /// Environment to use: reads `<project>/env/<NAME>.yaml`.
+    #[arg(short = 'e', long = "env", env = "SMELTD_ENV", value_name = "NAME")]
+    pub env: Option<String>,
+    /// Project folder holding `connections/<name>.yaml`.
+    #[arg(long, env = "SMELTD_PROJECT", default_value = ".")]
+    pub project: PathBuf,
+}
+
+/// `smeltd connection` actions on `<project>/connections/<name>.yaml`.
+#[derive(Debug, Subcommand)]
+pub enum ConnectionCommand {
+    /// Connect and print the server version.
+    Test {
+        /// Connection name (its file name without `.yaml`).
+        name: String,
+        /// Project and values.
+        #[command(flatten)]
+        args: ConnectionArgs,
+    },
+    /// List every table and view with its columns, their database types
+    /// and the smeltd type each is read as.
+    Schema {
+        /// Connection name (its file name without `.yaml`).
+        name: String,
+        /// Project and values.
+        #[command(flatten)]
+        args: ConnectionArgs,
+    },
+}
+
 /// Output style of log lines on stderr.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum LogFormat {
@@ -143,6 +180,9 @@ pub enum Command {
         #[arg(long)]
         check: bool,
     },
+    /// Check a connection of the project, or list what it holds.
+    #[command(subcommand)]
+    Connection(ConnectionCommand),
     /// Manage the local encrypted secret store.
     #[command(subcommand)]
     Secret(SecretCommand),

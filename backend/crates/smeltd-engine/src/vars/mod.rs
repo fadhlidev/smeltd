@@ -14,6 +14,7 @@
 //! decides values.
 
 mod expand;
+mod open;
 mod scope;
 
 use std::collections::BTreeMap;
@@ -25,6 +26,7 @@ use serde_json::Value;
 use smeltd_core::Diagnostic;
 
 pub(crate) use expand::{Prepared, awaits_value, prepare};
+pub use open::OpenedConnection;
 pub use scope::RunVars;
 
 use crate::secrets::Secrets;

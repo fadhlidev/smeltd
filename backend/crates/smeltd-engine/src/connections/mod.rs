@@ -31,9 +31,14 @@ mod config;
 mod database;
 #[cfg(test)]
 mod database_tests;
+mod probe;
+#[cfg(test)]
+mod probe_tests;
 pub(crate) mod resolve;
 mod sqlserver;
 
 pub use config::{Connection, ConnectionRef, Driver, PoolConfig, SslMode};
 pub use database::{Database, Pool};
+pub use probe::ColumnInfo;
+pub use resolve::file;
 pub use sqlserver::{SqlServerClient, SqlServerPool};

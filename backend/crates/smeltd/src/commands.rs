@@ -12,7 +12,7 @@ use smeltd_core::Error;
 use smeltd_engine::Registry;
 use smeltd_engine::secrets::{Secrets, StoreLocation};
 
-use crate::cli::{Command, SecretCommand};
+use crate::cli::{Command, ConnectionArgs, ConnectionCommand, SecretCommand};
 use crate::exit::{Exit, Failure};
 use crate::render;
 
@@ -44,6 +44,12 @@ pub async fn dispatch(
             };
             run(&file, &opts, out, err).await
         }
+        Command::Connection(cmd) => {
+            let (ConnectionCommand::Test { args, .. } | ConnectionCommand::Schema { args, .. }) =
+                &cmd;
+            let opts = RunOptions::for_connection(args, store);
+            crate::connection::run(cmd, &opts, out, err).await
+        }
         Command::Secret(cmd) => secret(cmd, store, input, out),
         Command::Validate { files } => validate(&files, out, err),
         Command::Fmt { files, check } => crate::format::run(&files, check, out, err),
@@ -57,7 +63,7 @@ pub async fn dispatch(
 
 /// Where a run's `${...}` values come from, as given on the command line.
 #[derive(Debug)]
-struct RunOptions {
+pub(crate) struct RunOptions {
     /// `--param NAME=VALUE` pairs.
     params: Vec<(String, String)>,
     /// `--env NAME`: reads `<project>/env/<NAME>.yaml`.
@@ -69,6 +75,44 @@ struct RunOptions {
 }
 
 impl RunOptions {
+    /// The options of a `smeltd connection` action.
+    fn for_connection(args: &ConnectionArgs, store: &StoreLocation) -> Self {
+        Self {
+            params: args.params.clone(),
+            env: args.env.clone(),
+            project: args.project.clone(),
+            store: store.clone(),
+        }
+    }
+
+    /// The project folder, absolute when possible.
+    pub(crate) fn project_dir(&self) -> PathBuf {
+        std::path::absolute(&self.project).unwrap_or_else(|_| self.project.clone())
+    }
+
+    /// [`RunOptions::context`], its problems reported to `err` and turned
+    /// into the command's error.
+    ///
+    /// # Errors
+    /// See [`RunOptions::context`]: a bad environment file exits 2.
+    pub(crate) fn context_or_fail(
+        &self,
+        err: &mut impl Write,
+    ) -> anyhow::Result<smeltd_engine::RunContext> {
+        match self.context() {
+            Ok(ctx) => Ok(ctx),
+            Err((path, Error::InvalidDefinition(ds))) => {
+                render::issues(&path, &ds, err)?;
+                let msg = format!("{} can't be used: {}", path.display(), render::counts(&ds));
+                Err(Failure::error(Exit::Invalid, msg))
+            }
+            Err((path, e)) if path == self.store.file => {
+                Err(e).with_context(|| format!("Can't open the secret store {}", path.display()))
+            }
+            Err((path, e)) => Err(e).with_context(|| format!("Can't read {}", path.display())),
+        }
+    }
+
     /// The run context: given values, the environment file if any, the
     /// process environment, the secret store and the project folder.
     ///
@@ -77,7 +121,7 @@ impl RunOptions {
     /// the environment file has problems ([`Error::InvalidDefinition`]); the
     /// path is returned for reporting.
     fn context(&self) -> Result<smeltd_engine::RunContext, (PathBuf, Error)> {
-        let project = std::path::absolute(&self.project).unwrap_or_else(|_| self.project.clone());
+        let project = self.project_dir();
         let given = self
             .params
             .iter()
@@ -117,21 +161,9 @@ async fn run(
     out: &mut impl Write,
     err: &mut impl Write,
 ) -> anyhow::Result<()> {
-    let ctx = match opts.context() {
-        Ok(ctx) => ctx.with_definition_dir(definition_dir(file)),
-        Err((path, Error::InvalidDefinition(ds))) => {
-            render::issues(&path, &ds, err)?;
-            let msg = format!("{} can't be used: {}", path.display(), render::counts(&ds));
-            return Err(Failure::error(Exit::Invalid, msg));
-        }
-        Err((path, e)) if path == opts.store.file => {
-            return Err(e)
-                .with_context(|| format!("Can't open the secret store {}", path.display()));
-        }
-        Err((path, e)) => {
-            return Err(e).with_context(|| format!("Can't read {}", path.display()));
-        }
-    };
+    let ctx = opts
+        .context_or_fail(err)?
+        .with_definition_dir(definition_dir(file));
     let cancel = tokio_util::sync::CancellationToken::new();
     let on_ctrl_c = cancel.clone();
     let ctrl_c = tokio::spawn(async move {
