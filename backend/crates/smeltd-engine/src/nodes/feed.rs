@@ -18,9 +18,20 @@ use datafusion::execution::runtime_env::{RuntimeEnv, RuntimeEnvBuilder};
 use datafusion::execution::{SendableRecordBatchStream, TaskContext};
 use datafusion::physical_plan::stream::RecordBatchStreamAdapter;
 use datafusion::physical_plan::streaming::PartitionStream;
+use futures_util::StreamExt as _;
+use futures_util::stream::BoxStream;
 use smeltd_core::{Diagnostic, KeyPath};
 
 use crate::pipeline::{Input, NodeIo};
+
+/// Batches still to come into a feed, after the first.
+pub(crate) type Source = BoxStream<'static, RecordBatch>;
+
+/// The batches of `input`, as a [`Source`].
+pub(crate) fn from_input(input: Input) -> Source {
+    futures_util::stream::unfold(input, |mut i| async move { i.recv().await.map(|b| (b, i)) })
+        .boxed()
+}
 
 /// Adds the hidden columns of one batch. Errors stop the feed and are
 /// reported by the node as they are.
@@ -57,18 +68,17 @@ pub(crate) struct Feed {
     schema: SchemaRef,
     /// The input, its first batch and the hidden column maker; taken by the
     /// single `execute` call.
-    source: Mutex<Option<(Input, RecordBatch, Extra)>>,
+    source: Mutex<Option<(Source, RecordBatch, Extra)>>,
     /// Where a feeding problem is left.
     fault: Fault,
 }
 
 impl Feed {
-    /// Partition over `input` (whose first batch, already read, is
-    /// `first`), each batch widened with `hidden` fields made by `extra`.
+    /// Partition over `first` (already read) then `input`, each batch widened with `hidden` fields made by `extra`.
     /// Returns it with the widened fields and the fault slot to check when
     /// the operator fails.
     pub fn new(
-        input: Input,
+        input: Source,
         first: RecordBatch,
         hidden: Vec<Field>,
         extra: Extra,
@@ -128,7 +138,7 @@ impl PartitionStream for Feed {
             let mut s = state?;
             let b = match s.first.take() {
                 Some(b) => b,
-                None => s.input.recv().await?,
+                None => s.input.next().await?,
             };
             let item = s.widen(&b);
             Some((item, Some(s)))
@@ -140,7 +150,7 @@ impl PartitionStream for Feed {
 /// Feeding state: what's left of the input.
 struct Feeding {
     /// Remaining incoming batches.
-    input: Input,
+    input: Source,
     /// The batch read before the operator started.
     first: Option<RecordBatch>,
     /// Makes the hidden columns.

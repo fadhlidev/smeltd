@@ -65,7 +65,7 @@ pub async fn group(
     let groups = groups(&fields, &config.group)?;
     let runs = sorted && !config.group.is_empty();
     let (hidden, extra) = hidden(runs, &config.group);
-    let (feed, wide, fault) = Feed::new(io.input, first, hidden, extra);
+    let (feed, wide, fault) = Feed::new(feed::from_input(io.input), first, hidden, extra);
     let mut out = execute(feed, wide, groups, aggregates, runs, memory, spill).await?;
     while let Some(b) = out.next().await {
         let b = b.map_err(|e| fault.or(&e, failed))?;

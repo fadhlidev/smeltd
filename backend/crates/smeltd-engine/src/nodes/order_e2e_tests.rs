@@ -89,3 +89,30 @@ async fn group_by_totals_per_key() {
     assert_eq!(c[5], ("grp", StepStatus::Succeeded, 5, 3));
     assert_eq!(c[7], ("ok2", StepStatus::Succeeded, 1, 0));
 }
+
+/// `merge_join` matches sorted orders with sorted customers on their keys;
+/// the left join keeps the order without a customer.
+#[tokio::test]
+async fn merge_join_matches_sorted_inputs() {
+    let r = run(
+        "[{ id: orders, type: data_grid,
+            fields: [{ name: cust, type: integer }, { name: o, type: string }],
+            rows: [[2, x], [1, y], [9, z], [2, w]] },
+          { id: o_sorted, type: sort, fields: [{ name: cust }] },
+          { id: custs, type: data_grid,
+            fields: [{ name: id, type: integer }, { name: name, type: string }],
+            rows: [[2, bob], [1, ann]] },
+          { id: c_sorted, type: sort, fields: [{ name: id }] },
+          { id: join, type: merge_join, left_keys: [cust], right_keys: [id], join: left },
+          { id: bob, type: filter_records, condition: { field: name, op: eq, value: bob } },
+          { id: ok, type: dummy }]",
+        "[{ from: orders, to: o_sorted }, { from: custs, to: c_sorted },
+          { from: o_sorted, to: join, input: left }, { from: c_sorted, to: join, input: right },
+          { from: join, to: bob }, { from: bob, to: ok, port: \"true\" }]",
+    )
+    .await;
+    assert_eq!(r.status, RunStatus::Succeeded, "{:?}", r.first_error());
+    let c = counts(&r);
+    assert_eq!(c[4], ("join", StepStatus::Succeeded, 6, 4));
+    assert_eq!(c[6], ("ok", StepStatus::Succeeded, 2, 0));
+}

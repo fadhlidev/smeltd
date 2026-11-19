@@ -327,6 +327,7 @@ mod tests {
                 "json_input",
                 "json_output",
                 "memory_group_by",
+                "merge_join",
                 "null_if",
                 "replace_in_string",
                 "select_values",

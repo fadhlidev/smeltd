@@ -12,7 +12,7 @@ use arrow_array::{ArrayRef, Date32Array, Float64Array, Int64Array, RecordBatch, 
 use criterion::{BatchSize, Criterion, Throughput, criterion_group, criterion_main};
 use serde_json::{Value, json};
 use smeltd_engine::Registry;
-use smeltd_engine::pipeline::{BATCH_ROWS, Node, run_detached};
+use smeltd_engine::pipeline::{BATCH_ROWS, Node, run_detached, run_detached_info};
 use smeltd_engine::registry::ConfigMap;
 use tokio::runtime::Runtime;
 
@@ -210,6 +210,45 @@ fn bench_transforms(c: &mut Criterion) {
             );
         });
     }
+    group.finish();
+}
+
+/// Measures `merge_join`: the bench records, numbered across batches,
+/// joined with as many keys, one match per record.
+fn bench_joins(c: &mut Criterion) {
+    let rt = runtime();
+    let base = batch(BATCH_ROWS);
+    // Ids go on across batches so both sides are sorted as a whole.
+    let ids = |i: usize| -> ArrayRef {
+        let ids = (i * BATCH_ROWS..(i + 1) * BATCH_ROWS).map(|n| n as i64);
+        Arc::new(Int64Array::from_iter_values(ids))
+    };
+    let left: Vec<RecordBatch> = (0..BATCHES)
+        .map(|i| {
+            let mut cols = base.columns().to_vec();
+            cols[0] = ids(i);
+            RecordBatch::try_new(base.schema(), cols).expect("left batch")
+        })
+        .collect();
+    let right: Vec<RecordBatch> = (0..BATCHES)
+        .map(|i| RecordBatch::try_from_iter([("rid", ids(i))]).expect("right batch"))
+        .collect();
+    let config = json!({ "left_keys": ["id"], "right_keys": ["rid"] });
+    let run = |node| {
+        let info = vec![("left", left.clone()), ("right", right.clone())];
+        rt.block_on(run_detached_info(node, None, info, &[]))
+    };
+    let done = run(build("merge_join", &config)).expect("merge_join");
+    assert_eq!(done.rows(), BATCH_ROWS * BATCHES, "one match per record");
+    let mut group = c.benchmark_group("join");
+    group.throughput(Throughput::Elements((BATCH_ROWS * BATCHES) as u64));
+    group.bench_function("merge_join", |b| {
+        b.iter_batched(
+            || build("merge_join", &config),
+            |node| black_box(run(node)),
+            BatchSize::SmallInput,
+        );
+    });
     group.finish();
 }
 
@@ -431,6 +470,7 @@ criterion_group!(
     bench_transforms,
     bench_sources,
     bench_sinks,
-    bench_set_variables
+    bench_set_variables,
+    bench_joins
 );
 criterion_main!(benches);

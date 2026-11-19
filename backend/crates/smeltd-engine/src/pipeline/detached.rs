@@ -42,15 +42,31 @@ pub async fn run_detached(
     input: Option<Vec<RecordBatch>>,
     ports: &[&str],
 ) -> Result<Detached, Diagnostic> {
+    run_detached_info(node, input, Vec::new(), ports).await
+}
+
+/// [`run_detached`] with batches on named info inputs as well (`info`, by
+/// input name), for nodes such as joins that read several inputs.
+///
+/// # Errors
+/// The node's own failure.
+pub async fn run_detached_info(
+    node: Box<dyn Node>,
+    input: Option<Vec<RecordBatch>>,
+    info: Vec<(&str, Vec<RecordBatch>)>,
+    ports: &[&str],
+) -> Result<Detached, Diagnostic> {
     let stats = Arc::new(Stats::default());
-    let rx = input.map(|batches| {
-        // Unbounded and filled up front: the node never waits on its input.
-        let (tx, rx) = async_channel::unbounded();
-        for b in batches {
-            tx.try_send(b).expect("unbounded and open");
-        }
-        rx
-    });
+    let rx = input.map(filled);
+    let info = info
+        .into_iter()
+        .map(|(name, batches)| {
+            (
+                name.into(),
+                Input::new(Some(filled(batches)), stats.clone()),
+            )
+        })
+        .collect();
     let (tx, out) = async_channel::unbounded();
     let mut output = Output::new(Movement::Copy, stats.clone());
     output.connect_all(None, vec![tx.clone()]);
@@ -61,7 +77,7 @@ pub async fn run_detached(
     let io = NodeIo {
         step: "detached".into(),
         input: Input::new(rx, stats.clone()),
-        info: InfoInputs::new(Vec::new(), stats.clone()),
+        info: InfoInputs::new(info, stats.clone()),
         output,
         result: Arc::default(),
         vars: Arc::default(),
@@ -76,6 +92,16 @@ pub async fn run_detached(
         records_in: stats.records_in(),
         records_out: stats.records_out(),
     })
+}
+
+/// A closed channel holding `batches`: unbounded and filled up front, so
+/// the node never waits on its input.
+fn filled(batches: Vec<RecordBatch>) -> async_channel::Receiver<RecordBatch> {
+    let (tx, rx) = async_channel::unbounded();
+    for b in batches {
+        tx.try_send(b).expect("unbounded and open");
+    }
+    rx
 }
 
 #[cfg(test)]

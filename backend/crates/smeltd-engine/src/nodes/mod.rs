@@ -31,6 +31,7 @@ pub mod if_null;
 pub mod json_input;
 pub mod json_output;
 mod keys;
+pub mod merge_join;
 pub mod null_if;
 mod plan_cache;
 mod postgres;
@@ -82,6 +83,7 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<json_input::JsonInput>()
         .register_node::<json_output::JsonOutput>()
         .register_node::<group_by::MemoryGroupBy>()
+        .register_node::<merge_join::MergeJoin>()
         .register_node::<null_if::NullIf>()
         .register_node::<replace_in_string::ReplaceInString>()
         .register_node::<select_values::SelectValues>()

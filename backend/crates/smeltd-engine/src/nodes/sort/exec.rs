@@ -60,7 +60,7 @@ pub async fn sort(
         Ok(vec![seq])
     });
     let hidden = vec![Field::new(SEQ, DataType::UInt64, false)];
-    let (feed, wide, fault) = Feed::new(io.input, first, hidden, numbering);
+    let (feed, wide, fault) = Feed::new(feed::from_input(io.input), first, hidden, numbering);
     let mut sorted = execute(wide, feed, ordering, memory, spill)?;
     let seq = fields.fields().len();
     while let Some(b) = sorted.next().await {

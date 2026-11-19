@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use arrow_array::{ArrayRef, RecordBatch};
 use arrow_row::{RowConverter, Rows, SortField};
-use arrow_schema::{DataType, Schema, SchemaRef};
+use arrow_schema::{DataType, Schema, SchemaRef, SortOptions};
 use smeltd_core::{Diagnostic, KeyPath};
 use smeltd_spec::suggest;
 
@@ -27,6 +27,8 @@ pub(crate) struct KeyRows {
     codec: Option<(Vec<DataType>, RowConverter, Rows)>,
     /// Key columns of the batch being encoded (reused).
     columns: Vec<ArrayRef>,
+    /// Order the bytes sort in (ascending, nulls first by default).
+    order: SortOptions,
 }
 
 impl KeyRows {
@@ -39,7 +41,14 @@ impl KeyRows {
             layout: None,
             codec: None,
             columns: Vec::new(),
+            order: SortOptions::default(),
         }
+    }
+
+    /// The same keys, encoded so their bytes sort in `order`.
+    pub fn ordered(mut self, order: SortOptions) -> Self {
+        self.order = order;
+        self
     }
 
     /// Encodes the keys of every record of `batch`. The flag is true when
@@ -65,7 +74,10 @@ impl KeyRows {
         });
         if !fits {
             let types: Vec<DataType> = self.columns.iter().map(|c| c.data_type().clone()).collect();
-            let fields = types.iter().cloned().map(SortField::new).collect();
+            let fields = types
+                .iter()
+                .map(|t| SortField::new_with_options(t.clone(), self.order))
+                .collect();
             let converter = RowConverter::new(fields).map_err(|e| unusable(&e))?;
             let rows = converter.empty_rows(batch.num_rows(), 0);
             self.codec = Some((types, converter, rows));
@@ -179,6 +191,18 @@ mod tests {
         let (rows, fresh) = k.encode(&batch(&[Some(5)], &["a"])).expect("ok");
         assert!(!fresh);
         assert_eq!(rows.num_rows(), 1);
+    }
+
+    /// Ordered keys sort their bytes like the values, nulls where asked.
+    #[test]
+    fn ordered_bytes() {
+        let order = SortOptions::new(false, false);
+        let mut k = KeyRows::new(Some(vec!["n".into()]), KeyPath::root()).ordered(order);
+        let (rows, _) = k
+            .encode(&batch(&[Some(1), Some(2), None], &["a", "b", "c"]))
+            .expect("ok");
+        assert!(rows.row(0) < rows.row(1));
+        assert!(rows.row(1) < rows.row(2), "nulls last");
     }
 
     /// A key that changes type gets a fresh codec and says so.
