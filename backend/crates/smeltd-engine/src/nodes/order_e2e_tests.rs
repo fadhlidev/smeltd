@@ -116,3 +116,31 @@ async fn merge_join_matches_sorted_inputs() {
     assert_eq!(c[4], ("join", StepStatus::Succeeded, 6, 4));
     assert_eq!(c[6], ("ok", StepStatus::Succeeded, 2, 0));
 }
+
+/// `stream_lookup` adds customer names to orders from another stream;
+/// orders of unknown customers go down the error link.
+#[tokio::test]
+async fn stream_lookup_enriches_records() {
+    let r = run(
+        "[{ id: orders, type: data_grid,
+            fields: [{ name: cust, type: integer }, { name: o, type: string }],
+            rows: [[2, x], [1, y], [9, z], [2, w]] },
+          { id: custs, type: data_grid,
+            fields: [{ name: id, type: integer }, { name: name, type: string }],
+            rows: [[2, bob], [1, ann]] },
+          { id: look, type: stream_lookup, keys: [{ name: cust, lookup: id }],
+            values: [{ field: name }], missing: reject },
+          { id: lost, type: dummy },
+          { id: bob, type: filter_records, condition: { field: name, op: eq, value: bob } },
+          { id: ok, type: dummy }]",
+        "[{ from: custs, to: look, input: lookup }, { from: orders, to: look },
+          { from: look, to: lost, kind: error },
+          { from: look, to: bob }, { from: bob, to: ok, port: \"true\" }]",
+    )
+    .await;
+    assert_eq!(r.status, RunStatus::Succeeded, "{:?}", r.first_error());
+    let c = counts(&r);
+    assert_eq!(c[2], ("look", StepStatus::Succeeded, 6, 3));
+    assert_eq!(c[3], ("lost", StepStatus::Succeeded, 1, 0));
+    assert_eq!(c[5], ("ok", StepStatus::Succeeded, 2, 0));
+}

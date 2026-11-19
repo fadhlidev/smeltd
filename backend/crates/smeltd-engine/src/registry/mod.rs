@@ -334,6 +334,7 @@ mod tests {
                 "set_variables",
                 "sort",
                 "split_fields",
+                "stream_lookup",
                 "string_operations",
                 "switch",
                 "table_input",

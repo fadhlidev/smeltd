@@ -42,6 +42,7 @@ pub mod set_variables;
 pub mod sort;
 pub mod split_fields;
 mod stamp;
+pub mod stream_lookup;
 pub mod string_operations;
 pub mod switch;
 pub mod table_input;
@@ -90,6 +91,7 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<set_variables::SetVariables>()
         .register_node::<sort::Sort>()
         .register_node::<split_fields::SplitFields>()
+        .register_node::<stream_lookup::StreamLookup>()
         .register_node::<string_operations::StringOperations>()
         .register_node::<switch::Switch>()
         .register_node::<table_input::TableInput>()

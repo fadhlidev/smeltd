@@ -213,8 +213,8 @@ fn bench_transforms(c: &mut Criterion) {
     group.finish();
 }
 
-/// Measures `merge_join`: the bench records, numbered across batches,
-/// joined with as many keys, one match per record.
+/// Measures `merge_join` and `stream_lookup`: the bench records, numbered
+/// across batches, matched with as many keys, one match per record.
 fn bench_joins(c: &mut Criterion) {
     let rt = runtime();
     let base = batch(BATCH_ROWS);
@@ -240,12 +240,27 @@ fn bench_joins(c: &mut Criterion) {
     };
     let done = run(build("merge_join", &config)).expect("merge_join");
     assert_eq!(done.rows(), BATCH_ROWS * BATCHES, "one match per record");
+    let lookup =
+        json!({ "keys": [{ "name": "id", "lookup": "rid" }], "values": [{ "field": "rid" }] });
+    let looked = |node| {
+        let info = vec![("lookup", right.clone())];
+        rt.block_on(run_detached_info(node, Some(left.clone()), info, &[]))
+    };
+    let done = looked(build("stream_lookup", &lookup)).expect("stream_lookup");
+    assert_eq!(done.rows(), BATCH_ROWS * BATCHES, "one match per record");
     let mut group = c.benchmark_group("join");
     group.throughput(Throughput::Elements((BATCH_ROWS * BATCHES) as u64));
     group.bench_function("merge_join", |b| {
         b.iter_batched(
             || build("merge_join", &config),
             |node| black_box(run(node)),
+            BatchSize::SmallInput,
+        );
+    });
+    group.bench_function("stream_lookup", |b| {
+        b.iter_batched(
+            || build("stream_lookup", &lookup),
+            |node| black_box(looked(node)),
             BatchSize::SmallInput,
         );
     });
