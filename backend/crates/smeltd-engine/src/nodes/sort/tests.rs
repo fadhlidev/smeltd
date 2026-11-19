@@ -149,6 +149,22 @@ async fn spills_when_memory_is_short() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// A batch too big for the memory limit even to spill fails the node
+/// with advice to raise it, instead of growing past the limit.
+#[tokio::test]
+async fn fails_when_memory_is_too_small() {
+    let n: Vec<Option<i64>> = (0..20_000).map(|i| Some(20_000 - i)).collect();
+    let s: Vec<String> = (0..20_000).map(|i| format!("{i:0>200}")).collect();
+    let s: Vec<&str> = s.iter().map(String::as_str).collect();
+    let e = sorted(
+        json!({ "fields": [{ "name": "s" }], "memory_mb": 1 }),
+        vec![batch(&n, &s)],
+    )
+    .await
+    .expect_err("out of memory");
+    assert!(e.summary.contains("out of memory"), "{}", e.summary);
+}
+
 /// No input, no output.
 #[tokio::test]
 async fn ends_without_input() {

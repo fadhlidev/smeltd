@@ -208,3 +208,28 @@ fn handles_empty_files() {
     assert_eq!(ok(""), "");
     assert_eq!(ok("# nothing yet\n"), "# nothing yet\n");
 }
+
+/// Kept trailing blank lines (`|+`) would be trimmed by the printer, which
+/// changes the value: the file is refused instead.
+#[test]
+fn refuses_to_trim_kept_blank_lines() {
+    let d = format("a: |+\n  x\n\n").expect_err("keep chomping");
+    assert!(
+        d.summary.contains("without changing what it means"),
+        "{}",
+        d.summary
+    );
+}
+
+/// A layout the syntax tree refuses is reported at its line and column,
+/// with the parser's message.
+#[test]
+fn unreadable_points_at_the_problem() {
+    let src = "a: b\nc: [d\n";
+    let e = yaml_parser::parse(src).expect_err("unclosed flow sequence");
+    let d = super::unreadable(&e, src);
+    assert!(d.summary.contains("can't be formatted"), "{}", d.summary);
+    assert_eq!(d.detail.as_deref(), Some(e.message()));
+    assert!(d.location.line.is_some_and(|l| l >= 2), "{:?}", d.location);
+    assert!(d.location.column.is_some());
+}
