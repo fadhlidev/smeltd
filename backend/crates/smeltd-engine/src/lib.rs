@@ -8,6 +8,7 @@
 
 pub mod condition;
 pub mod connections;
+pub mod dialect;
 pub mod nodes;
 pub mod pipeline;
 pub mod registry;

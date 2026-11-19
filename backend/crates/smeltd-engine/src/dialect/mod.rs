@@ -1,0 +1,243 @@
+//! The SQL each kind of database speaks: how names are quoted, how a query
+//! is cut into pages, how a row is inserted or updated by key, which
+//! column types hold which smeltd types, and the `CREATE TABLE` for a
+//! schema.
+//!
+//! PostgreSQL, MySQL/MariaDB and SQLite statements are built with
+//! sea-query; it has no SQL Server backend, so that dialect is written
+//! here (`MERGE`, `[name]` quoting, `OFFSET ... FETCH`).
+
+#[cfg(test)]
+mod tests;
+mod types;
+
+use sea_query::{
+    Alias, ColumnDef, Expr, Index, IntoIden as _, MysqlQueryBuilder, OnConflict,
+    PostgresQueryBuilder, Query, QuotedBuilder as _, SqliteQueryBuilder, Table,
+};
+use smeltd_core::ValueType;
+
+use crate::connections::Driver;
+
+/// A kind of SQL. MySQL and MariaDB share one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dialect {
+    /// PostgreSQL.
+    Postgres,
+    /// MySQL and MariaDB.
+    Mysql,
+    /// SQLite.
+    Sqlite,
+    /// Microsoft SQL Server.
+    Sqlserver,
+}
+
+impl From<Driver> for Dialect {
+    /// The SQL a database of type `d` speaks.
+    fn from(d: Driver) -> Self {
+        match d {
+            Driver::Postgres => Self::Postgres,
+            Driver::Mysql | Driver::Mariadb => Self::Mysql,
+            Driver::Sqlite => Self::Sqlite,
+            Driver::Sqlserver => Self::Sqlserver,
+        }
+    }
+}
+
+/// A column of a table to create.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ColumnSpec<'a> {
+    /// Column name, as written.
+    pub name: &'a str,
+    /// smeltd type of its values.
+    pub value_type: ValueType,
+    /// Whether it may hold null.
+    pub nullable: bool,
+}
+
+impl Dialect {
+    /// `name` as a quoted identifier, kept exactly as written: `"a"` for
+    /// PostgreSQL and SQLite, `` `a` `` for MySQL, `[a]` for SQL Server,
+    /// with the closing quote doubled inside.
+    pub fn quote(self, name: &str) -> String {
+        let iden = Alias::new(name).into_iden();
+        let mut out = String::with_capacity(name.len() + 2);
+        match self {
+            Self::Postgres => PostgresQueryBuilder.prepare_iden(&iden, &mut out),
+            Self::Mysql => MysqlQueryBuilder.prepare_iden(&iden, &mut out),
+            Self::Sqlite => SqliteQueryBuilder.prepare_iden(&iden, &mut out),
+            Self::Sqlserver => {
+                out.push('[');
+                out.push_str(&name.replace(']', "]]"));
+                out.push(']');
+            }
+        }
+        out
+    }
+
+    /// `table` in `schema` (when given), quoted: `"s"."t"`.
+    pub fn table(self, schema: Option<&str>, table: &str) -> String {
+        match schema {
+            Some(s) => format!("{}.{}", self.quote(s), self.quote(table)),
+            None => self.quote(table),
+        }
+    }
+
+    /// The `n`th statement parameter, counted from 1: `$n` for PostgreSQL,
+    /// `@Pn` for SQL Server, `?` for the others.
+    pub fn placeholder(self, n: usize) -> String {
+        match self {
+            Self::Postgres => format!("${n}"),
+            Self::Sqlserver => format!("@P{n}"),
+            Self::Mysql | Self::Sqlite => "?".to_owned(),
+        }
+    }
+
+    /// `sql` cut to `limit` rows after skipping `offset`. `sql` must order
+    /// its rows (`ORDER BY`), or pages may overlap; SQL Server even refuses
+    /// a page without one.
+    pub fn paginate(self, sql: &str, limit: u64, offset: u64) -> String {
+        let sql = sql.trim_end().trim_end_matches(';');
+        match self {
+            Self::Sqlserver => {
+                format!("{sql} OFFSET {offset} ROWS FETCH NEXT {limit} ROWS ONLY")
+            }
+            _ => format!("{sql} LIMIT {limit} OFFSET {offset}"),
+        }
+    }
+
+    /// One-row statement inserting `columns` into `table` (already
+    /// quoted, see [`Self::table`]), or updating the other columns of the
+    /// row with the same `keys`. Values are parameters 1.. in `columns`
+    /// order. When every column is a key, an existing row is left alone.
+    ///
+    /// # Panics
+    /// When `keys` is empty or names a column not in `columns`: callers
+    /// check both first.
+    pub fn upsert(self, table: &str, columns: &[&str], keys: &[&str]) -> String {
+        assert!(!keys.is_empty(), "upsert needs a key");
+        assert!(
+            keys.iter().all(|k| columns.contains(k)),
+            "keys must be columns"
+        );
+        let rest: Vec<&str> = columns
+            .iter()
+            .copied()
+            .filter(|c| !keys.contains(c))
+            .collect();
+        if self == Self::Sqlserver {
+            return self.merge(table, columns, keys, &rest);
+        }
+        let mut on = OnConflict::columns(keys.iter().map(|k| Alias::new(*k)));
+        if rest.is_empty() {
+            on.do_nothing();
+        } else {
+            on.update_columns(rest.iter().map(|c| Alias::new(*c)));
+        }
+        let mut q = Query::insert();
+        q.into_table(Alias::new(RAW_TABLE))
+            .columns(columns.iter().map(|c| Alias::new(*c)))
+            .values_panic(columns.iter().map(|_| Expr::val(0_i64)))
+            .on_conflict(on);
+        let sql = match self {
+            Self::Postgres => q.build(PostgresQueryBuilder).0,
+            Self::Mysql => q.build(MysqlQueryBuilder).0,
+            _ => q.build(SqliteQueryBuilder).0,
+        };
+        sql.replacen(&self.quote(RAW_TABLE), table, 1)
+    }
+
+    /// SQL Server's upsert: one `MERGE` keyed on `keys`.
+    fn merge(self, table: &str, columns: &[&str], keys: &[&str], rest: &[&str]) -> String {
+        let q = |c: &&str| self.quote(c);
+        let list = |f: &dyn Fn(&&str) -> String, of: &[&str], sep: &str| {
+            of.iter().map(f).collect::<Vec<_>>().join(sep)
+        };
+        let params = (1..=columns.len())
+            .map(|n| self.placeholder(n))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let on = list(&|k| format!("t.{0} = s.{0}", q(k)), keys, " AND ");
+        let mut sql = format!(
+            "MERGE INTO {table} WITH (HOLDLOCK) AS t USING (VALUES ({params})) AS s ({}) ON {on}",
+            list(&q, columns, ", ")
+        );
+        if !rest.is_empty() {
+            sql.push_str(" WHEN MATCHED THEN UPDATE SET ");
+            sql.push_str(&list(&|c| format!("t.{0} = s.{0}", q(c)), rest, ", "));
+        }
+        sql.push_str(&format!(
+            " WHEN NOT MATCHED THEN INSERT ({}) VALUES ({});",
+            list(&q, columns, ", "),
+            list(&|c| format!("s.{}", q(c)), columns, ", ")
+        ));
+        sql
+    }
+
+    /// `CREATE TABLE` for `columns`, with `keys` as primary key when given.
+    /// `table` is the unquoted name, `schema` its schema if any. Key
+    /// columns get types the database can index (bounded text and bytes).
+    pub fn create_table(
+        self,
+        schema: Option<&str>,
+        table: &str,
+        columns: &[ColumnSpec<'_>],
+        keys: &[&str],
+    ) -> String {
+        let def = |c: &ColumnSpec<'_>| -> (String, String, bool) {
+            let ty = self.column_type(c.value_type, keys.contains(&c.name));
+            (c.name.to_owned(), ty, c.nullable && !keys.contains(&c.name))
+        };
+        if self == Self::Sqlserver {
+            let mut parts: Vec<String> = columns
+                .iter()
+                .map(|c| {
+                    let (n, ty, null) = def(c);
+                    let null = if null { "NULL" } else { "NOT NULL" };
+                    format!("{} {ty} {null}", self.quote(&n))
+                })
+                .collect();
+            if !keys.is_empty() {
+                let k: Vec<String> = keys.iter().map(|k| self.quote(k)).collect();
+                parts.push(format!("PRIMARY KEY ({})", k.join(", ")));
+            }
+            return format!(
+                "CREATE TABLE {} ({})",
+                self.table(schema, table),
+                parts.join(", ")
+            );
+        }
+        let mut t = Table::create();
+        match schema {
+            Some(s) => t.table((Alias::new(s), Alias::new(table))),
+            None => t.table(Alias::new(table)),
+        };
+        for c in columns {
+            let (n, ty, null) = def(c);
+            let mut col = ColumnDef::new(Alias::new(n));
+            col.custom(Alias::new(ty));
+            if null {
+                col.null();
+            } else {
+                col.not_null();
+            }
+            t.col(&mut col);
+        }
+        if !keys.is_empty() {
+            let mut pk = Index::create();
+            for k in keys {
+                pk.col(Alias::new(*k));
+            }
+            t.primary_key(&mut pk);
+        }
+        match self {
+            Self::Postgres => t.build(PostgresQueryBuilder),
+            Self::Mysql => t.build(MysqlQueryBuilder),
+            _ => t.build(SqliteQueryBuilder),
+        }
+    }
+}
+
+/// Stand-in table name sea-query statements are built with, replaced by
+/// the caller's quoted table (which may carry a schema).
+const RAW_TABLE: &str = "smeltd_table";

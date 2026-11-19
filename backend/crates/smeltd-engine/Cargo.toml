@@ -46,6 +46,7 @@ serde_json_path.workspace = true
 calamine.workspace = true
 rust_xlsxwriter.workspace = true
 sqlx.workspace = true
+sea-query.workspace = true
 futures-util.workspace = true
 pgpq.workspace = true
 bytes.workspace = true
