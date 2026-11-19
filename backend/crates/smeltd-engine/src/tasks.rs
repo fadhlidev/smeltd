@@ -1,5 +1,6 @@
 //! Built-in workflow task types.
 
+mod database;
 mod files_exist;
 mod run_pipeline;
 mod run_workflow;
@@ -11,6 +12,10 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use smeltd_core::Diagnostic;
 
+pub use database::{
+    CheckConnections, CheckConnectionsConfig, EvaluateRecordsNumber, EvaluateRecordsNumberConfig,
+    TableExists, TableExistsConfig,
+};
 pub use files_exist::{FileExists, FileExistsConfig, FilesExist, FilesExistConfig};
 pub use run_pipeline::{RunPipeline, RunPipelineConfig};
 pub use run_workflow::{RunWorkflow, RunWorkflowConfig};
@@ -137,7 +142,9 @@ impl TaskSpec for Abort {
 /// Adds every built-in task type to `r`.
 pub(crate) fn register(r: &mut Registry) {
     r.register_task::<Abort>()
+        .register_task::<CheckConnections>()
         .register_task::<Dummy>()
+        .register_task::<EvaluateRecordsNumber>()
         .register_task::<FileExists>()
         .register_task::<FilesExist>()
         .register_task::<RunPipeline>()
@@ -146,5 +153,6 @@ pub(crate) fn register(r: &mut Registry) {
         .register_task::<SimpleEvaluation>()
         .register_task::<Start>()
         .register_task::<Success>()
+        .register_task::<TableExists>()
         .register_task::<WaitFor>();
 }

@@ -31,6 +31,7 @@ mod config;
 mod database;
 #[cfg(test)]
 mod database_tests;
+mod inspect;
 mod probe;
 #[cfg(test)]
 mod probe_tests;

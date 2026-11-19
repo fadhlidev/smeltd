@@ -355,7 +355,9 @@ mod tests {
             r.task_types().collect::<Vec<_>>(),
             [
                 "abort",
+                "check_connections",
                 "dummy",
+                "evaluate_records_number_in_a_table",
                 "file_exists",
                 "files_exist",
                 "run_pipeline",
@@ -364,6 +366,7 @@ mod tests {
                 "simple_evaluation",
                 "start",
                 "success",
+                "table_exists",
                 "wait_for"
             ]
         );

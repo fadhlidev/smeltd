@@ -36,7 +36,7 @@ mod keys;
 pub mod merge_join;
 pub mod null_if;
 mod plan_cache;
-mod postgres;
+pub(crate) mod postgres;
 pub mod replace_in_string;
 mod route;
 pub mod select_values;
@@ -51,7 +51,7 @@ pub mod switch;
 pub mod table_input;
 pub mod table_output;
 #[cfg(test)]
-mod testservers;
+pub(crate) mod testservers;
 pub mod text_file_input;
 pub mod text_file_output;
 mod text_rewrite;

@@ -184,7 +184,7 @@ impl Database {
 }
 
 /// How many times a read the server ended as a deadlock victim is rerun.
-const DEADLOCK_RERUNS: usize = 3;
+pub(super) const DEADLOCK_RERUNS: usize = 3;
 
 /// Whether a failed read may simply be run again: the server chose it as
 /// a deadlock victim and asks for a rerun.
@@ -208,7 +208,7 @@ async fn catalog_rows(
 }
 
 /// `connect` for errors reaching the database, `failed` for the rest.
-fn connect_or(
+pub(super) fn connect_or(
     e: &sqlx::Error,
     connect: impl Fn(&dyn std::fmt::Display) -> Diagnostic,
     failed: impl Fn(&dyn std::fmt::Display) -> Diagnostic,
