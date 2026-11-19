@@ -28,6 +28,12 @@
 
 mod check;
 mod config;
+mod database;
+#[cfg(test)]
+mod database_tests;
 pub(crate) mod resolve;
+mod sqlserver;
 
 pub use config::{Connection, ConnectionRef, Driver, PoolConfig, SslMode};
+pub use database::{Database, Pool};
+pub use sqlserver::{SqlServerClient, SqlServerPool};
