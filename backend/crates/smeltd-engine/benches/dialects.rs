@@ -117,6 +117,29 @@ fn measure(
     g.finish();
 }
 
+/// How long a server may take to answer after its container starts.
+const READY_WITHIN: std::time::Duration = std::time::Duration::from_secs(180);
+
+/// Runs `SELECT 1` on `conn` until it answers. A reused container that was
+/// stopped (the system's low-memory killer stops them) is started again
+/// without waiting for the server to be ready.
+///
+/// # Panics
+/// The server doesn't answer within [`READY_WITHIN`].
+fn wait_ready(rt: &Runtime, conn: &Value) {
+    let ping = json!({ "connection": conn, "sql": "SELECT 1" });
+    let started = std::time::Instant::now();
+    loop {
+        match rt.block_on(run_detached(build("execute_sql_script", &ping), None, &[])) {
+            Ok(_) => return,
+            Err(d) if started.elapsed() > READY_WITHIN => {
+                panic!("the server did not get ready: {}", d.summary)
+            }
+            Err(_) => std::thread::sleep(std::time::Duration::from_secs(1)),
+        }
+    }
+}
+
 /// Measures the four nodes on `t`.
 fn bench_target(c: &mut Criterion, t: &Target) {
     let rt = tokio::runtime::Builder::new_current_thread()
@@ -125,6 +148,7 @@ fn bench_target(c: &mut Criterion, t: &Target) {
         .expect("runtime");
     let conn = &t.connection;
     let input = records(BATCH_ROWS * BATCHES);
+    wait_ready(&rt, conn);
     run_once(
         &rt,
         "execute_sql_script",

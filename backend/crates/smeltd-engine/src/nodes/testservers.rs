@@ -54,8 +54,9 @@ fn start<I: Image + Send + 'static>(
 const READY_WITHIN: std::time::Duration = std::time::Duration::from_secs(180);
 
 /// Waits on a thread of its own until `server` answers `SELECT 1`. A
-/// reused container that was stopped is started again by testcontainers
-/// without waiting for it to be ready; tests would then fail to connect.
+/// reused container that was stopped (the system's low-memory killer stops
+/// them under heavy builds) is started again by testcontainers without
+/// waiting for it to be ready; tests would then fail to connect.
 ///
 /// # Panics
 /// The server doesn't answer within [`READY_WITHIN`].
