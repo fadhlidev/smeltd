@@ -96,7 +96,7 @@ calamine = { version = "0.38.0", default-features = false }
 rust_xlsxwriter = { version = "0.102.0", default-features = false, features = ["zmij"] }
 # Database client for PostgreSQL, MySQL/MariaDB and SQLite: async, TLS through
 # rustls with the Mozilla roots. Pinned: 0.x releases change the API.
-sqlx = { version = "=0.9.0", default-features = false, features = ["postgres", "mysql", "sqlite-bundled", "runtime-tokio", "tls-rustls-ring-webpki", "bigdecimal", "chrono", "json", "uuid"] }
+sqlx = { version = "=0.9.1", default-features = false, features = ["postgres", "mysql", "sqlite-bundled", "runtime-tokio", "tls-rustls-ring-webpki", "bigdecimal", "chrono", "json", "uuid"] }
 # SQL Server client (TDS) for connections of type `sqlserver`: async, pure
 # Rust, TLS through rustls. sqlx has no SQL Server driver.
 tiberius = { version = "0.13.0", default-features = false, features = ["tds73", "rustls", "chrono"] }
