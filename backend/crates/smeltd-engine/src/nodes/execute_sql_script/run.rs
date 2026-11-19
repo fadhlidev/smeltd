@@ -1,13 +1,16 @@
-//! Running `execute_sql_script`: one connection, an optional transaction
-//! around everything, and the SQL once or per record.
+//! Running `execute_sql_script` on PostgreSQL: one connection, an optional
+//! transaction around everything, and the SQL once or per record. Other
+//! databases go through [`sql`].
 
 use arrow_array::RecordBatch;
 use smeltd_core::{Diagnostic, KeyPath};
 use sqlx::postgres::{PgConnection, PgStatement};
 use sqlx::{AssertSqlSafe, Executor as _, SqlSafeStr as _, Statement as _};
 
-use super::Checked;
 use super::params::{Params, bind, columns};
+use super::{Checked, sql};
+use crate::connections::{Database, Pool};
+use crate::nodes::db_source::{Source, connect_failed, not_read};
 use crate::nodes::plan_cache::PlanCache;
 use crate::nodes::postgres::close;
 use crate::nodes::postgres::plan::Plan;
@@ -33,6 +36,16 @@ impl Script {
     /// A script for a checked config.
     pub(super) fn new(config: Checked) -> Self {
         Self { config }
+    }
+
+    /// Runs everything on PostgreSQL connection `conn`, then closes it.
+    ///
+    /// # Errors
+    /// As [`Self::run_all`].
+    async fn run_on(&self, mut conn: PgConnection, io: &mut NodeIo) -> Result<(), Diagnostic> {
+        let done = self.run_all(&mut conn, io).await;
+        close(conn).await;
+        done
     }
 
     /// Runs everything on `conn`: the script once, or the SQL per record.
@@ -141,10 +154,25 @@ impl Node for Script {
     /// without a commit rolls back.
     fn run(self: Box<Self>, mut io: NodeIo) -> NodeFuture {
         Box::pin(async move {
-            let mut conn = self.config.server.connect().await?;
-            let done = self.run_all(&mut conn, &mut io).await;
-            close(conn).await;
-            done
+            match &self.config.source {
+                Source::Login(server) => {
+                    let conn = server.connect().await?;
+                    self.run_on(conn, &mut io).await
+                }
+                Source::Connection(c) => {
+                    let db = Database::open(c)?;
+                    let done = match &db.pool {
+                        Pool::Postgres(pool) => match pool.acquire().await {
+                            Ok(conn) => self.run_on(conn.detach(), &mut io).await,
+                            Err(e) => Err(connect_failed(&db, e)),
+                        },
+                        _ => sql::run(&self.config, &db, &mut io).await,
+                    };
+                    db.close().await;
+                    done
+                }
+                Source::Named(name) => Err(not_read(name)),
+            }
         })
     }
 }
@@ -164,7 +192,7 @@ async fn exec(conn: &mut PgConnection, sql: &str, row: Option<usize>) -> Result<
 
 /// Failure of the SQL (for record `row` of a batch, if any), pointed at
 /// `sql`.
-fn failed(e: &sqlx::Error, row: Option<usize>) -> Diagnostic {
+pub(super) fn failed(e: &dyn std::fmt::Display, row: Option<usize>) -> Diagnostic {
     let summary = match row {
         Some(r) => format!("Running the SQL for record {} of a batch failed.", r + 1),
         None => "Running the SQL failed.".to_owned(),

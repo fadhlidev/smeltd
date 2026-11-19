@@ -18,6 +18,7 @@ mod tests;
 use arrow_schema::Field;
 
 pub(crate) use apply::apply_keyed;
+pub(crate) use bind::{Cols, add_mysql, add_sqlite, bind_sqlserver};
 pub(crate) use conn::{Conn, InsertCache, Table};
 pub(crate) use keyed::{drop_temp, empty_copy, int_type, temp_name};
 

@@ -1,5 +1,20 @@
-//! `execute_sql_script`: runs SQL statements on a PostgreSQL database,
-//! once per run or once per record with values taken from the record.
+//! `execute_sql_script`: runs SQL statements on a database, once per run
+//! or once per record with values taken from the record.
+//!
+//! ```yaml
+//! - id: archive
+//!   type: execute_sql_script
+//!   connection: shop              # connections/shop.yaml, any database
+//!   sql: UPDATE orders SET archived = true WHERE id = ? AND region = ?
+//!   each_record: true             # default false: run once
+//!   params:                       # fields bound to the parameters in order
+//!     - name: order_id
+//!     - name: region
+//!   transaction: true             # default true
+//! ```
+//!
+//! On PostgreSQL the login keys can stand in for `connection` (never
+//! both):
 //!
 //! ```yaml
 //! - id: archive
@@ -25,11 +40,14 @@
 //! `${...}` variables if they change from run to run.
 //!
 //! With `each_record: true` the SQL runs once for every incoming record,
-//! then the record passes on. With `params` it must be a single statement:
-//! the database works out the type of each `$n` and the field values are
-//! converted to it as `table_output` converts them; a value that doesn't
-//! convert sends the record down the error link (`bad_value`) without
-//! running anything for it. Empty values bind as NULL.
+//! then the record passes on. With `params` it must be a single statement
+//! with the database's own parameter marks: `$1`, `$2` on PostgreSQL, `?`
+//! on MySQL, MariaDB and SQLite, `@P1`, `@P2` on SQL Server. PostgreSQL
+//! works out the type of each `$n` and the field values are converted to
+//! it as `table_output` converts them; a value that doesn't convert sends
+//! the record down the error link (`bad_value`) without running anything
+//! for it. The other databases bind each field as its own type and convert
+//! it themselves. Empty values bind as NULL.
 //!
 //! Each record costs one round-trip to the server, so `each_record` suits
 //! a few thousand records per second at most. To write many records, use
@@ -42,8 +60,11 @@
 //! statement is then committed on its own. The node runs as one copy, so
 //! statements run in record order.
 
+#[cfg(test)]
+mod connection_tests;
 mod params;
 mod run;
+mod sql;
 #[cfg(test)]
 mod tests;
 
@@ -51,8 +72,10 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use smeltd_core::{Diagnostic, KeyPath};
 
+use super::db_source::{LoginKeys, Source};
 pub use super::postgres::SslMode;
-use super::postgres::{Login, Server, default_port, not_blank};
+use super::postgres::not_blank;
+use crate::connections::ConnectionRef;
 use crate::pipeline::Node;
 use crate::registry::NodeSpec;
 use run::Script;
@@ -72,22 +95,30 @@ pub struct Param {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ExecuteSqlScriptConfig {
-    /// Host name or address of the database server.
-    pub host: String,
-    /// Port the server listens on.
-    #[serde(default = "default_port")]
-    pub port: u16,
-    /// Database to connect to.
-    pub database: String,
-    /// User to log in as.
-    pub user: String,
+    /// The database to run on: the name of a connection file in the
+    /// project's `connections/` folder. Leave out to give the login keys of
+    /// a PostgreSQL server instead.
+    #[serde(default)]
+    pub connection: Option<ConnectionRef>,
+    /// Host name or address of the PostgreSQL server (without `connection`).
+    #[serde(default)]
+    pub host: Option<String>,
+    /// Port the server listens on; 5432 when left out.
+    #[serde(default)]
+    pub port: Option<u16>,
+    /// Database to connect to (without `connection`).
+    #[serde(default)]
+    pub database: Option<String>,
+    /// User to log in as (without `connection`).
+    #[serde(default)]
+    pub user: Option<String>,
     /// Password of `user`. Give it as `${secret:NAME}`, never as plain text.
     /// Leave out when the server needs none.
     #[serde(default)]
     pub password: Option<String>,
-    /// Whether and how the connection is encrypted.
+    /// Whether and how the connection is encrypted; `prefer` when left out.
     #[serde(default)]
-    pub sslmode: SslMode,
+    pub sslmode: Option<SslMode>,
     /// The statements to run.
     pub sql: String,
     /// Run the SQL once per incoming record instead of once per run.
@@ -110,6 +141,7 @@ impl std::fmt::Debug for ExecuteSqlScriptConfig {
     /// Shows every key but the password, which reads `***` when set.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ExecuteSqlScriptConfig")
+            .field("connection", &self.connection)
             .field("host", &self.host)
             .field("port", &self.port)
             .field("database", &self.database)
@@ -137,8 +169,8 @@ impl NodeSpec for ExecuteSqlScript {
 
 /// The checked config.
 pub(super) struct Checked {
-    /// The server, logged in.
-    server: Server,
+    /// Where to connect.
+    source: Source,
     /// The statements.
     sql: String,
     /// Once per record.
@@ -149,20 +181,20 @@ pub(super) struct Checked {
     transaction: bool,
 }
 
-/// Checks the login keys, the SQL, and the parameter list.
+/// Checks the connection or login keys, the SQL, and the parameter list.
 ///
 /// # Errors
 /// The first problem, pointed at its key.
 fn check(c: ExecuteSqlScriptConfig) -> Result<Checked, Diagnostic> {
-    let server = Login {
-        host: &c.host,
+    let login = LoginKeys {
+        host: c.host.as_deref(),
         port: c.port,
-        database: &c.database,
-        user: &c.user,
+        database: c.database.as_deref(),
+        user: c.user.as_deref(),
         password: c.password.as_deref(),
         sslmode: c.sslmode,
-    }
-    .check()?;
+    };
+    let source = Source::check(c.connection, login)?;
     not_blank("sql", &c.sql)?;
     if !c.each_record && !c.params.is_empty() {
         return Err(Diagnostic::error(
@@ -178,7 +210,7 @@ fn check(c: ExecuteSqlScriptConfig) -> Result<Checked, Diagnostic> {
         }
     }
     Ok(Checked {
-        server,
+        source,
         sql: c.sql,
         each_record: c.each_record,
         params: c.params,

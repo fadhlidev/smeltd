@@ -1,0 +1,363 @@
+//! Running `execute_sql_script` on MySQL, MariaDB, SQLite or SQL Server:
+//! one pooled connection, a transaction around everything when asked,
+//! and the SQL once or per record.
+//!
+//! These databases don't say a parameter's type, so each field binds as
+//! its own type and the database converts it.
+
+use std::ops::{Deref, DerefMut};
+
+use arrow_array::RecordBatch;
+use arrow_schema::Field;
+use smeltd_core::{Diagnostic, KeyPath, ValueType};
+use sqlx::pool::PoolConnection;
+use sqlx::{
+    AssertSqlSafe, Executor as _, MySql, SqlSafeStr as _, Sqlite, Statement as _, Transaction,
+};
+
+use super::Checked;
+use super::run::failed;
+use crate::connections::{Database, Pool, SqlServerManager};
+use crate::nodes::db_source::connect_failed;
+use crate::nodes::plan_cache::PlanCache;
+use crate::nodes::postgres::plan::{Pick, Plan, TableColumn, Target};
+use crate::nodes::sql_write::{Cols, add_mysql, add_sqlite, bind_sqlserver};
+use crate::pipeline::NodeIo;
+use crate::types;
+
+/// A sqlx connection, inside a transaction or not.
+enum Held<DB: sqlx::Database> {
+    /// In an open transaction, rolled back when dropped.
+    Tx(Transaction<'static, DB>),
+    /// Each statement committed on its own.
+    Plain(PoolConnection<DB>),
+}
+
+impl<DB: sqlx::Database> Deref for Held<DB> {
+    type Target = DB::Connection;
+
+    /// The connection either way.
+    fn deref(&self) -> &DB::Connection {
+        match self {
+            Self::Tx(t) => t,
+            Self::Plain(c) => c,
+        }
+    }
+}
+
+impl<DB: sqlx::Database> DerefMut for Held<DB> {
+    /// The connection either way.
+    fn deref_mut(&mut self) -> &mut DB::Connection {
+        match self {
+            Self::Tx(t) => t,
+            Self::Plain(c) => c,
+        }
+    }
+}
+
+impl<DB: sqlx::Database> Held<DB> {
+    /// Commits the transaction, if any.
+    ///
+    /// # Errors
+    /// The database refuses the commit.
+    async fn commit(self) -> Result<(), sqlx::Error> {
+        match self {
+            Self::Tx(t) => t.commit().await,
+            Self::Plain(_) => Ok(()),
+        }
+    }
+}
+
+/// The connection of a run.
+enum Link {
+    /// MySQL or MariaDB.
+    Mysql(Held<MySql>),
+    /// SQLite.
+    Sqlite(Held<Sqlite>),
+    /// SQL Server, inside `BEGIN TRANSACTION` when `tx`.
+    Sqlserver {
+        /// The connection.
+        conn: Box<bb8::PooledConnection<'static, SqlServerManager>>,
+        /// A transaction is open.
+        tx: bool,
+    },
+}
+
+/// Runs everything on a connection of `db`: the script once, or the SQL
+/// per record. A failure inside the transaction leaves the database as
+/// it was.
+///
+/// # Errors
+/// The database can't be reached or refuses a statement, a field that
+/// doesn't bind, or a rejection without an error link.
+pub(super) async fn run(c: &Checked, db: &Database, io: &mut NodeIo) -> Result<(), Diagnostic> {
+    let mut link = open(db, c.transaction).await?;
+    match run_all(c, &mut link, io).await {
+        Ok(()) => commit(link).await,
+        Err(e) => {
+            rollback(link).await;
+            Err(e)
+        }
+    }
+}
+
+/// Takes a connection from `db` and opens a transaction on it when `tx`.
+///
+/// # Errors
+/// The database can't be reached or refuses the transaction.
+async fn open(db: &Database, tx: bool) -> Result<Link, Diagnostic> {
+    let fail = |e: &dyn std::fmt::Display| connect_failed(db, e);
+    Ok(match &db.pool {
+        Pool::Mysql(p) => Link::Mysql(if tx {
+            Held::Tx(p.begin().await.map_err(|e| fail(&e))?)
+        } else {
+            Held::Plain(p.acquire().await.map_err(|e| fail(&e))?)
+        }),
+        Pool::Sqlite(p) => Link::Sqlite(if tx {
+            Held::Tx(p.begin().await.map_err(|e| fail(&e))?)
+        } else {
+            Held::Plain(p.acquire().await.map_err(|e| fail(&e))?)
+        }),
+        Pool::Sqlserver(p) => {
+            let mut conn = p.get_owned().await.map_err(|e| fail(&e))?;
+            if tx {
+                conn.simple_query("SET XACT_ABORT ON; BEGIN TRANSACTION")
+                    .await
+                    .map_err(|e| failed(&e, None))?
+                    .into_results()
+                    .await
+                    .map_err(|e| failed(&e, None))?;
+            }
+            Link::Sqlserver {
+                conn: Box::new(conn),
+                tx,
+            }
+        }
+        Pool::Postgres(_) => unreachable!("PostgreSQL runs through its own connection"),
+    })
+}
+
+/// The work on `link`: the script once, or the SQL per record.
+///
+/// # Errors
+/// As [`run`].
+async fn run_all(c: &Checked, link: &mut Link, io: &mut NodeIo) -> Result<(), Diagnostic> {
+    if !c.each_record {
+        exec(link, &c.sql, None).await?;
+        while let Some(batch) = io.input.recv().await {
+            if !io.output.send(batch).await {
+                break;
+            }
+        }
+        return Ok(());
+    }
+    if c.params.is_empty() {
+        while let Some(batch) = io.input.recv().await {
+            for row in 0..batch.num_rows() {
+                exec(link, &c.sql, Some(row)).await?;
+            }
+            if !io.output.send(batch).await {
+                break;
+            }
+        }
+        return Ok(());
+    }
+    count_params(c, link).await?;
+    let (table, picks) = params(c);
+    let mut plans: PlanCache<Plan> = PlanCache::default();
+    while let Some(batch) = io.input.recv().await {
+        let plan = plans.get(batch.schema_ref(), |schema| {
+            Plan::with_types(&picks, &table, "the SQL", schema, &own_type)
+        })?;
+        if !bound(c, link, plan, io, &batch).await? {
+            break;
+        }
+    }
+    Ok(())
+}
+
+/// The params as plan columns (`$1`, `$2`, ...) and picks bound to them.
+fn params(c: &Checked) -> (Vec<TableColumn>, Vec<Pick>) {
+    c.params
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            let name = format!("${}", i + 1);
+            let column = TableColumn {
+                name: name.clone(),
+                type_name: String::new(),
+            };
+            let pick = Pick {
+                field: p.name.clone(),
+                column: name,
+                at: Some(KeyPath::root().key("params").index(i)),
+                key: false,
+            };
+            (column, pick)
+        })
+        .unzip()
+}
+
+/// A parameter takes the type of the field bound to it.
+fn own_type(_: &TableColumn, field: &Field) -> Option<(ValueType, Target)> {
+    types::value_type(field).map(|t| (t, Target::Same))
+}
+
+/// Checks that the SQL has as many parameters as `params` lists, where the
+/// database says (MySQL and SQLite; SQL Server fails on a missing one).
+///
+/// # Errors
+/// The database refuses the statement, or another count.
+async fn count_params(c: &Checked, link: &mut Link) -> Result<(), Diagnostic> {
+    let sql = AssertSqlSafe(c.sql.clone()).into_sql_str();
+    let n = match link {
+        Link::Mysql(h) => h.prepare(sql).await.map(|s| count(s.parameters())),
+        Link::Sqlite(h) => h.prepare(sql).await.map(|s| count(s.parameters())),
+        Link::Sqlserver { .. } => return Ok(()),
+    }
+    .map_err(|e| failed(&e, None))?;
+    let Some(n) = n else {
+        return Ok(());
+    };
+    if n == c.params.len() {
+        return Ok(());
+    }
+    Err(Diagnostic::error(format!(
+        "The SQL has {n} parameter(s) but \"params\" lists {} field(s).",
+        c.params.len()
+    ))
+    .at_path(KeyPath::root().key("params")))
+}
+
+/// The number of parameters a statement says it has, if it says.
+fn count<T>(params: Option<sqlx::Either<&[T], usize>>) -> Option<usize> {
+    match params? {
+        sqlx::Either::Left(types) => Some(types.len()),
+        sqlx::Either::Right(n) => Some(n),
+    }
+}
+
+/// Runs the SQL for every record of `batch` that binds, rejects the
+/// others, and sends the bound records on.
+///
+/// # Errors
+/// As [`run`].
+async fn bound(
+    c: &Checked,
+    link: &mut Link,
+    plan: &Plan,
+    io: &mut NodeIo,
+    batch: &RecordBatch,
+) -> Result<bool, Diagnostic> {
+    let converted = plan.apply(batch)?;
+    io.output.reject(batch, &converted.rejected).await?;
+    let cols = Cols::new(&converted.out)?;
+    for row in 0..converted.out.num_rows() {
+        let at = Some(row);
+        match link {
+            Link::Mysql(h) => {
+                let mut args = sqlx::mysql::MySqlArguments::default();
+                for col in &cols.0 {
+                    add_mysql(&mut args, col, row).map_err(|e| failed(&e, at))?;
+                }
+                sqlx::query_with(AssertSqlSafe(c.sql.as_str()), args)
+                    .execute(&mut **h)
+                    .await
+                    .map_err(|e| failed(&e, at))?;
+            }
+            Link::Sqlite(h) => {
+                let mut args = sqlx::sqlite::SqliteArguments::default();
+                for col in &cols.0 {
+                    add_sqlite(&mut args, col, row).map_err(|e| failed(&e, at))?;
+                }
+                sqlx::query_with(AssertSqlSafe(c.sql.as_str()), args)
+                    .execute(&mut **h)
+                    .await
+                    .map_err(|e| failed(&e, at))?;
+            }
+            Link::Sqlserver { conn, .. } => {
+                let mut q = tiberius::Query::new(c.sql.as_str());
+                for col in &cols.0 {
+                    bind_sqlserver(&mut q, col, row);
+                }
+                q.execute(&mut ***conn).await.map_err(|e| failed(&e, at))?;
+            }
+        }
+    }
+    if converted.passed.num_rows() == 0 {
+        return Ok(true);
+    }
+    Ok(io.output.send(converted.passed).await)
+}
+
+/// Runs `sql` (any number of statements) on `link`; `row` is the record
+/// it runs for, if any, for the message.
+///
+/// # Errors
+/// The database refusing a statement.
+async fn exec(link: &mut Link, sql: &str, row: Option<usize>) -> Result<(), Diagnostic> {
+    match link {
+        Link::Mysql(h) => sqlx::raw_sql(AssertSqlSafe(sql.to_owned()))
+            .execute(&mut **h)
+            .await
+            .map(drop)
+            .map_err(|e| failed(&e, row)),
+        Link::Sqlite(h) => sqlx::raw_sql(AssertSqlSafe(sql.to_owned()))
+            .execute(&mut **h)
+            .await
+            .map(drop)
+            .map_err(|e| failed(&e, row)),
+        Link::Sqlserver { conn, .. } => {
+            conn.simple_query(sql)
+                .await
+                .map_err(|e| failed(&e, row))?
+                .into_results()
+                .await
+                .map_err(|e| failed(&e, row))?;
+            Ok(())
+        }
+    }
+}
+
+/// Commits the transaction of `link`, if any.
+///
+/// # Errors
+/// The database refuses the commit; nothing is kept then.
+async fn commit(link: Link) -> Result<(), Diagnostic> {
+    match link {
+        Link::Mysql(h) => h.commit().await.map_err(|e| failed(&e, None)),
+        Link::Sqlite(h) => h.commit().await.map_err(|e| failed(&e, None)),
+        Link::Sqlserver { mut conn, tx } => {
+            if tx {
+                exec_sqlserver(&mut conn, "COMMIT TRANSACTION").await?;
+            }
+            Ok(())
+        }
+    }
+}
+
+/// Undoes the transaction of `link`, if any. sqlx transactions roll back
+/// when dropped; SQL Server needs the statement before its connection
+/// goes back to the pool.
+async fn rollback(link: Link) {
+    if let Link::Sqlserver { mut conn, tx: true } = link {
+        let _ = exec_sqlserver(&mut conn, "IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION").await;
+    }
+}
+
+/// Runs `sql` on a SQL Server connection.
+///
+/// # Errors
+/// The database refusing it.
+async fn exec_sqlserver(
+    conn: &mut bb8::PooledConnection<'static, SqlServerManager>,
+    sql: &str,
+) -> Result<(), Diagnostic> {
+    conn.simple_query(sql)
+        .await
+        .map_err(|e| failed(&e, None))?
+        .into_results()
+        .await
+        .map_err(|e| failed(&e, None))?;
+    Ok(())
+}
