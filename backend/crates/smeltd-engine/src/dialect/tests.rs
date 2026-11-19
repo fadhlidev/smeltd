@@ -196,7 +196,7 @@ fn reads_driver_types() {
     );
     assert_eq!(
         Dialect::Sqlserver.value_type("money"),
-        Some(ValueType::Number)
+        Some(ValueType::BigNumber)
     );
     assert_eq!(
         Dialect::Postgres.value_type("INT4"),

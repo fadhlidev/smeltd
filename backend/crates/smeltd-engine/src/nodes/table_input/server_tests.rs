@@ -115,6 +115,49 @@ async fn reads_sqlserver() {
     check_rows(&read(sqlserver(), MY_READ).await);
 }
 
+/// SQL Server `money` and `smallmoney` read as exact big_numbers; a money
+/// value too large to read exactly fails the node.
+#[tokio::test]
+async fn reads_sqlserver_money() {
+    setup(
+        sqlserver(),
+        "DROP TABLE IF EXISTS e2e_ti_money;
+         CREATE TABLE e2e_ti_money (id INT, m MONEY, s SMALLMONEY);
+         INSERT INTO e2e_ti_money VALUES
+             (1, 112589990684.2623, 214748.3647), (2, -0.0001, NULL), (3, NULL, 0.01)",
+    )
+    .await;
+    let b = read(sqlserver(), "SELECT m, s FROM e2e_ti_money ORDER BY id").await;
+    assert_eq!(types(&b), [ValueType::BigNumber, ValueType::BigNumber]);
+    let text = |c: usize| -> Vec<Option<String>> {
+        let a = b.column(c).as_primitive::<Decimal128Type>();
+        (0..a.len())
+            .map(|i| a.is_valid(i).then(|| a.value_as_string(i)))
+            .collect()
+    };
+    assert_eq!(
+        text(0),
+        [
+            Some("112589990684.2623000000".to_owned()),
+            Some("-0.0001000000".to_owned()),
+            None
+        ]
+    );
+    assert_eq!(
+        text(1),
+        [
+            Some("214748.3647000000".to_owned()),
+            None,
+            Some("0.0100000000".to_owned())
+        ]
+    );
+    let node = TableInput::build(config(json!({ "connection": sqlserver().connection,
+        "sql": "SELECT CAST(922337203685477.5807 AS MONEY) AS m" })))
+    .expect("build");
+    let d = collect(node, Vec::new()).await.expect_err("too large");
+    assert_eq!(d.summary, "Column \"m\" of record 1 could not be read.");
+}
+
 /// `connection test` and `schema` work on every server.
 #[tokio::test]
 async fn probes_every_server() {

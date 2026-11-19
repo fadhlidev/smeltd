@@ -29,8 +29,8 @@
 //! string. A column of any other type fails the node before any record is
 //! read; cast it in the query. A decimal with more digits than a big_number
 //! holds fails the node too: values are never rounded on the way in. SQL
-//! Server `money` arrives as a number, so it is not exact; cast it to
-//! `decimal(19,4)` when cents matter.
+//! Server `money` reads as big_number, exact up to about 112 billion; a
+//! larger value fails the node, cast it to `decimal(19,4)` then.
 //!
 //! SQLite keeps a type per value rather than per column. A column without a
 //! declared type (an expression, or a declared `numeric`) takes the type of

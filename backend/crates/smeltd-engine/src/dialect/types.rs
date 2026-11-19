@@ -58,12 +58,10 @@ impl Dialect {
                 "INT" | "INTEGER" | "BIGINT" | "SMALLINT" | "TINYINT" | "MEDIUMINT" | "INT2"
                 | "INT4" | "INT8" | "YEAR" | "SERIAL" | "BIGSERIAL",
             ) => ValueType::Integer,
-            (
-                _,
-                "FLOAT" | "DOUBLE" | "REAL" | "FLOAT4" | "FLOAT8" | "DOUBLE PRECISION" | "MONEY"
-                | "SMALLMONEY",
-            ) => ValueType::Number,
-            (_, "DECIMAL" | "NUMERIC") => ValueType::BigNumber,
+            (_, "FLOAT" | "DOUBLE" | "REAL" | "FLOAT4" | "FLOAT8" | "DOUBLE PRECISION") => {
+                ValueType::Number
+            }
+            (_, "DECIMAL" | "NUMERIC" | "MONEY" | "SMALLMONEY") => ValueType::BigNumber,
             (_, "DATE") => ValueType::Date,
             (
                 _,
