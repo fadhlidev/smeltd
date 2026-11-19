@@ -38,7 +38,7 @@ check:
 # BENCH_ARGS is a criterion name regex; quote it twice when it has a `|`:
 #   make bench-compare BENCH_ARGS="'sink/|lookup/'"
 BENCH_TMPDIR ?= /tmp
-BENCH := TMPDIR=$(BENCH_TMPDIR) cargo bench -p smeltd-engine --bench nodes --bench database -- --noise-threshold 0.05
+BENCH := TMPDIR=$(BENCH_TMPDIR) cargo bench -p smeltd-engine --bench nodes --bench database --bench dialects -- --noise-threshold 0.05
 BASELINE ?= main
 
 bench:

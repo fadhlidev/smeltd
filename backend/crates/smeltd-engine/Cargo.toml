@@ -73,5 +73,9 @@ harness = false
 name = "database"
 harness = false
 
+[[bench]]
+name = "dialects"
+harness = false
+
 [lints]
 workspace = true
