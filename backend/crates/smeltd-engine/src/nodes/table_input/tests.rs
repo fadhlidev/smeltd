@@ -75,8 +75,8 @@ fn refuses_unknown_keys_and_modes() {
     assert!(bad.is_err());
     let ok: TableInputConfig =
         serde_json::from_value(offline_with("sslmode", json!("verify-full"))).expect("mode");
-    assert_eq!(ok.sslmode, SslMode::VerifyFull);
-    assert_eq!(ok.port, 5432);
+    assert_eq!(ok.sslmode, Some(SslMode::VerifyFull));
+    assert_eq!(ok.port, None);
 }
 
 /// The password never shows in the config's `Debug`.
