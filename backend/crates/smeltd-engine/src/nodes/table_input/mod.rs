@@ -47,6 +47,8 @@ mod batch;
 mod connection_tests;
 mod mssql;
 mod read;
+#[cfg(test)]
+mod server_tests;
 mod sqlx_read;
 #[cfg(test)]
 mod tests;

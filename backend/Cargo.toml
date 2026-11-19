@@ -122,7 +122,7 @@ jsonschema = { version = "0.61", default-features = false }
 http-body-util = "0.1"
 tower = { version = "0.5", features = ["util"] }
 # Real databases in containers for the database node tests (Podman or Docker).
-testcontainers-modules = { version = "0.15", features = ["postgres", "mysql", "mssql_server", "blocking"] }
+testcontainers-modules = { version = "0.15", features = ["postgres", "mysql", "mariadb", "mssql_server", "blocking"] }
 # Same crate as above; one test database is kept for reuse across runs.
 testcontainers = { version = "0.27.3", features = ["reusable-containers"] }
 
