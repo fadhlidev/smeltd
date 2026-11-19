@@ -3,145 +3,19 @@
 //! started on first use. Tables are named `e2e_ti_*`, unused by any other
 //! test, and dropped before they are made.
 
-use std::sync::OnceLock;
-
 use arrow_array::cast::AsArray as _;
 use arrow_array::types::{
     Date32Type, Decimal128Type, Float64Type, Int64Type, TimestampMicrosecondType,
 };
 use arrow_array::{Array as _, RecordBatch};
-use serde_json::{Value, json};
+use serde_json::json;
 use smeltd_core::ValueType;
-use testcontainers::ReuseDirective;
-use testcontainers_modules::mariadb::Mariadb;
-use testcontainers_modules::mssql_server::MssqlServer;
-use testcontainers_modules::mysql::Mysql;
-use testcontainers_modules::testcontainers::runners::SyncRunner as _;
-use testcontainers_modules::testcontainers::{Container, Image, ImageExt as _};
 
 use super::*;
-use crate::connections::{Database, Pool};
+use crate::connections::Database;
 use crate::nodes::testing::{collect, config};
+use crate::nodes::testservers::{Server, mariadb, mysql, setup, sqlserver};
 use crate::types::value_type;
-
-/// A running test server: where to reach it and the connection keys.
-struct Server {
-    /// The connection given to `table_input`.
-    connection: Value,
-}
-
-/// Starts `image` as the reusable container `name` on a thread of its own
-/// (the blocking runner can't start inside the async test runtime) and
-/// returns the host and the port mapped to `port`.
-///
-/// # Panics
-/// No container engine, or the container doesn't start.
-fn start<I: Image + Send + 'static>(
-    image: impl FnOnce() -> testcontainers::ContainerRequest<I> + Send + 'static,
-    port: u16,
-) -> (String, u16) {
-    std::thread::spawn(move || {
-        let c: Container<I> = image()
-            .with_reuse(ReuseDirective::Always)
-            .start()
-            .expect("start the test container (is DOCKER_HOST set?)");
-        let host = c.get_host().expect("container host").to_string();
-        let p = c.get_host_port_ipv4(port).expect("container port");
-        // Reused containers outlive the test binary; dropping the handle
-        // leaves it running for the next run.
-        std::mem::forget(c);
-        (host, p)
-    })
-    .join()
-    .expect("container start-up thread")
-}
-
-/// The MySQL 8.4 server (user `root`, no password, database `test`).
-fn mysql() -> &'static Server {
-    static S: OnceLock<Server> = OnceLock::new();
-    S.get_or_init(|| {
-        let (host, port) = start(
-            || {
-                Mysql::default()
-                    .with_name("docker.io/library/mysql")
-                    .with_tag("8.4")
-                    .with_container_name("smeltd-test-mysql")
-            },
-            3306,
-        );
-        Server {
-            connection: json!({ "name": "my", "type": "mysql", "host": host, "port": port,
-                "database": "test", "user": "root", "sslmode": "disable" }),
-        }
-    })
-}
-
-/// The MariaDB 11.4 server (user `root`, no password, database `test`).
-fn mariadb() -> &'static Server {
-    static S: OnceLock<Server> = OnceLock::new();
-    S.get_or_init(|| {
-        let (host, port) = start(
-            || {
-                Mariadb::default()
-                    .with_name("docker.io/library/mariadb")
-                    .with_tag("11.4")
-                    .with_container_name("smeltd-test-mariadb")
-            },
-            3306,
-        );
-        Server {
-            connection: json!({ "name": "maria", "type": "mariadb", "host": host, "port": port,
-                "database": "test", "user": "root", "sslmode": "disable" }),
-        }
-    })
-}
-
-/// The SQL Server 2022 server, logged in as `sa` with the image's public
-/// test password.
-fn sqlserver() -> &'static Server {
-    static S: OnceLock<Server> = OnceLock::new();
-    S.get_or_init(|| {
-        let (host, port) = start(
-            || {
-                MssqlServer::default()
-                    .with_accept_eula()
-                    .with_tag("2022-latest")
-                    .with_container_name("smeltd-test-mssql")
-            },
-            1433,
-        );
-        Server {
-            connection: json!({ "name": "ms", "type": "sqlserver", "host": host, "port": port,
-                "database": "master", "user": "sa",
-                "password": MssqlServer::DEFAULT_SA_PASSWORD, "sslmode": "require" }),
-        }
-    })
-}
-
-/// Runs the `;`-separated statements of `setup` on `server`.
-async fn setup(server: &Server, setup: &str) {
-    let conn = serde_json::from_value(server.connection.clone()).expect("connection");
-    let db = Database::open(&conn).expect("open");
-    match &db.pool {
-        Pool::Mysql(p) => {
-            for stmt in setup.split(';').filter(|s| !s.trim().is_empty()) {
-                sqlx::raw_sql(sqlx::AssertSqlSafe(stmt.to_owned()))
-                    .execute(p)
-                    .await
-                    .expect(stmt);
-            }
-        }
-        Pool::Sqlserver(p) => {
-            let mut c = p.get().await.expect("connect");
-            for stmt in setup.split(';').filter(|s| !s.trim().is_empty()) {
-                let s = c.simple_query(stmt).await.expect(stmt);
-                let _: Vec<_> = s.into_results().await.expect(stmt);
-            }
-        }
-        _ => unreachable!("mysql or sql server"),
-    }
-    db.close().await;
-}
 
 /// Reads `sql` from `server` with `table_input`.
 async fn read(server: &Server, sql: &str) -> RecordBatch {

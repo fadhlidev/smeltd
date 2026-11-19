@@ -133,6 +133,11 @@ pub(crate) struct Converted {
     pub rejected: Vec<Rejection>,
 }
 
+/// Gives the smeltd type values take on their way into a table column
+/// (and how they land there), from the column and the incoming field;
+/// `None` for a column that can't be written.
+pub(crate) type ColumnType<'a> = dyn Fn(&TableColumn, &Field) -> Option<(ValueType, Target)> + 'a;
+
 impl Plan {
     /// Binds the `picks` to the `table` columns.
     ///
@@ -145,6 +150,25 @@ impl Plan {
         table: &[TableColumn],
         table_name: &str,
         input: &Schema,
+    ) -> Result<Self, Diagnostic> {
+        Self::with_types(picks, table, table_name, input, &|col, _| {
+            kind_of(&col.type_name).map(|(kind, target)| (kind.value_type(), target))
+        })
+    }
+
+    /// As [`Plan::new`], with the smeltd type of each column (and the last
+    /// step to it) given by `of` from the column and the incoming field, or
+    /// `None` for a column that can't be written. Databases other than
+    /// PostgreSQL name their types their own way.
+    ///
+    /// # Errors
+    /// As [`Plan::new`].
+    pub(crate) fn with_types(
+        picks: &[Pick],
+        table: &[TableColumn],
+        table_name: &str,
+        input: &Schema,
+        of: &ColumnType<'_>,
     ) -> Result<Self, Diagnostic> {
         let keys: Vec<bool> = picks.iter().map(|p| p.key).collect();
         let picks: Vec<(usize, &str, KeyPath)> = picks
@@ -167,14 +191,13 @@ impl Plan {
         for ((index, name, at), key) in picks.into_iter().zip(keys) {
             let field = input.field(index);
             let col = find_column(table, name, table_name, field.name(), &at)?;
-            let (kind, target) = kind_of(&col.type_name).ok_or_else(|| {
+            let (ty, target) = of(col, field).ok_or_else(|| {
                 Diagnostic::error(format!(
                     "Column \"{name}\" has the type {}, which can't be written.",
                     col.type_name.to_lowercase()
                 ))
                 .at_path(at.clone())
             })?;
-            let ty = kind.value_type();
             let convert = needs_convert(field.data_type(), types::value_type(field), ty)
                 .then(|| {
                     Converter::new(field.data_type(), ty, None, &Format::default()).map_err(|d| {

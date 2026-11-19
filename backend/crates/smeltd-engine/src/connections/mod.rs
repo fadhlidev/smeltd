@@ -41,4 +41,4 @@ pub use config::{Connection, ConnectionRef, Driver, PoolConfig, SslMode};
 pub use database::{Database, Pool};
 pub use probe::ColumnInfo;
 pub use resolve::file;
-pub use sqlserver::{SqlServerClient, SqlServerPool};
+pub use sqlserver::{Manager as SqlServerManager, SqlServerClient, SqlServerPool};

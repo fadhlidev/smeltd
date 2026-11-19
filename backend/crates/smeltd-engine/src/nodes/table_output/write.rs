@@ -1,5 +1,6 @@
-//! Running `table_output`: one transaction, an optional truncate, and one
-//! binary bulk copy fed batch by batch.
+//! Running `table_output`: one transaction, an optional truncate, and the
+//! records written batch by batch, through a binary bulk copy for
+//! PostgreSQL and insert statements for the other databases.
 
 use bytes::BytesMut;
 use smeltd_core::Diagnostic;
@@ -7,7 +8,9 @@ use sqlx::AssertSqlSafe;
 use sqlx::Connection as _;
 use sqlx::postgres::PgConnection;
 
-use super::{Checked, FieldColumn};
+use super::{Checked, FieldColumn, sql};
+use crate::connections::{Database, Pool};
+use crate::nodes::db_source::{Source, connect_failed, not_read};
 use crate::nodes::postgres::close;
 use crate::nodes::postgres::copy::{failed, table_columns};
 use crate::nodes::postgres::feed::{Feed, Picks};
@@ -65,6 +68,22 @@ impl Writer {
         }
         Ok(())
     }
+
+    /// Writes into the database of a connection: PostgreSQL by copy, the
+    /// others by insert statements.
+    ///
+    /// # Errors
+    /// As [`Self::write_all`], or the database can't be reached.
+    async fn write_to(&self, db: &Database, io: &mut NodeIo) -> Result<(), Diagnostic> {
+        let Pool::Postgres(pool) = &db.pool else {
+            return sql::write(&self.config, &self.picks, db, io).await;
+        };
+        let mut tx = pool.begin().await.map_err(|e| connect_failed(db, e))?;
+        self.write_all(&mut tx, io).await?;
+        tx.commit()
+            .await
+            .map_err(|e| self.failed("Writing to table", &e))
+    }
 }
 
 impl Node for Writer {
@@ -72,20 +91,31 @@ impl Node for Writer {
     /// closes the connection. Any failure leaves the table as it was.
     fn run(self: Box<Self>, mut io: NodeIo) -> NodeFuture {
         Box::pin(async move {
-            let mut conn = self.config.server.connect().await?;
-            let written = async {
-                let mut tx = conn
-                    .begin()
-                    .await
-                    .map_err(|e| self.failed("Writing to table", &e))?;
-                self.write_all(&mut tx, &mut io).await?;
-                tx.commit()
-                    .await
-                    .map_err(|e| self.failed("Writing to table", &e))
+            match &self.config.source {
+                Source::Login(server) => {
+                    let mut conn = server.connect().await?;
+                    let written = async {
+                        let mut tx = conn
+                            .begin()
+                            .await
+                            .map_err(|e| self.failed("Writing to table", &e))?;
+                        self.write_all(&mut tx, &mut io).await?;
+                        tx.commit()
+                            .await
+                            .map_err(|e| self.failed("Writing to table", &e))
+                    }
+                    .await;
+                    close(conn).await;
+                    written
+                }
+                Source::Connection(c) => {
+                    let db = Database::open(c)?;
+                    let written = self.write_to(&db, &mut io).await;
+                    db.close().await;
+                    written
+                }
+                Source::Named(name) => Err(not_read(name)),
             }
-            .await;
-            close(conn).await;
-            written
         })
     }
 }

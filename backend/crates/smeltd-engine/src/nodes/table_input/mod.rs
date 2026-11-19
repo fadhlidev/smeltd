@@ -55,11 +55,12 @@ mod tests;
 
 use schemars::JsonSchema;
 use serde::Deserialize;
-use smeltd_core::{Diagnostic, KeyPath};
+use smeltd_core::Diagnostic;
 
+use super::db_source::{LoginKeys, Source};
 pub use super::postgres::SslMode;
-use super::postgres::{Login, Server, default_port, not_blank};
-use crate::connections::{Connection, ConnectionRef};
+use super::postgres::not_blank;
+use crate::connections::ConnectionRef;
 use crate::pipeline::Node;
 use crate::registry::NodeSpec;
 use read::Reader;
@@ -126,17 +127,6 @@ impl NodeSpec for TableInput {
     }
 }
 
-/// Where the records come from.
-pub(super) enum Source {
-    /// A PostgreSQL server given by its login keys.
-    Login(Box<Server>),
-    /// A connection only named: the definition is checked outside a run,
-    /// which reads the file.
-    Named(String),
-    /// A connection read from its file.
-    Connection(Box<Connection>),
-}
-
 /// The checked config: where to connect and what to run.
 pub(super) struct Checked {
     /// The database.
@@ -152,77 +142,14 @@ pub(super) struct Checked {
 /// The first problem, pointed at its key.
 fn check(c: TableInputConfig) -> Result<Checked, Diagnostic> {
     not_blank("sql", &c.sql)?;
-    let source = match c.connection {
-        Some(conn) => {
-            let login = [
-                ("host", c.host.is_some()),
-                ("port", c.port.is_some()),
-                ("database", c.database.is_some()),
-                ("user", c.user.is_some()),
-                ("password", c.password.is_some()),
-                ("sslmode", c.sslmode.is_some()),
-            ];
-            if let Some((key, _)) = login.iter().find(|(_, given)| *given) {
-                return Err(Diagnostic::error(format!(
-                    "\"{key}\" can't be given with \"connection\": the connection says where to connect."
-                ))
-                .at_path(KeyPath::root().key(*key)));
-            }
-            connection(conn)?
-        }
-        None => {
-            let host = needed("host", c.host.as_deref())?;
-            let database = needed("database", c.database.as_deref())?;
-            let user = needed("user", c.user.as_deref())?;
-            Source::Login(Box::new(
-                Login {
-                    host,
-                    port: c.port.unwrap_or_else(default_port),
-                    database,
-                    user,
-                    password: c.password.as_deref(),
-                    sslmode: c.sslmode.unwrap_or_default(),
-                }
-                .check()?,
-            ))
-        }
+    let login = LoginKeys {
+        host: c.host.as_deref(),
+        port: c.port,
+        database: c.database.as_deref(),
+        user: c.user.as_deref(),
+        password: c.password.as_deref(),
+        sslmode: c.sslmode,
     };
+    let source = Source::check(c.connection, login)?;
     Ok(Checked { source, sql: c.sql })
-}
-
-/// The source of a `connection` key, its keys checked.
-///
-/// # Errors
-/// The first problem of a read connection, at its key under `connection`.
-fn connection(conn: ConnectionRef) -> Result<Source, Diagnostic> {
-    match conn {
-        ConnectionRef::Named(name) => Ok(Source::Named(name)),
-        ConnectionRef::Resolved(conn) => {
-            if let Some(p) = conn.problems().into_iter().next() {
-                let mut at = KeyPath::root().key("connection");
-                for part in p.key.split('.') {
-                    at = at.key(part);
-                }
-                return Err(
-                    Diagnostic::error(format!("{}: {}", conn.label(), p.message)).at_path(at),
-                );
-            }
-            Ok(Source::Connection(conn))
-        }
-    }
-}
-
-/// The value of login key `key`, which must be given and not blank.
-///
-/// # Errors
-/// The key is missing or blank, pointed at it.
-fn needed<'a>(key: &str, value: Option<&'a str>) -> Result<&'a str, Diagnostic> {
-    let value = value.ok_or_else(|| {
-        Diagnostic::error(format!(
-            "\"{key}\" is missing. Give \"connection\", or \"host\", \"database\" and \"user\"."
-        ))
-        .at_path(KeyPath::root().key(key))
-    })?;
-    not_blank(key, value)?;
-    Ok(value)
 }

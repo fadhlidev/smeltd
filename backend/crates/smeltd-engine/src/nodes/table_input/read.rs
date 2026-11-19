@@ -7,8 +7,9 @@ use sqlx::Statement as _;
 use sqlx::postgres::PgConnection;
 use sqlx::{AssertSqlSafe, Executor as _, SqlSafeStr as _};
 
-use super::{Checked, Source, mssql, sqlx_read};
+use super::{Checked, mssql, sqlx_read};
 use crate::connections::{Database, Pool};
+use crate::nodes::db_source::{Source, connect_failed, not_read};
 use crate::nodes::postgres::close;
 use crate::nodes::postgres::columns::Columns;
 use crate::pipeline::{BATCH_ROWS, Node, NodeFuture, NodeIo};
@@ -90,11 +91,6 @@ impl Reader {
     }
 }
 
-/// The problem for a database that can't be reached.
-fn connect_failed(db: &Database, e: impl std::fmt::Display) -> Diagnostic {
-    db.fail("Could not connect to the database", e)
-}
-
 impl Node for Reader {
     /// Connects, sends every row of the query, and closes the connection.
     fn run(self: Box<Self>, mut io: NodeIo) -> NodeFuture {
@@ -112,10 +108,7 @@ impl Node for Reader {
                     db.close().await;
                     sent
                 }
-                Source::Named(name) => Err(Diagnostic::error(format!(
-                    "connection \"{name}\" wasn't read: run the pipeline from its project."
-                ))
-                .at_path(KeyPath::root().key("connection"))),
+                Source::Named(name) => Err(not_read(name)),
             }
         })
     }

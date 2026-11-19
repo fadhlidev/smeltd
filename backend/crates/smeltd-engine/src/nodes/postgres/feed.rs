@@ -24,7 +24,7 @@ pub(crate) struct Picks {
 
 impl Picks {
     /// The picks for incoming fields `schema`.
-    fn for_schema(&self, schema: &SchemaRef) -> Vec<Pick> {
+    pub(crate) fn for_schema(&self, schema: &SchemaRef) -> Vec<Pick> {
         if !self.rest {
             return self.listed.clone();
         }
