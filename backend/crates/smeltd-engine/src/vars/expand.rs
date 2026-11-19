@@ -1,5 +1,6 @@
 //! Applies a [`RunContext`] to a definition: resolves parameters, then
-//! replaces every `${...}` in step configs.
+//! replaces every `${...}` in step configs and puts in the connection
+//! files they name.
 
 use std::collections::BTreeMap;
 
@@ -98,6 +99,19 @@ pub(crate) fn prepare(def: &Definition, ctx: &RunContext) -> Result<Prepared, Di
                     at: &at,
                 };
                 expand_config(&mut n.config, &step, &mut lookup, &mut problems);
+                let at = crate::connections::resolve::At {
+                    id: &n.id,
+                    what: "Node",
+                    path: at.clone().key(crate::connections::resolve::KEY),
+                };
+                let dir = ctx.project_dir.as_deref();
+                crate::connections::resolve::resolve(
+                    &mut n.config,
+                    dir,
+                    &at,
+                    &mut lookup,
+                    &mut problems,
+                );
             }
         }
         Definition::Workflow(w) => {
@@ -109,6 +123,19 @@ pub(crate) fn prepare(def: &Definition, ctx: &RunContext) -> Result<Prepared, Di
                     at: &at,
                 };
                 expand_config(&mut t.config, &step, &mut lookup, &mut problems);
+                let at = crate::connections::resolve::At {
+                    id: &t.id,
+                    what: "Task",
+                    path: at.clone().key(crate::connections::resolve::KEY),
+                };
+                let dir = ctx.project_dir.as_deref();
+                crate::connections::resolve::resolve(
+                    &mut t.config,
+                    dir,
+                    &at,
+                    &mut lookup,
+                    &mut problems,
+                );
             }
         }
     }

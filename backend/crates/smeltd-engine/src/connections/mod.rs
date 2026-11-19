@@ -1,0 +1,33 @@
+//! Connections: the databases nodes reach by name. A project keeps one file
+//! per database in `connections/<name>.yaml`; a node says
+//! `connection: <name>` instead of repeating the login keys.
+//!
+//! ```yaml
+//! # connections/shop.yaml
+//! type: postgres            # postgres, mysql, mariadb, sqlite, sqlserver
+//! host: db.internal
+//! port: 5432                # default per type
+//! database: shop            # for sqlite: the database file
+//! user: etl
+//! password: ${secret:SHOP_DB}
+//! sslmode: require          # disable, allow, prefer (default), require,
+//!                           # verify-ca, verify-full
+//! options:                  # driver settings, see `Connection::options`
+//!   statement_timeout: "30000"
+//! pool:
+//!   max: 10                 # connections open at once (default 10)
+//!   min: 0                  # kept open when idle (default 0)
+//!   acquire_timeout: 30     # seconds to wait for a free one (default 30)
+//!   idle_timeout: 600       # seconds an idle one stays open (default 600)
+//! ```
+//!
+//! The run reads the file while it fills in `${...}` references
+//! ([`resolve`]), so references inside it work as in the pipeline and
+//! secret values are hidden from every message. A node then gets the whole
+//! connection under its `connection` key.
+
+mod check;
+mod config;
+pub(crate) mod resolve;
+
+pub use config::{Connection, ConnectionRef, Driver, PoolConfig, SslMode};

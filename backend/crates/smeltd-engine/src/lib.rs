@@ -7,6 +7,7 @@
 //! `${...}` references their values, and this file holds the entry point.
 
 pub mod condition;
+pub mod connections;
 pub mod nodes;
 pub mod pipeline;
 pub mod registry;

@@ -13,6 +13,7 @@
 //! in step configs. [`fmt`] rewrites a file in canonical form; [`version`]
 //! upgrades files written in older formats.
 
+pub mod connection;
 pub mod env_file;
 pub mod fmt;
 mod graph;
