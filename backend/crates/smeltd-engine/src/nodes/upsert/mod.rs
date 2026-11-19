@@ -1,16 +1,11 @@
-//! `upsert`: inserts the incoming records into a PostgreSQL
+//! `upsert`: inserts the incoming records into a database
 //! table, or updates the rows their keys already match.
 //!
 //! ```yaml
 //! - id: upsert
 //!   type: upsert
-//!   host: db.internal
-//!   port: 5432                    # default 5432
-//!   database: shop
-//!   user: etl
-//!   password: ${secret:SHOP_DB}   # never written in the file itself
-//!   sslmode: require              # as for table_input
-//!   schema: sales                 # optional; else the server's search path
+//!   connection: shop              # connections/shop.yaml, any database
+//!   schema: sales                 # optional; else the connection's own
 //!   table: customers
 //!   keys:                         # fields matching rows, by column
 //!     - name: id
@@ -19,10 +14,13 @@
 //!     - name: name
 //!   update: true                  # update matched rows (default true);
 //!                                 # false only inserts new keys
-//! ```
+//! ```//!
+//! Instead of `connection`, the login keys of a PostgreSQL server can be
+//! given (`host`, `port`, `database`, `user`, `password`, `sslmode`, as for
+//! `table_input`); never both.
 //!
-//! The whole run is one transaction: records stream into a temporary
-//! stage table through one binary bulk copy, then one `MERGE` inserts the
+//! On PostgreSQL (15 or later) the whole run is one transaction: records
+//! stream into a temporary stage table through one binary bulk copy, then one `MERGE` inserts the
 //! keys the table lacks and updates the rows it has. Records sharing a key
 //! count once, the last one winning, as if applied in order. Either every
 //! record is applied when the run ends or (on any failure) none is.
@@ -32,7 +30,11 @@
 //! (null) key, goes down the error link (`bad_value`, `null_key`), or
 //! fails the node when there is none. Columns left out keep their value
 //! on update and get their default on insert. The records applied are
-//! sent on unchanged. Needs PostgreSQL 15 or later.
+//! sent on unchanged.
+//!
+//! On MySQL, MariaDB, SQLite and SQL Server the records go into temporary
+//! tables through insert statements instead, then plain statements apply
+//! the last record of each key, all in one transaction too.
 
 #[cfg(test)]
 mod tests;
@@ -41,9 +43,11 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use smeltd_core::Diagnostic;
 
+use super::db_source::LoginKeys;
+use super::postgres::SslMode;
 use super::postgres::fields::FieldColumn;
-use super::postgres::keyed::{Action, Keyed, KeyedWriter, check_keys};
-use super::postgres::{Login, SslMode, TableRef, default_port};
+use super::postgres::keyed::{Action, Keyed, KeyedWriter};
+use crate::connections::ConnectionRef;
 use crate::pipeline::Node;
 use crate::registry::NodeSpec;
 
@@ -59,23 +63,31 @@ pub struct Upsert;
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UpsertConfig {
-    /// Host name or address of the database server.
-    pub host: String,
-    /// Port the server listens on.
-    #[serde(default = "default_port")]
-    pub port: u16,
-    /// Database to connect to.
-    pub database: String,
-    /// User to log in as.
-    pub user: String,
+    /// The database to change: the name of a connection file in the
+    /// project's `connections/` folder. Leave out to give the login keys of
+    /// a PostgreSQL server instead.
+    #[serde(default)]
+    pub connection: Option<ConnectionRef>,
+    /// Host name or address of the PostgreSQL server (without `connection`).
+    #[serde(default)]
+    pub host: Option<String>,
+    /// Port the server listens on; 5432 when left out.
+    #[serde(default)]
+    pub port: Option<u16>,
+    /// Database to connect to (without `connection`).
+    #[serde(default)]
+    pub database: Option<String>,
+    /// User to log in as (without `connection`).
+    #[serde(default)]
+    pub user: Option<String>,
     /// Password of `user`. Give it as `${secret:NAME}`, never as plain text.
     /// Leave out when the server needs none.
     #[serde(default)]
     pub password: Option<String>,
-    /// Whether and how the connection is encrypted.
+    /// Whether and how the connection is encrypted; `prefer` when left out.
     #[serde(default)]
-    pub sslmode: SslMode,
-    /// Schema the table is in; the server's search path when left out.
+    pub sslmode: Option<SslMode>,
+    /// Schema the table is in; the connection's own when left out.
     #[serde(default)]
     pub schema: Option<String>,
     /// Table to change. It must exist.
@@ -96,6 +108,7 @@ impl std::fmt::Debug for UpsertConfig {
     /// Shows every key but the password, which reads `***` when set.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("UpsertConfig")
+            .field("connection", &self.connection)
             .field("host", &self.host)
             .field("port", &self.port)
             .field("database", &self.database)
@@ -122,27 +135,26 @@ impl NodeSpec for Upsert {
     }
 }
 
-/// Checks the login keys, the table name and the field lists.
+/// Checks where to connect, the table name and the field lists.
 ///
 /// # Errors
 /// The first problem, pointed at its key.
 fn check(c: UpsertConfig) -> Result<Keyed, Diagnostic> {
-    let server = Login {
-        host: &c.host,
+    let login = LoginKeys {
+        host: c.host.as_deref(),
         port: c.port,
-        database: &c.database,
-        user: &c.user,
+        database: c.database.as_deref(),
+        user: c.user.as_deref(),
         password: c.password.as_deref(),
         sslmode: c.sslmode,
-    }
-    .check()?;
-    let table = TableRef::check(c.schema.as_deref(), &c.table)?;
-    check_keys(&c.keys, c.fields.as_deref())?;
-    Ok(Keyed {
-        server,
-        table,
-        action: Action::Upsert { update: c.update },
-        keys: c.keys,
-        fields: c.fields,
-    })
+    };
+    Keyed::check(
+        c.connection,
+        login,
+        c.schema,
+        c.table,
+        c.keys,
+        c.fields,
+        Action::Upsert { update: c.update },
+    )
 }

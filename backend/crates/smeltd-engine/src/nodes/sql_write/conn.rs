@@ -132,6 +132,35 @@ impl Conn {
         Ok(())
     }
 
+    /// Runs `sql`, a query of one integer and no parameters, for `table`.
+    ///
+    /// # Errors
+    /// The database refuses it.
+    pub(crate) async fn count(&mut self, sql: &str, table: &Table) -> Result<i64, Diagnostic> {
+        let failed = |e: &dyn std::fmt::Display| table.failed("Matching keys in table", e);
+        match self {
+            Self::Mysql(c) => sqlx::query_scalar(AssertSqlSafe(sql.to_owned()))
+                .fetch_one(&mut **c)
+                .await
+                .map_err(|e| failed(&e)),
+            Self::Sqlite(c) => sqlx::query_scalar(AssertSqlSafe(sql.to_owned()))
+                .fetch_one(&mut **c)
+                .await
+                .map_err(|e| failed(&e)),
+            Self::Sqlserver(c) => {
+                let row = c
+                    .simple_query(sql)
+                    .await
+                    .map_err(|e| failed(&e))?
+                    .into_row()
+                    .await
+                    .map_err(|e| failed(&e))?;
+                // COUNT(*) is an int on SQL Server.
+                Ok(row.and_then(|r| r.get::<i32, _>(0)).map_or(0, i64::from))
+            }
+        }
+    }
+
     /// The columns of `table`, in order, as the database names their types.
     ///
     /// # Errors

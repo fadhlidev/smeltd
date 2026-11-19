@@ -1,16 +1,11 @@
-//! `update`: updates the rows of a PostgreSQL table matched by
+//! `update`: updates the rows of a database table matched by
 //! the keys of the incoming records.
 //!
 //! ```yaml
 //! - id: update
 //!   type: update
-//!   host: db.internal
-//!   port: 5432                    # default 5432
-//!   database: shop
-//!   user: etl
-//!   password: ${secret:SHOP_DB}   # never written in the file itself
-//!   sslmode: require              # as for table_input
-//!   schema: sales                 # optional; else the server's search path
+//!   connection: shop              # connections/shop.yaml, any database
+//!   schema: sales                 # optional; else the connection's own
 //!   table: customers
 //!   keys:                         # fields matching rows, by column
 //!     - name: id
@@ -18,10 +13,13 @@
 //!   fields:                       # optional; default: every other field
 //!     - name: name
 //!   missing: ignore               # key matching no row: ignore | fail
-//! ```
+//! ```//!
+//! Instead of `connection`, the login keys of a PostgreSQL server can be
+//! given (`host`, `port`, `database`, `user`, `password`, `sslmode`, as for
+//! `table_input`); never both.
 //!
-//! The whole run is one transaction: records stream into a temporary
-//! stage table through one binary bulk copy, then one `MERGE` updates the
+//! On PostgreSQL (15 or later) the whole run is one transaction: records
+//! stream into a temporary stage table through one binary bulk copy, then one `MERGE` updates the
 //! matched rows. Records sharing a key count once, the last one winning.
 //! A key matching no row is skipped, or with `missing: fail` fails the run
 //! before anything changes. Columns left out keep their value.
@@ -29,8 +27,11 @@
 //! Values are converted as `table_output` converts them; a record with a
 //! value that doesn't convert, or an empty (null) key, goes down the error
 //! link (`bad_value`, `null_key`), or fails the node when there is none.
-//! The records applied are sent on unchanged. Needs PostgreSQL 15 or
-//! later.
+//! The records applied are sent on unchanged.
+//!
+//! On MySQL, MariaDB, SQLite and SQL Server the records go into temporary
+//! tables through insert statements instead, then plain statements apply
+//! the last record of each key, all in one transaction too.
 
 #[cfg(test)]
 mod tests;
@@ -39,9 +40,11 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use smeltd_core::Diagnostic;
 
+use super::db_source::LoginKeys;
+use super::postgres::SslMode;
 use super::postgres::fields::FieldColumn;
-use super::postgres::keyed::{Action, Keyed, KeyedWriter, Missing, check_keys};
-use super::postgres::{Login, SslMode, TableRef, default_port};
+use super::postgres::keyed::{Action, Keyed, KeyedWriter, Missing};
+use crate::connections::ConnectionRef;
 use crate::pipeline::Node;
 use crate::registry::NodeSpec;
 
@@ -52,23 +55,31 @@ pub struct Update;
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UpdateConfig {
-    /// Host name or address of the database server.
-    pub host: String,
-    /// Port the server listens on.
-    #[serde(default = "default_port")]
-    pub port: u16,
-    /// Database to connect to.
-    pub database: String,
-    /// User to log in as.
-    pub user: String,
+    /// The database to change: the name of a connection file in the
+    /// project's `connections/` folder. Leave out to give the login keys of
+    /// a PostgreSQL server instead.
+    #[serde(default)]
+    pub connection: Option<ConnectionRef>,
+    /// Host name or address of the PostgreSQL server (without `connection`).
+    #[serde(default)]
+    pub host: Option<String>,
+    /// Port the server listens on; 5432 when left out.
+    #[serde(default)]
+    pub port: Option<u16>,
+    /// Database to connect to (without `connection`).
+    #[serde(default)]
+    pub database: Option<String>,
+    /// User to log in as (without `connection`).
+    #[serde(default)]
+    pub user: Option<String>,
     /// Password of `user`. Give it as `${secret:NAME}`, never as plain text.
     /// Leave out when the server needs none.
     #[serde(default)]
     pub password: Option<String>,
-    /// Whether and how the connection is encrypted.
+    /// Whether and how the connection is encrypted; `prefer` when left out.
     #[serde(default)]
-    pub sslmode: SslMode,
-    /// Schema the table is in; the server's search path when left out.
+    pub sslmode: Option<SslMode>,
+    /// Schema the table is in; the connection's own when left out.
     #[serde(default)]
     pub schema: Option<String>,
     /// Table to change. It must exist.
@@ -88,6 +99,7 @@ impl std::fmt::Debug for UpdateConfig {
     /// Shows every key but the password, which reads `***` when set.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("UpdateConfig")
+            .field("connection", &self.connection)
             .field("host", &self.host)
             .field("port", &self.port)
             .field("database", &self.database)
@@ -114,27 +126,26 @@ impl NodeSpec for Update {
     }
 }
 
-/// Checks the login keys, the table name and the field lists.
+/// Checks where to connect, the table name and the field lists.
 ///
 /// # Errors
 /// The first problem, pointed at its key.
 fn check(c: UpdateConfig) -> Result<Keyed, Diagnostic> {
-    let server = Login {
-        host: &c.host,
+    let login = LoginKeys {
+        host: c.host.as_deref(),
         port: c.port,
-        database: &c.database,
-        user: &c.user,
+        database: c.database.as_deref(),
+        user: c.user.as_deref(),
         password: c.password.as_deref(),
         sslmode: c.sslmode,
-    }
-    .check()?;
-    let table = TableRef::check(c.schema.as_deref(), &c.table)?;
-    check_keys(&c.keys, c.fields.as_deref())?;
-    Ok(Keyed {
-        server,
-        table,
-        action: Action::Update(c.missing),
-        keys: c.keys,
-        fields: c.fields,
-    })
+    };
+    Keyed::check(
+        c.connection,
+        login,
+        c.schema,
+        c.table,
+        c.keys,
+        c.fields,
+        Action::Update(c.missing),
+    )
 }

@@ -1,27 +1,31 @@
 //! Tests of the keyed runner: statements, key lists, picks.
 
 use super::*;
-use crate::nodes::postgres::Login;
+use crate::nodes::db_source::LoginKeys;
 
 /// A keyed config on table `t` keyed by `id`, writing `name`.
 fn keyed(action: Action) -> Keyed {
-    let server = Login {
-        host: "db",
-        port: 5432,
-        database: "d",
-        user: "u",
-        password: None,
-        sslmode: crate::nodes::postgres::SslMode::Disable,
-    }
-    .check()
-    .expect("login");
-    Keyed {
-        server,
-        table: TableRef::check(None, "t").expect("table"),
-        keys: Vec::new(),
-        fields: None,
+    let login = LoginKeys {
+        host: Some("db"),
+        database: Some("d"),
+        user: Some("u"),
+        ..LoginKeys::default()
+    };
+    let mut k = Keyed::check(
+        None,
+        login,
+        None,
+        "t".to_owned(),
+        vec![FieldColumn {
+            name: "id".to_owned(),
+            column: None,
+        }],
+        None,
         action,
-    }
+    )
+    .expect("keyed");
+    k.keys = Vec::new();
+    k
 }
 
 /// Each action makes its own clauses; the source keeps the last

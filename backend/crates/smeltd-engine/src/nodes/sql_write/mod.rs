@@ -4,13 +4,20 @@
 //!
 //! PostgreSQL writes go through its binary copy instead (see `postgres`).
 
+mod apply;
 mod bind;
 mod conn;
+mod keyed;
+#[cfg(test)]
+mod keyed_server_tests;
+#[cfg(test)]
+mod keyed_tests;
 #[cfg(test)]
 mod tests;
 
 use arrow_schema::Field;
 
+pub(crate) use apply::apply_keyed;
 pub(crate) use conn::{Conn, InsertCache, Table};
 
 use crate::dialect::Dialect;

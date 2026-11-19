@@ -1,11 +1,12 @@
 //! The runner shared by the nodes that change rows by key (`upsert`,
 //! `update`, `delete`).
 //!
-//! Records stream through one binary bulk copy into a temporary stage
-//! table (columns typed like the target's, plus the order they came in),
-//! and one `MERGE` then applies the whole run to the table, inside one
-//! transaction. Records with the same key collapse to the last one, as if
-//! applied one after another. Needs PostgreSQL 15 or later.
+//! On PostgreSQL, records stream through one binary bulk copy into a
+//! temporary stage table (columns typed like the target's, plus the order
+//! they came in), and one `MERGE` then applies the whole run to the table,
+//! inside one transaction. Records with the same key collapse to the last
+//! one, as if applied one after another. Needs PostgreSQL 15 or later.
+//! Other databases stage through insert statements (see `sql_write`).
 
 use bytes::BytesMut;
 use schemars::JsonSchema;
@@ -17,7 +18,10 @@ use sqlx::{AssertSqlSafe, Connection as _};
 use super::copy::{failed, table_columns};
 use super::feed::{Feed, Picks};
 use super::fields::{FieldColumn, check_fields};
-use super::{Server, TableRef, close, quote};
+use super::{TableRef, close, quote};
+use crate::connections::{ConnectionRef, Database, Pool};
+use crate::nodes::db_source::{LoginKeys, Source, connect_failed, not_read};
+use crate::nodes::sql_write;
 use crate::pipeline::{Node, NodeFuture, NodeIo};
 
 /// Name of the stage table (temporary, dropped at commit).
@@ -53,9 +57,14 @@ pub(crate) enum Action {
 
 /// The checked config of a keyed node.
 pub(crate) struct Keyed {
-    /// The server, logged in.
-    pub server: Server,
-    /// The table changed.
+    /// Where to connect.
+    pub source: Source,
+    /// Schema the table is in, as written; the connection's own when
+    /// `None`.
+    pub schema: Option<String>,
+    /// The table changed, as written.
+    pub table_name: String,
+    /// The table changed, quoted for PostgreSQL.
     pub table: TableRef,
     /// Key fields and the columns they match.
     pub keys: Vec<FieldColumn>,
@@ -66,15 +75,43 @@ pub(crate) struct Keyed {
     pub action: Action,
 }
 
+impl Keyed {
+    /// Checks the keys every keyed node takes: where to connect, the
+    /// table, and the key and field lists (`fields` is `None` for
+    /// `delete`).
+    ///
+    /// # Errors
+    /// The first problem, pointed at its key.
+    pub(crate) fn check(
+        connection: Option<ConnectionRef>,
+        login: LoginKeys<'_>,
+        schema: Option<String>,
+        table_name: String,
+        keys: Vec<FieldColumn>,
+        fields: Option<Vec<FieldColumn>>,
+        action: Action,
+    ) -> Result<Self, Diagnostic> {
+        let source = Source::check(connection, login)?;
+        let table = TableRef::check(schema.as_deref(), &table_name)?;
+        check_keys(&keys, fields.as_deref())?;
+        Ok(Self {
+            source,
+            schema,
+            table_name,
+            table,
+            keys,
+            fields,
+            action,
+        })
+    }
+}
+
 /// Checks the `keys` list and the `fields` list (which can't write a key
 /// column again).
 ///
 /// # Errors
 /// The first problem, pointed at it.
-pub(crate) fn check_keys(
-    keys: &[FieldColumn],
-    fields: Option<&[FieldColumn]>,
-) -> Result<(), Diagnostic> {
+fn check_keys(keys: &[FieldColumn], fields: Option<&[FieldColumn]>) -> Result<(), Diagnostic> {
     if keys.is_empty() {
         return Err(
             Diagnostic::error("\"keys\" lists no field.").at_path(KeyPath::root().key("keys"))
@@ -90,9 +127,9 @@ pub(crate) fn check_keys(
 /// Runnable keyed node.
 pub(crate) struct KeyedWriter {
     /// Checked config.
-    config: Keyed,
+    pub(crate) config: Keyed,
     /// Fields to write to the stage: keys first.
-    picks: Picks,
+    pub(crate) picks: Picks,
 }
 
 impl KeyedWriter {
@@ -130,10 +167,7 @@ impl KeyedWriter {
         }
         let names = Names::new(feed.written(), c.keys.len());
         if matches!(c.action, Action::Update(_)) && names.rest.is_empty() {
-            return Err(Diagnostic::error(
-                "There is nothing to update: the records carry only the key fields.",
-            )
-            .at_path(KeyPath::root().key("fields")));
+            return Err(nothing_to_update());
         }
         // Named like the target, so a failed copy reads as a failed write.
         let stage = TableRef {
@@ -195,21 +229,50 @@ impl KeyedWriter {
             .fetch_one(&mut *conn)
             .await
             .map_err(|e| failed(&c.table, "Matching keys in table", &e))?;
-        if missing == 0 {
-            return Ok(());
-        }
-        let noun = if missing == 1 {
-            "key matches"
-        } else {
-            "keys match"
-        };
-        Err(Diagnostic::error(format!(
-            "{missing} {noun} no row in table \"{}\"; nothing was changed.",
-            c.table.name
-        ))
-        .with_detail("Set \"missing: ignore\" to skip records without a row.")
-        .at_path(KeyPath::root().key("missing")))
+        no_missing(missing, &c.table.name)
     }
+
+    /// Stages and applies every incoming record on a `connection` to `db`.
+    ///
+    /// # Errors
+    /// As [`Self::apply_all`], or no connection to be had.
+    async fn apply_to(&self, db: &Database, io: &mut NodeIo) -> Result<(), Diagnostic> {
+        let Pool::Postgres(pool) = &db.pool else {
+            return sql_write::apply_keyed(&self.config, &self.picks, db, io).await;
+        };
+        let mut tx = pool.begin().await.map_err(|e| connect_failed(db, e))?;
+        self.apply_all(&mut tx, io).await?;
+        tx.commit()
+            .await
+            .map_err(|e| failed(&self.config.table, "Writing to table", &e))
+    }
+}
+
+/// The failure of an `update` whose records carry only key fields.
+pub(crate) fn nothing_to_update() -> Diagnostic {
+    Diagnostic::error("There is nothing to update: the records carry only the key fields.")
+        .at_path(KeyPath::root().key("fields"))
+}
+
+/// Fails when `missing` keys (counted by the database) match no row of
+/// `table` (as written in messages).
+///
+/// # Errors
+/// The count, pointed at `missing`, when not zero.
+pub(crate) fn no_missing(missing: i64, table: &str) -> Result<(), Diagnostic> {
+    if missing == 0 {
+        return Ok(());
+    }
+    let noun = if missing == 1 {
+        "key matches"
+    } else {
+        "keys match"
+    };
+    Err(Diagnostic::error(format!(
+        "{missing} {noun} no row in table \"{table}\"; nothing was changed."
+    ))
+    .with_detail("Set \"missing: ignore\" to skip records without a row.")
+    .at_path(KeyPath::root().key("missing")))
 }
 
 /// Quoted column names of a run.
@@ -288,16 +351,28 @@ impl Node for KeyedWriter {
     /// closes the connection. Any failure leaves the table as it was.
     fn run(self: Box<Self>, mut io: NodeIo) -> NodeFuture {
         Box::pin(async move {
-            let mut conn = self.config.server.connect().await?;
-            let done = async {
-                let fail = |e: sqlx::Error| failed(&self.config.table, "Writing to table", &e);
-                let mut tx = conn.begin().await.map_err(fail)?;
-                self.apply_all(&mut tx, &mut io).await?;
-                tx.commit().await.map_err(fail)
+            match &self.config.source {
+                Source::Login(server) => {
+                    let mut conn = server.connect().await?;
+                    let done = async {
+                        let fail =
+                            |e: sqlx::Error| failed(&self.config.table, "Writing to table", &e);
+                        let mut tx = conn.begin().await.map_err(fail)?;
+                        self.apply_all(&mut tx, &mut io).await?;
+                        tx.commit().await.map_err(fail)
+                    }
+                    .await;
+                    close(conn).await;
+                    done
+                }
+                Source::Connection(c) => {
+                    let db = Database::open(c)?;
+                    let done = self.apply_to(&db, &mut io).await;
+                    db.close().await;
+                    done
+                }
+                Source::Named(name) => Err(not_read(name)),
             }
-            .await;
-            close(conn).await;
-            done
         })
     }
 }
