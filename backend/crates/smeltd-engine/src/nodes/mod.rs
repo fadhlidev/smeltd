@@ -23,6 +23,7 @@ mod file_read;
 mod file_write;
 pub mod filter_records;
 pub mod formula;
+pub mod from_result;
 pub mod generate_records;
 pub mod get_system_info;
 pub mod get_variables;
@@ -50,6 +51,7 @@ pub mod table_output;
 pub mod text_file_input;
 pub mod text_file_output;
 mod text_rewrite;
+pub mod to_result;
 pub mod unique_rows;
 pub mod update;
 pub mod upsert;
@@ -76,6 +78,7 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<execute_sql_script::ExecuteSqlScript>()
         .register_node::<filter_records::FilterRecords>()
         .register_node::<formula::Formula>()
+        .register_node::<from_result::FromResult>()
         .register_node::<generate_records::GenerateRecords>()
         .register_node::<get_system_info::GetSystemInfo>()
         .register_node::<get_variables::GetVariables>()
@@ -98,6 +101,7 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<table_output::TableOutput>()
         .register_node::<text_file_input::TextFileInput>()
         .register_node::<text_file_output::TextFileOutput>()
+        .register_node::<to_result::ToResult>()
         .register_node::<unique_rows::UniqueRowsHash>()
         .register_node::<unique_rows::UniqueRowsSorted>()
         .register_node::<update::Update>()

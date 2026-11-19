@@ -156,6 +156,38 @@ async fn pipelines_pass_records_on() {
     assert_eq!(steps(&r)[3], ("t", Succeeded, Some(4)));
 }
 
+/// The built-in result nodes: `to_result` keeps records for the next task,
+/// whose `from_result` reads them back with the fields it asks for.
+#[tokio::test]
+async fn result_nodes_pass_records_between_pipelines() {
+    let dir = temp_dir("result-nodes");
+    pipeline_file(
+        &dir,
+        "make.pipeline.yaml",
+        "[{ id: g, type: generate_records, limit: 5,
+            fields: [{ name: id, type: integer, value: 1 }, { name: s, value: x }] },
+          { id: k, type: to_result }]",
+        "[{ from: g, to: k }]",
+    );
+    pipeline_file(
+        &dir,
+        "read.pipeline.yaml",
+        "[{ id: r, type: from_result, fields: [{ name: s, type: string }] },
+          { id: l, type: write_to_log }]",
+        "[{ from: r, to: l }]",
+    );
+    let def = workflow(
+        "[{ id: s, type: start }, { id: a, type: run_pipeline, pipeline: make.pipeline.yaml },
+          { id: b, type: run_pipeline, pipeline: read.pipeline.yaml }]",
+        "[{ from: s, to: a }, { from: a, to: b }]",
+    );
+    let r = go_with(&def, &ctx().with_definition_dir(&dir)).await;
+    assert_eq!(r.status, RunStatus::Succeeded, "{r:?}");
+    assert_eq!(r.steps[1].records_out, 5, "kept by to_result");
+    assert_eq!(r.steps[2].records_in, 5, "read back by from_result");
+    assert_eq!(r.steps[2].records_out, 5);
+}
+
 /// With `for_each_record`, each pipeline run sees only its record, and the
 /// results of every run are combined for the next task.
 #[tokio::test]

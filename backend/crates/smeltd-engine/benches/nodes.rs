@@ -43,6 +43,7 @@ fn case(ty: &'static str, config: Value) -> Case {
 fn transforms() -> Vec<Case> {
     vec![
         case("dummy", json!({})),
+        case("to_result", json!({})),
         case(
             "filter_records",
             json!({ "condition": { "field": "qty", "op": "gt", "value": 4 } }),
