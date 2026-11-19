@@ -60,6 +60,9 @@ pub struct RunContext {
     /// Values set by steps during the run, shared by every clone of this
     /// context so later steps see them. Highest priority after built-ins.
     set: Arc<Mutex<BTreeMap<String, Value>>>,
+    /// Workflow files being run by `run_workflow`, outermost first, so a
+    /// workflow that runs itself is caught.
+    workflows: Vec<PathBuf>,
 }
 
 impl Default for RunContext {
@@ -84,6 +87,7 @@ impl RunContext {
             definition_dir: None,
             secrets: Secrets::new(std::env::vars(), None),
             set: Arc::default(),
+            workflows: Vec::new(),
         }
         .with_process_env(std::env::vars())
     }
@@ -161,6 +165,18 @@ impl RunContext {
             ))
             .with_detail("relative file name without a base folder")),
         }
+    }
+
+    /// This context with `file` added to the workflow files being run.
+    #[must_use]
+    pub(crate) fn running_workflow(mut self, file: PathBuf) -> Self {
+        self.workflows.push(file);
+        self
+    }
+
+    /// Whether `file` is already being run by `run_workflow` in this run.
+    pub(crate) fn is_running_workflow(&self, file: &Path) -> bool {
+        self.workflows.iter().any(|f| f == file)
     }
 
     /// Sets the start time (tests: makes `${today}` predictable).
@@ -250,6 +266,15 @@ mod tests {
         assert!(why("a-b").contains("isn't a variable name"));
         assert!(why("").contains("isn't a variable name"));
         assert!(why("SMELTD_X").contains("kept for smeltd"));
+    }
+
+    /// Workflow files added along the way are found again; others aren't.
+    #[test]
+    fn tracks_running_workflows() {
+        let c = ctx().running_workflow("/a.yaml".into());
+        assert!(c.is_running_workflow(Path::new("/a.yaml")));
+        assert!(!c.is_running_workflow(Path::new("/b.yaml")));
+        assert!(!ctx().is_running_workflow(Path::new("/a.yaml")));
     }
 
     /// Relative files start at the definition's folder, else the project's.

@@ -83,7 +83,10 @@ struct Env {
     cancel: CancellationToken,
 }
 
-/// Runs `w` and returns one report per task in file order, plus the run status.
+/// Runs `w` from its start task, which receives `input`, and returns one
+/// report per task in file order, the run status, and the result the run
+/// ends with: the results of every task run that succeeded without an edge
+/// leading on (branch ends), combined in the order they ended.
 ///
 /// # Errors
 /// [`Error::InvalidDefinition`] if a task can't be built from its config.
@@ -94,7 +97,8 @@ pub(crate) async fn execute(
     ctx: &RunContext,
     cancel: &CancellationToken,
     ready: &Prepared,
-) -> Result<(Vec<StepReport>, RunStatus)> {
+    input: Arc<TaskResult>,
+) -> Result<(Vec<StepReport>, RunStatus, TaskResult)> {
     let env = Arc::new(Env {
         tasks: build(registry, w)?,
         registry: Arc::new(registry.clone()),
@@ -104,7 +108,8 @@ pub(crate) async fn execute(
     let mut tally: Vec<Tally> = w.tasks.iter().map(|_| Tally::default()).collect();
     let mut running = Running::default();
     let mut unhandled = false;
-    running.start(&env, w, start_task(w), Arc::default());
+    let mut ended = TaskResult::default();
+    running.start(&env, w, start_task(w), input);
 
     while let Some((i, mut end)) = running.next().await {
         let t = &w.tasks[i];
@@ -137,6 +142,9 @@ pub(crate) async fn execute(
                 }
             }
             unhandled |= failed && !fired;
+            if !failed && !fired {
+                ended.append(Arc::unwrap_or_clone(next));
+            }
         }
         let s = &mut tally[i];
         s.runs += end.runs;
@@ -161,7 +169,7 @@ pub(crate) async fn execute(
     } else {
         RunStatus::Succeeded
     };
-    Ok((reports, status))
+    Ok((reports, status, ended))
 }
 
 /// Task runs in flight, each tagged with the index of its task.

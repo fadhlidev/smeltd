@@ -89,7 +89,7 @@ impl Task for Running {
 
 /// What the pipeline starts from: the previous task's result, or with
 /// `for_each_record` only the one record of this run (files stay).
-fn input(cx: &TaskContext) -> Arc<TaskResult> {
+pub(super) fn input(cx: &TaskContext) -> Arc<TaskResult> {
     match &cx.record {
         None => Arc::clone(&cx.previous),
         Some(record) => Arc::new(TaskResult {
@@ -101,7 +101,7 @@ fn input(cx: &TaskContext) -> Arc<TaskResult> {
 }
 
 /// Summary and detail of the first problem in `e`.
-fn first_problem(e: &Error) -> (String, String) {
+pub(super) fn first_problem(e: &Error) -> (String, String) {
     match e {
         Error::InvalidDefinition(ds) => ds.first_error().map_or_else(
             || (e.to_string(), e.to_string()),

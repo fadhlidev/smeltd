@@ -357,6 +357,7 @@ mod tests {
                 "abort",
                 "dummy",
                 "run_pipeline",
+                "run_workflow",
                 "set_variables",
                 "start",
                 "success"

@@ -82,7 +82,11 @@ pub async fn run_with(
                 let status = RunReport::status_of(&steps);
                 (steps, status)
             }
-            Definition::Workflow(w) => workflow::execute(registry, w, ctx, cancel, &ready).await?,
+            Definition::Workflow(w) => {
+                let (steps, status, _) =
+                    workflow::execute(registry, w, ctx, cancel, &ready, Arc::default()).await?;
+                (steps, status)
+            }
         };
         let report = RunReport {
             run_id: ctx.run_id.clone(),

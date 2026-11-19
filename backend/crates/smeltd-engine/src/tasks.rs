@@ -1,6 +1,7 @@
 //! Built-in workflow task types.
 
 mod run_pipeline;
+mod run_workflow;
 mod set_variables;
 
 use schemars::JsonSchema;
@@ -8,15 +9,18 @@ use serde::Deserialize;
 use smeltd_core::Diagnostic;
 
 pub use run_pipeline::{RunPipeline, RunPipelineConfig};
+pub use run_workflow::{RunWorkflow, RunWorkflowConfig};
 pub use set_variables::{SetVariables, SetVariablesConfig, Variable};
 
 use crate::registry::{Registry, TaskSpec};
 use crate::workflow::{Task, TaskContext, TaskFuture, TaskResult};
 
-/// `start`: where a workflow begins. Does nothing itself.
+/// `start`: where a workflow begins. Hands on what the workflow was given
+/// (a workflow run by `run_workflow` gets the caller's previous result).
 pub struct Start;
 
-/// `success`: marks a branch as finished well. Does nothing itself.
+/// `success`: marks a branch as finished well. Hands the previous result on,
+/// so a child workflow ending here still returns its records.
 pub struct Success;
 
 /// Config of tasks that take no settings.
@@ -24,23 +28,13 @@ pub struct Success;
 #[serde(deny_unknown_fields)]
 pub struct NoConfig {}
 
-/// Runnable form of tasks that only succeed ([`Start`], [`Success`]).
-struct Nothing;
-
-impl Task for Nothing {
-    /// Succeeds at once with an empty result.
-    fn run(&self, _: TaskContext) -> TaskFuture {
-        Box::pin(async { Ok(TaskResult::default()) })
-    }
-}
-
 impl TaskSpec for Start {
     const TYPE: &'static str = "start";
     type Config = NoConfig;
 
     /// Nothing to set up.
     fn build(_: NoConfig) -> Result<Box<dyn Task>, Diagnostic> {
-        Ok(Box::new(Nothing))
+        Ok(Box::new(PassOn))
     }
 }
 
@@ -50,7 +44,7 @@ impl TaskSpec for Success {
 
     /// Nothing to set up.
     fn build(_: NoConfig) -> Result<Box<dyn Task>, Diagnostic> {
-        Ok(Box::new(Nothing))
+        Ok(Box::new(PassOn))
     }
 }
 
@@ -58,7 +52,8 @@ impl TaskSpec for Success {
 /// branches or hold a place while designing.
 pub struct Dummy;
 
-/// Runnable [`Dummy`].
+/// Runnable form of tasks that only hand the previous result on
+/// ([`Start`], [`Success`], [`Dummy`]).
 struct PassOn;
 
 impl Task for PassOn {
@@ -138,6 +133,7 @@ pub(crate) fn register(r: &mut Registry) {
     r.register_task::<Abort>()
         .register_task::<Dummy>()
         .register_task::<RunPipeline>()
+        .register_task::<RunWorkflow>()
         .register_task::<SetVariables>()
         .register_task::<Start>()
         .register_task::<Success>();
