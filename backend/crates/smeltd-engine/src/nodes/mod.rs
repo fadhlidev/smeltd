@@ -20,7 +20,7 @@ pub mod excel_output;
 pub mod execute_sql_script;
 mod feed;
 mod field_value;
-mod file_read;
+pub(crate) mod file_read;
 mod file_write;
 pub mod filter_records;
 pub mod formula;

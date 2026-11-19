@@ -95,3 +95,71 @@ async fn simple_evaluation_per_record() {
     let r = go_with(&def, &ctx().with_params([("LIM".into(), json!(2))])).await;
     assert_eq!(r.status, RunStatus::Failed, "{r:?}");
 }
+
+/// `file_exists` succeeds (adding the file to the result) only when the
+/// file is there; relative names are taken from the workflow's folder.
+#[tokio::test]
+async fn file_exists_checks_one_file() {
+    let dir = temp_dir("file-exists");
+    std::fs::write(dir.join("in.csv"), "a\n").expect("write");
+    let def = |file: &str| {
+        workflow(
+            &format!("[{{ id: s, type: start }}, {{ id: f, type: file_exists, file: '{file}' }}]"),
+            "[{ from: s, to: f }]",
+        )
+    };
+    let ctx = ctx().with_definition_dir(&dir);
+    let r = go_with(&def("in.csv"), &ctx).await;
+    assert_eq!(r.status, RunStatus::Succeeded, "{r:?}");
+    let r = go_with(&def("nope.csv"), &ctx).await;
+    assert_eq!(r.status, RunStatus::Failed, "{r:?}");
+    let why = &r.steps[1].error.as_ref().expect("problem").summary;
+    assert_eq!(why, "Can't find the file \"nope.csv\".");
+    let r = go_with(&def("missing-dir/in.csv"), &ctx).await;
+    assert_eq!(r.status, RunStatus::Failed, "{r:?}");
+}
+
+/// `files_exist` needs every file, and a pattern needs at least one match;
+/// the files found are added to the result for the next task.
+#[tokio::test]
+async fn files_exist_checks_every_file() {
+    let dir = temp_dir("files-exist");
+    for f in ["a.csv", "b.csv", "c.txt"] {
+        std::fs::write(dir.join(f), "x\n").expect("write");
+    }
+    let def = |files: &str| {
+        workflow(
+            &format!(
+                "[{{ id: s, type: start }}, {{ id: f, type: files_exist, files: {files} }},
+                  {{ id: n, type: expect_files, count: 3 }}]"
+            ),
+            "[{ from: s, to: f }, { from: f, to: n }]",
+        )
+    };
+    let ctx = ctx().with_definition_dir(&dir);
+    let r = go_with(&def("['*.csv', c.txt]"), &ctx).await;
+    assert_eq!(r.status, RunStatus::Succeeded, "{r:?}");
+    let r = go_with(&def("[a.csv, d.csv]"), &ctx).await;
+    assert_eq!(r.status, RunStatus::Failed, "{r:?}");
+    assert_eq!(steps(&r)[1].1, Failed);
+    let why = &r.steps[1].error.as_ref().expect("problem").summary;
+    assert_eq!(why, "Can't find the file \"d.csv\".");
+    let r = go_with(&def("['*.json']"), &ctx).await;
+    assert_eq!(r.status, RunStatus::Failed, "{r:?}");
+}
+
+/// `wait_for` waits the given time, then hands the previous result on; a
+/// cancelled run stops the wait at once.
+#[tokio::test(start_paused = true)]
+async fn wait_for_waits() {
+    let def = workflow(
+        "[{ id: s, type: start }, { id: e, type: emit, rows: 2 }, { id: w, type: wait_for, seconds: 30 },
+          { id: t, type: wait, seconds: 0, for_each_record: true }]",
+        "[{ from: s, to: e }, { from: e, to: w }, { from: w, to: t }]",
+    );
+    let started = tokio::time::Instant::now();
+    let r = go(&def).await;
+    assert_eq!(r.status, RunStatus::Succeeded, "{r:?}");
+    assert!(started.elapsed() >= Duration::from_secs(30));
+    assert_eq!(steps(&r)[3], ("t", Succeeded, Some(2)));
+}

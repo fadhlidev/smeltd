@@ -1,18 +1,22 @@
 //! Built-in workflow task types.
 
+mod files_exist;
 mod run_pipeline;
 mod run_workflow;
 mod set_variables;
 mod simple_evaluation;
+mod wait_for;
 
 use schemars::JsonSchema;
 use serde::Deserialize;
 use smeltd_core::Diagnostic;
 
+pub use files_exist::{FileExists, FileExistsConfig, FilesExist, FilesExistConfig};
 pub use run_pipeline::{RunPipeline, RunPipelineConfig};
 pub use run_workflow::{RunWorkflow, RunWorkflowConfig};
 pub use set_variables::{SetVariables, SetVariablesConfig, Variable};
 pub use simple_evaluation::{SimpleEvaluation, SimpleEvaluationConfig};
+pub use wait_for::{WaitFor, WaitForConfig};
 
 use crate::registry::{Registry, TaskSpec};
 use crate::workflow::{Task, TaskContext, TaskFuture, TaskResult};
@@ -134,10 +138,13 @@ impl TaskSpec for Abort {
 pub(crate) fn register(r: &mut Registry) {
     r.register_task::<Abort>()
         .register_task::<Dummy>()
+        .register_task::<FileExists>()
+        .register_task::<FilesExist>()
         .register_task::<RunPipeline>()
         .register_task::<RunWorkflow>()
         .register_task::<SetVariables>()
         .register_task::<SimpleEvaluation>()
         .register_task::<Start>()
-        .register_task::<Success>();
+        .register_task::<Success>()
+        .register_task::<WaitFor>();
 }

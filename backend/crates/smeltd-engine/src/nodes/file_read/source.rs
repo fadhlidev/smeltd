@@ -114,14 +114,7 @@ impl FileChunks {
 /// A missing file or folder, a folder where a file was expected, or the
 /// file not being readable.
 pub(crate) async fn open(file: &str, path: &Path, chunk: usize) -> Result<FileChunks, Diagnostic> {
-    let (op, name) = root_at(file, path)?;
-    let meta = op.stat(&name).await.map_err(|e| io_problem(file, &e))?;
-    if meta.is_dir() {
-        return Err(
-            Diagnostic::error(format!("\"{file}\" is a folder, not a file."))
-                .with_detail(path.display().to_string()),
-        );
-    }
+    let (op, name, meta) = stat_file(file, path).await?;
     let reader = op.reader(&name).await.map_err(|e| io_problem(file, &e))?;
     Ok(FileChunks {
         file: file.to_owned(),
@@ -130,6 +123,35 @@ pub(crate) async fn open(file: &str, path: &Path, chunk: usize) -> Result<FileCh
         offset: 0,
         chunk: chunk.max(1) as u64,
     })
+}
+
+/// Checks that `path` (`file` as written) is a file: not missing, not a
+/// folder. Workflow tasks use it to check files exist.
+///
+/// # Errors
+/// As [`open`].
+pub(crate) async fn check_is_file(file: &str, path: &Path) -> Result<(), Diagnostic> {
+    stat_file(file, path).await.map(|_| ())
+}
+
+/// The operator rooted at the file's folder, the file's name in it, and its
+/// metadata.
+///
+/// # Errors
+/// A missing file or folder, or a folder where a file was expected.
+async fn stat_file(
+    file: &str,
+    path: &Path,
+) -> Result<(Operator, String, opendal::Metadata), Diagnostic> {
+    let (op, name) = root_at(file, path)?;
+    let meta = op.stat(&name).await.map_err(|e| io_problem(file, &e))?;
+    if meta.is_dir() {
+        return Err(
+            Diagnostic::error(format!("\"{file}\" is a folder, not a file."))
+                .with_detail(path.display().to_string()),
+        );
+    }
+    Ok((op, name, meta))
 }
 
 /// A file-system operator rooted at the folder of `path`, and the file's

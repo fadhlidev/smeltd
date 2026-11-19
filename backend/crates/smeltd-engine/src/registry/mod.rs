@@ -356,12 +356,15 @@ mod tests {
             [
                 "abort",
                 "dummy",
+                "file_exists",
+                "files_exist",
                 "run_pipeline",
                 "run_workflow",
                 "set_variables",
                 "simple_evaluation",
                 "start",
-                "success"
+                "success",
+                "wait_for"
             ]
         );
     }

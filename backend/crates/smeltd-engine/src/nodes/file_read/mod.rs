@@ -11,7 +11,7 @@ use smeltd_core::{Diagnostic, KeyPath};
 
 #[cfg(test)]
 pub(crate) use source::io_problem;
-pub(crate) use source::{find, open};
+pub(crate) use source::{check_is_file, check_pattern, find, open};
 pub(crate) use typing::{Origin, TextField, Typing, arrow_problem, check_fields, keep_mask};
 
 /// Read size used by file nodes: large enough that per-read overhead
