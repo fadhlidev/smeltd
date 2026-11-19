@@ -1,12 +1,14 @@
 //! Built-in workflow task types.
 
 mod run_pipeline;
+mod set_variables;
 
 use schemars::JsonSchema;
 use serde::Deserialize;
 use smeltd_core::Diagnostic;
 
 pub use run_pipeline::{RunPipeline, RunPipelineConfig};
+pub use set_variables::{SetVariables, SetVariablesConfig, Variable};
 
 use crate::registry::{Registry, TaskSpec};
 use crate::workflow::{Task, TaskContext, TaskFuture, TaskResult};
@@ -49,6 +51,44 @@ impl TaskSpec for Success {
     /// Nothing to set up.
     fn build(_: NoConfig) -> Result<Box<dyn Task>, Diagnostic> {
         Ok(Box::new(Nothing))
+    }
+}
+
+/// `dummy`: does nothing and hands the previous result on, e.g. to join
+/// branches or hold a place while designing.
+pub struct Dummy;
+
+/// Runnable [`Dummy`].
+struct PassOn;
+
+impl Task for PassOn {
+    /// Succeeds at once, handing the previous result on.
+    fn run(&self, cx: TaskContext) -> TaskFuture {
+        Box::pin(async move { Ok(handed_on(&cx)) })
+    }
+}
+
+impl TaskSpec for Dummy {
+    const TYPE: &'static str = "dummy";
+    type Config = NoConfig;
+
+    /// Nothing to set up.
+    fn build(_: NoConfig) -> Result<Box<dyn Task>, Diagnostic> {
+        Ok(Box::new(PassOn))
+    }
+}
+
+/// The previous task's records and files, as the result of a task that only
+/// passes them on (with `for_each_record`, just the one record). Counters
+/// stay zero: the task read and wrote nothing itself.
+fn handed_on(cx: &TaskContext) -> TaskResult {
+    TaskResult {
+        records: cx
+            .record
+            .clone()
+            .map_or_else(|| cx.previous.records.clone(), |r| vec![r]),
+        files: cx.previous.files.clone(),
+        ..TaskResult::default()
     }
 }
 
@@ -95,8 +135,10 @@ impl TaskSpec for Abort {
 
 /// Adds every built-in task type to `r`.
 pub(crate) fn register(r: &mut Registry) {
-    r.register_task::<Start>()
+    r.register_task::<Abort>()
+        .register_task::<Dummy>()
         .register_task::<RunPipeline>()
-        .register_task::<Success>()
-        .register_task::<Abort>();
+        .register_task::<SetVariables>()
+        .register_task::<Start>()
+        .register_task::<Success>();
 }

@@ -438,6 +438,7 @@ mod tests {
             status,
             [
                 ("start", "succeeded"),
+                ("setup", "succeeded"),
                 ("hello", "succeeded"),
                 ("done", "succeeded"),
                 ("failed", "skipped")

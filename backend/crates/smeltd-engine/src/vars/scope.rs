@@ -82,7 +82,7 @@ impl RunContext {
     }
 
     /// Sets `name` for the rest of this run, in every clone of the context.
-    pub(super) fn set_value_to(&self, name: &str, value: Value) {
+    pub(crate) fn set_value_to(&self, name: &str, value: Value) {
         self.set
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

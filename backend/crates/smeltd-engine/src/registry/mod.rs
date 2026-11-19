@@ -353,7 +353,14 @@ mod tests {
         );
         assert_eq!(
             r.task_types().collect::<Vec<_>>(),
-            ["abort", "run_pipeline", "start", "success"]
+            [
+                "abort",
+                "dummy",
+                "run_pipeline",
+                "set_variables",
+                "start",
+                "success"
+            ]
         );
     }
 

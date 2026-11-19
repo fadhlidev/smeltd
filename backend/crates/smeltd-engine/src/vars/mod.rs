@@ -24,6 +24,7 @@ use std::sync::{Arc, Mutex};
 use chrono::{DateTime, FixedOffset, Local};
 use serde_json::Value;
 use smeltd_core::Diagnostic;
+use smeltd_spec::vars::{BUILTINS, is_identifier};
 
 pub(crate) use expand::{Prepared, awaits_value, prepare};
 pub use open::OpenedConnection;
@@ -201,6 +202,31 @@ impl RunContext {
     }
 }
 
+/// Why a step can't set the variable `name`, if it can't. Shared by the
+/// `set_variables` node and task.
+///
+/// # Errors
+/// Not a plain name, a built-in, or a `SMELTD_*` name.
+pub(crate) fn check_settable(name: &str) -> Result<(), Diagnostic> {
+    if BUILTINS.contains(&name) {
+        return Err(Diagnostic::error(format!(
+            "\"{name}\" is set by smeltd itself and can't be changed."
+        )));
+    }
+    if !is_identifier(name) {
+        return Err(Diagnostic::error(format!(
+            "\"{name}\" isn't a variable name. Use letters, digits and _, starting with a letter or _."
+        )));
+    }
+    if name.starts_with(RESERVED_PREFIX) {
+        return Err(Diagnostic::error(format!(
+            "\"{name}\" starts with {}, which is kept for smeltd's own settings.",
+            RESERVED_PREFIX
+        )));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -213,6 +239,17 @@ mod tests {
         RunContext::new()
             .with_process_env([("P".to_owned(), "proc".to_owned())])
             .with_started(started)
+    }
+
+    /// Plain names can be set; built-ins, `SMELTD_*` and non-names can't.
+    #[test]
+    fn settable_names() {
+        assert!(check_settable("_ok1").is_ok());
+        let why = |n: &str| check_settable(n).expect_err(n).summary;
+        assert!(why("today").contains("set by smeltd itself"));
+        assert!(why("a-b").contains("isn't a variable name"));
+        assert!(why("").contains("isn't a variable name"));
+        assert!(why("SMELTD_X").contains("kept for smeltd"));
     }
 
     /// Relative files start at the definition's folder, else the project's.

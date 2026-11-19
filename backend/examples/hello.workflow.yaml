@@ -3,10 +3,15 @@ kind: Workflow
 name: hello_workflow
 tasks:
   - { id: start, type: start }
+  - id: setup
+    type: set_variables
+    variables:
+      - { name: GREETING, value: hi }
   - { id: hello, type: run_pipeline, pipeline: hello.pipeline.yaml }
   - { id: done, type: success }
   - { id: failed, type: abort, message: "hello pipeline failed" }
 edges:
-  - { from: start, to: hello }
+  - { from: start, to: setup }
+  - { from: setup, to: hello }
   - { from: hello, to: done, when: on_success }
   - { from: hello, to: failed, when: on_failure }

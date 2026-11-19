@@ -29,7 +29,6 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
 use smeltd_core::{Diagnostic, KeyPath};
-use smeltd_spec::vars::{BUILTINS, is_identifier};
 
 use crate::pipeline::{Node, NodeFuture, NodeIo};
 use crate::registry::NodeSpec;
@@ -73,7 +72,8 @@ impl NodeSpec for SetVariables {
                     Diagnostic::error("Say which field holds the value.").at_path(at.key("field"))
                 );
             }
-            check_name(&v.variable).map_err(|d| d.at_path(at.clone().key("variable")))?;
+            crate::vars::check_settable(&v.variable)
+                .map_err(|d| d.at_path(at.clone().key("variable")))?;
             if !seen.insert(v.variable.as_str()) {
                 return Err(Diagnostic::error(format!(
                     "\"{}\" is set twice. Set each variable once.",
@@ -84,30 +84,6 @@ impl NodeSpec for SetVariables {
         }
         Ok(Box::new(Runner { config }))
     }
-}
-
-/// Why `name` can't be set, if it can't.
-///
-/// # Errors
-/// Not a plain name, a built-in, or a `SMELTD_*` name.
-fn check_name(name: &str) -> Result<(), Diagnostic> {
-    if BUILTINS.contains(&name) {
-        return Err(Diagnostic::error(format!(
-            "\"{name}\" is set by smeltd itself and can't be changed."
-        )));
-    }
-    if !is_identifier(name) {
-        return Err(Diagnostic::error(format!(
-            "\"{name}\" isn't a variable name. Use letters, digits and _, starting with a letter or _."
-        )));
-    }
-    if name.starts_with(crate::vars::RESERVED_PREFIX) {
-        return Err(Diagnostic::error(format!(
-            "\"{name}\" starts with {}, which is kept for smeltd's own settings.",
-            crate::vars::RESERVED_PREFIX
-        )));
-    }
-    Ok(())
 }
 
 /// Runnable [`SetVariables`].

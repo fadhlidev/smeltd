@@ -61,6 +61,7 @@ fn temp_dir(name: &str) -> PathBuf {
 
 use StepStatus::{Cancelled, Failed, Skipped, Succeeded};
 
+mod control;
 mod pipelines;
 
 /// From the start task, success edges fire and failure edges don't; tasks
