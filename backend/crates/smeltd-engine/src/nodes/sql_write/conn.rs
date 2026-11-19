@@ -10,6 +10,7 @@ use super::bind::{Cols, add_mysql, add_sqlite, bind_sqlserver, insert_sql, rows_
 use crate::connections::{Database, Pool, SqlServerManager as Manager};
 use crate::dialect::Dialect;
 use crate::nodes::postgres::plan::TableColumn;
+use crate::nodes::table_input::{Sink, read_mysql, read_sqlite, read_sqlserver};
 
 /// A table of a database, named for statements and for messages.
 #[derive(Debug, Clone)]
@@ -61,12 +62,17 @@ struct Insert {
 }
 
 impl Conn {
-    /// Takes a connection from `db` and opens a transaction on it.
+    /// Takes a connection from `db` and opens a transaction on it; `what`
+    /// names the work in messages (`Writing to table`).
     ///
     /// # Errors
     /// The database can't be reached or refuses the transaction.
-    pub(crate) async fn begin(db: &Database, table: &Table) -> Result<Self, Diagnostic> {
-        let failed = |e: &dyn std::fmt::Display| table.failed("Writing to table", e);
+    pub(crate) async fn begin(
+        db: &Database,
+        table: &Table,
+        what: &str,
+    ) -> Result<Self, Diagnostic> {
+        let failed = |e: &dyn std::fmt::Display| table.failed(what, e);
         Ok(match &db.pool {
             Pool::Mysql(p) => Self::Mysql(p.begin().await.map_err(|e| failed(&e))?),
             Pool::Sqlite(p) => Self::Sqlite(p.begin().await.map_err(|e| failed(&e))?),
@@ -221,6 +227,33 @@ impl Conn {
             .into_iter()
             .map(|(name, type_name)| TableColumn { name, type_name })
             .collect())
+    }
+
+    /// Runs query `sql` and hands its rows to `sink` in batches, typed as
+    /// `table_input` types them. `what` and `table` name the work in
+    /// messages.
+    ///
+    /// # Errors
+    /// The query fails or returns a column that can't be read.
+    pub(crate) async fn read(
+        &mut self,
+        sql: &str,
+        sink: &mut impl Sink,
+        table: &Table,
+        what: &str,
+    ) -> Result<(), Diagnostic> {
+        let read = match self {
+            Self::Mysql(c) => read_mysql(c, sql, sink).await,
+            Self::Sqlite(c) => read_sqlite(c, sql, sink).await,
+            Self::Sqlserver(c) => read_sqlserver(c, sql, sink).await,
+        };
+        read.map_err(|d| {
+            let cause = match d.detail {
+                Some(detail) => format!("{} {detail}", d.summary),
+                None => d.summary,
+            };
+            table.failed(what, cause)
+        })
     }
 
     /// Inserts every row of `batch` (converted to the column types) into

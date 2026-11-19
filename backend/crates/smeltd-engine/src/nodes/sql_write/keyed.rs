@@ -23,6 +23,54 @@ pub(crate) fn temp_name(dialect: Dialect, name: &str) -> String {
     }
 }
 
+/// Drops temporary table `name` (quoted) if it is there.
+pub(crate) fn drop_temp(dialect: Dialect, name: &str) -> String {
+    match dialect {
+        Dialect::Mysql => format!("DROP TEMPORARY TABLE IF EXISTS {name}"),
+        Dialect::Sqlite => format!("DROP TABLE IF EXISTS temp.{name}"),
+        Dialect::Sqlserver | Dialect::Postgres => format!("DROP TABLE IF EXISTS {name}"),
+    }
+}
+
+/// The type a `CAST` makes a 64-bit integer with.
+pub(crate) const fn int_type(dialect: Dialect) -> &'static str {
+    match dialect {
+        Dialect::Mysql => "SIGNED",
+        Dialect::Sqlite => "INTEGER",
+        Dialect::Sqlserver | Dialect::Postgres => "BIGINT",
+    }
+}
+
+/// An empty temporary table `name` (quoted) with the `columns` (quoted)
+/// of `table` (quoted), typed like the table's, without keys or identity
+/// (the `UNION` drops SQL Server's identity property), plus `extra`
+/// (`, <expr> AS <name>`). No `ALTER TABLE` after: MySQL commits the
+/// transaction on one.
+pub(crate) fn empty_copy(
+    dialect: Dialect,
+    table: &str,
+    columns: &[String],
+    name: &str,
+    extra: &str,
+) -> String {
+    let (t, cols) = (table, columns.join(", "));
+    match dialect {
+        Dialect::Mysql => {
+            format!("CREATE TEMPORARY TABLE {name} AS SELECT {cols}{extra} FROM {t} WHERE 1 = 0")
+        }
+        Dialect::Sqlite => {
+            format!("CREATE TEMP TABLE {name} AS SELECT {cols}{extra} FROM {t} WHERE 0")
+        }
+        Dialect::Sqlserver => format!(
+            "SELECT {cols}{extra} INTO {name} FROM {t} WHERE 1 = 0 \
+             UNION ALL SELECT {cols}{extra} FROM {t} WHERE 1 = 0"
+        ),
+        Dialect::Postgres => {
+            format!("CREATE TEMPORARY TABLE {name} AS SELECT {cols}{extra} FROM {t} WITH NO DATA")
+        }
+    }
+}
+
 /// The statements of one run, for one set of written columns.
 pub(crate) struct Statements {
     /// SQL spoken.
@@ -72,49 +120,33 @@ impl Statements {
     pub(crate) fn drop_temps(&self) -> Vec<String> {
         [&self.stage, &self.last]
             .into_iter()
-            .map(|s| match self.dialect {
-                Dialect::Mysql => format!("DROP TEMPORARY TABLE IF EXISTS {s}"),
-                Dialect::Sqlite => format!("DROP TABLE IF EXISTS temp.{s}"),
-                Dialect::Sqlserver | Dialect::Postgres => format!("DROP TABLE IF EXISTS {s}"),
-            })
+            .map(|s| drop_temp(self.dialect, s))
             .collect()
-    }
-
-    /// An empty temporary table `name` with the written columns typed like
-    /// the table's, without keys or identity (the `UNION` drops SQL
-    /// Server's identity property), plus `extra` (`, <expr> AS <name>`).
-    /// No `ALTER TABLE` after: MySQL commits the transaction on one.
-    fn empty_copy(&self, name: &str, extra: &str) -> String {
-        let (t, cols) = (&self.table, self.all.join(", "));
-        match self.dialect {
-            Dialect::Mysql => format!(
-                "CREATE TEMPORARY TABLE {name} AS SELECT {cols}{extra} FROM {t} WHERE 1 = 0"
-            ),
-            Dialect::Sqlite => {
-                format!("CREATE TEMP TABLE {name} AS SELECT {cols}{extra} FROM {t} WHERE 0")
-            }
-            Dialect::Sqlserver => format!(
-                "SELECT {cols}{extra} INTO {name} FROM {t} WHERE 1 = 0 \
-                 UNION ALL SELECT {cols}{extra} FROM {t} WHERE 1 = 0"
-            ),
-            Dialect::Postgres => format!(
-                "CREATE TEMPORARY TABLE {name} AS SELECT {cols}{extra} FROM {t} WITH NO DATA"
-            ),
-        }
     }
 
     /// Makes both temporary tables, dropping old ones first; the stage
     /// gets the arrival number column too.
     pub(crate) fn create_temps(&self) -> Vec<String> {
-        let int = match self.dialect {
-            Dialect::Mysql => "SIGNED",
-            Dialect::Sqlite => "INTEGER",
-            Dialect::Sqlserver | Dialect::Postgres => "BIGINT",
-        };
-        let seq = format!(", CAST(0 AS {int}) AS {}", self.dialect.quote(SEQ));
+        let seq = format!(
+            ", CAST(0 AS {}) AS {}",
+            int_type(self.dialect),
+            self.dialect.quote(SEQ)
+        );
         let mut out = self.drop_temps();
-        out.push(self.empty_copy(&self.stage, &seq));
-        out.push(self.empty_copy(&self.last, ""));
+        out.push(empty_copy(
+            self.dialect,
+            &self.table,
+            &self.all,
+            &self.stage,
+            &seq,
+        ));
+        out.push(empty_copy(
+            self.dialect,
+            &self.table,
+            &self.all,
+            &self.last,
+            "",
+        ));
         out
     }
 

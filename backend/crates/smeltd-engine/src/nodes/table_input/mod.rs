@@ -65,6 +65,10 @@ use crate::pipeline::Node;
 use crate::registry::NodeSpec;
 use read::Reader;
 
+pub(crate) use batch::Sink;
+pub(crate) use mssql::read as read_sqlserver;
+pub(crate) use sqlx_read::{mysql as read_mysql, sqlite as read_sqlite};
+
 /// Node type marker.
 pub struct TableInput;
 

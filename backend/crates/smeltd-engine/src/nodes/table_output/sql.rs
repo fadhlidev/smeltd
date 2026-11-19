@@ -25,7 +25,7 @@ pub(super) async fn write(
     io: &mut NodeIo,
 ) -> Result<(), Diagnostic> {
     let table = Table::new(c.schema.as_deref(), &c.table_name);
-    let mut conn = Conn::begin(db, &table).await?;
+    let mut conn = Conn::begin(db, &table, "Writing to table").await?;
     match write_all(c, picks, &table, &mut conn, io).await {
         Ok(()) => conn.commit(&table).await,
         Err(e) => {

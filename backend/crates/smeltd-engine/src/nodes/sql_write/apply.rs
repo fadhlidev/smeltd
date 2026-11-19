@@ -32,7 +32,7 @@ pub(crate) async fn apply_keyed(
     io: &mut NodeIo,
 ) -> Result<(), Diagnostic> {
     let table = Table::new(c.schema.as_deref(), &c.table_name);
-    let mut conn = Conn::begin(db, &table).await?;
+    let mut conn = Conn::begin(db, &table, "Writing to table").await?;
     match apply_all(c, picks, &table, &mut conn, io).await {
         Ok(()) => conn.commit(&table).await,
         Err(e) => {

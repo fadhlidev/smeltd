@@ -18,11 +18,10 @@ use sqlx::{
     TypeInfo as _, ValueRef as _,
 };
 
-use super::batch::{Batch, Cell, days, unreadable};
+use super::batch::{Batch, Cell, Sink, days, unreadable};
 use super::read::{query_failed, sql_key};
 use crate::dialect::Dialect;
 use crate::nodes::postgres::columns::decimal;
-use crate::pipeline::NodeIo;
 
 /// How a MySQL column is decoded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -111,10 +110,10 @@ fn my_cell<'r>(kind: My, v: MySqlValueRef<'r>, buf: &'r mut String) -> Result<Ce
 /// # Errors
 /// The query fails, returns a column the node can't read, or a value that
 /// can't be read.
-pub(super) async fn mysql(
+pub(crate) async fn mysql(
     conn: &mut MySqlConnection,
     sql: &str,
-    io: &mut NodeIo,
+    io: &mut impl Sink,
 ) -> Result<(), Diagnostic> {
     // Prepared first, so the columns are known even when no row comes.
     let sql = AssertSqlSafe(sql.to_owned()).into_sql_str();
@@ -304,10 +303,10 @@ fn lite_cell<'r>(
 ///
 /// # Errors
 /// The query fails, or a value doesn't fit its column.
-pub(super) async fn sqlite(
+pub(crate) async fn sqlite(
     conn: &mut SqliteConnection,
     sql: &str,
-    io: &mut NodeIo,
+    io: &mut impl Sink,
 ) -> Result<(), Diagnostic> {
     let mut rows = sqlx::query::<Sqlite>(AssertSqlSafe(sql.to_owned())).fetch(&mut *conn);
     let mut state: Option<(Vec<Lite>, Batch)> = None;

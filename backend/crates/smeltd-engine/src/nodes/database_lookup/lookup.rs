@@ -1,6 +1,7 @@
 //! Running `database_lookup`: one connection per copy, a temporary key
 //! table on it, and per batch one bulk copy of the keys plus one query
-//! matching them to the table's rows.
+//! matching them to the table's rows. Databases other than PostgreSQL go
+//! through [`sql`] instead.
 
 use std::sync::Arc;
 
@@ -13,7 +14,9 @@ use sqlx::postgres::{PgConnection, PgStatement};
 use sqlx::{AssertSqlSafe, Executor as _, Row as _, SqlSafeStr as _, Statement as _};
 
 use super::bind::{Bound, ROW, at, bind, column, kept_rows, pick, several};
-use super::{Checked, Missing, Multiple};
+use super::{Checked, Missing, Multiple, sql};
+use crate::connections::{Database, Pool};
+use crate::nodes::db_source::{Source, connect_failed, not_read};
 use crate::nodes::file_read::arrow_problem;
 use crate::nodes::plan_cache::PlanCache;
 use crate::nodes::postgres::columns::Columns;
@@ -56,14 +59,13 @@ impl Lookup {
         Self { config }
     }
 
-    /// Connects, checks the columns, creates the key table and prepares
-    /// the query.
+    /// Checks the columns, creates the key table and prepares the query
+    /// on `conn`, closing it on failure.
     ///
     /// # Errors
-    /// The connection fails, a column is missing or of a type that can't
-    /// be read, or the database refuses a statement.
-    async fn open(&self) -> Result<Session, Diagnostic> {
-        let mut conn = self.config.server.connect().await?;
+    /// A column is missing or of a type that can't be read, or the
+    /// database refuses a statement.
+    async fn open(&self, mut conn: PgConnection) -> Result<Session, Diagnostic> {
         match self.prepare(&mut conn).await {
             Ok((table, statement, values)) => Ok(Session {
                 conn,
@@ -221,78 +223,109 @@ impl Lookup {
         }
         drop(rows);
         let added = values.finish()?;
-        self.send(io, &batch, &kept, &found, &added, &bound.out)
-            .await
+        send(c, io, &batch, &kept, &found, &added, &bound.out).await
     }
 
-    /// Sends on the looked-up records of `batch` (`kept` rows; `found`
-    /// gives each one's row of `added`, if any), as `missing` says.
+    /// Looks up every batch on PostgreSQL connection `conn`, then closes it.
     ///
     /// # Errors
-    /// A `not_found` rejection without an error link.
-    async fn send(
-        &self,
-        io: &mut NodeIo,
-        batch: &RecordBatch,
-        kept: &[u32],
-        found: &[Option<u32>],
-        added: &RecordBatch,
-        out: &SchemaRef,
-    ) -> Result<bool, Diagnostic> {
-        let c = &self.config;
-        let mut rows = Vec::with_capacity(kept.len());
-        let mut picks = Vec::with_capacity(kept.len());
-        let mut lost = Vec::new();
-        for (&row, f) in kept.iter().zip(found) {
-            match (f, c.missing) {
-                (Some(_), _) | (None, Missing::Keep) => {
-                    rows.push(row);
-                    picks.push(*f);
+    /// As [`Self::open`] and [`Self::lookup`].
+    async fn run_on(&self, conn: PgConnection, io: &mut NodeIo) -> Result<(), Diagnostic> {
+        let mut s = self.open(conn).await?;
+        let done = async {
+            while let Some(batch) = io.input.recv().await {
+                if !self.lookup(&mut s, io, batch).await? {
+                    break;
                 }
-                (None, Missing::Drop) => {}
-                (None, Missing::Reject) => lost.push(Rejection::new(
-                    row as usize,
-                    "not_found",
-                    format!("No row of table \"{}\" matches the key.", c.table.name),
-                )),
             }
+            Ok(())
         }
-        io.output.reject(batch, &lost).await?;
-        if rows.is_empty() {
-            return Ok(true);
-        }
-        let mut columns: Vec<ArrayRef> = if rows.len() == batch.num_rows() {
-            batch.columns().to_vec()
-        } else {
-            pick(batch.columns(), &UInt32Array::from(rows))?
+        .await;
+        close(s.conn).await;
+        done
+    }
+
+    /// Looks up in the database of a connection: PostgreSQL by bulk copy,
+    /// the others through insert statements.
+    ///
+    /// # Errors
+    /// As [`Self::run_on`], or the database can't be reached.
+    async fn run_in(&self, db: &Database, io: &mut NodeIo) -> Result<(), Diagnostic> {
+        let Pool::Postgres(pool) = &db.pool else {
+            return sql::run(&self.config, db, io).await;
         };
-        if added.num_rows() == picks.len() {
-            // Every record sent found a row, in order: nothing to rearrange.
-            columns.extend(added.columns().iter().cloned());
-        } else {
-            columns.extend(pick(added.columns(), &UInt32Array::from(picks))?);
-        }
-        let out = RecordBatch::try_new(out.clone(), columns).map_err(arrow_problem)?;
-        Ok(io.output.send(out).await)
+        let conn = pool.acquire().await.map_err(|e| connect_failed(db, e))?;
+        self.run_on(conn.detach(), io).await
     }
 }
 
+/// Sends on the looked-up records of `batch` (`kept` rows; `found` gives
+/// each one's row of `added`, if any), as `missing` of `c` says.
+///
+/// # Errors
+/// A `not_found` rejection without an error link.
+pub(super) async fn send(
+    c: &Checked,
+    io: &mut NodeIo,
+    batch: &RecordBatch,
+    kept: &[u32],
+    found: &[Option<u32>],
+    added: &RecordBatch,
+    out: &SchemaRef,
+) -> Result<bool, Diagnostic> {
+    let mut rows = Vec::with_capacity(kept.len());
+    let mut picks = Vec::with_capacity(kept.len());
+    let mut lost = Vec::new();
+    for (&row, f) in kept.iter().zip(found) {
+        match (f, c.missing) {
+            (Some(_), _) | (None, Missing::Keep) => {
+                rows.push(row);
+                picks.push(*f);
+            }
+            (None, Missing::Drop) => {}
+            (None, Missing::Reject) => lost.push(Rejection::new(
+                row as usize,
+                "not_found",
+                format!("No row of table \"{}\" matches the key.", c.table.name),
+            )),
+        }
+    }
+    io.output.reject(batch, &lost).await?;
+    if rows.is_empty() {
+        return Ok(true);
+    }
+    let mut columns: Vec<ArrayRef> = if rows.len() == batch.num_rows() {
+        batch.columns().to_vec()
+    } else {
+        pick(batch.columns(), &UInt32Array::from(rows))?
+    };
+    if added.num_rows() == picks.len() {
+        // Every record sent found a row, in order: nothing to rearrange.
+        columns.extend(added.columns().iter().cloned());
+    } else {
+        columns.extend(pick(added.columns(), &UInt32Array::from(picks))?);
+    }
+    let out = RecordBatch::try_new(out.clone(), columns).map_err(arrow_problem)?;
+    Ok(io.output.send(out).await)
+}
+
 impl Node for Lookup {
-    /// Opens the session, looks up every batch, and closes the connection.
+    /// Connects, looks up every batch, and lets the connection go.
     fn run(self: Box<Self>, mut io: NodeIo) -> NodeFuture {
         Box::pin(async move {
-            let mut s = self.open().await?;
-            let done = async {
-                while let Some(batch) = io.input.recv().await {
-                    if !self.lookup(&mut s, &mut io, batch).await? {
-                        break;
-                    }
+            match &self.config.source {
+                Source::Login(server) => {
+                    let conn = server.connect().await?;
+                    self.run_on(conn, &mut io).await
                 }
-                Ok(())
+                Source::Connection(c) => {
+                    let db = Database::open(c)?;
+                    let done = self.run_in(&db, &mut io).await;
+                    db.close().await;
+                    done
+                }
+                Source::Named(name) => Err(not_read(name)),
             }
-            .await;
-            close(s.conn).await;
-            done
         })
     }
 }

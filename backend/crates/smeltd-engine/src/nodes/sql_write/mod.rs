@@ -19,6 +19,7 @@ use arrow_schema::Field;
 
 pub(crate) use apply::apply_keyed;
 pub(crate) use conn::{Conn, InsertCache, Table};
+pub(crate) use keyed::{drop_temp, empty_copy, int_type, temp_name};
 
 use crate::dialect::Dialect;
 use crate::nodes::postgres::plan::{TableColumn, Target};

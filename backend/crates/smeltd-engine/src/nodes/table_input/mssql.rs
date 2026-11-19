@@ -11,10 +11,9 @@ use futures_util::TryStreamExt as _;
 use smeltd_core::{Diagnostic, ValueType};
 use tiberius::{ColumnData, ColumnType, FromSql};
 
-use super::batch::{Batch, Cell, days, rescale, unreadable};
+use super::batch::{Batch, Cell, Sink, days, rescale, unreadable};
 use super::read::{query_failed, sql_key};
 use crate::connections::SqlServerClient;
-use crate::pipeline::NodeIo;
 
 /// The smeltd type of a SQL Server column of type `ty`; `None` when it has
 /// none.
@@ -112,10 +111,10 @@ fn cell<'a>(data: &'a ColumnData<'static>, buf: &'a mut String) -> Result<Cell<'
 /// # Errors
 /// The query fails, returns a column the node can't read, or more than one
 /// result, or a value doesn't fit its column.
-pub(super) async fn read(
+pub(crate) async fn read(
     conn: &mut SqlServerClient,
     sql: &str,
-    io: &mut NodeIo,
+    io: &mut impl Sink,
 ) -> Result<(), Diagnostic> {
     let mut stream = conn.simple_query(sql).await.map_err(query_failed)?;
     let Some(cols) = stream.columns().await.map_err(query_failed)? else {

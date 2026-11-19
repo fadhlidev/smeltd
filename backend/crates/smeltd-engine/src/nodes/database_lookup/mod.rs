@@ -1,15 +1,10 @@
 //! `database_lookup`: adds to each record the values of the table row its
-//! key fields match, in a PostgreSQL database.
+//! key fields match, in a database table.
 //!
 //! ```yaml
 //! - id: customer
 //!   type: database_lookup
-//!   host: db.internal
-//!   port: 5432                    # default 5432
-//!   database: shop
-//!   user: etl
-//!   password: ${secret:SHOP_DB}   # never written in the file itself
-//!   sslmode: require              # as for table_input
+//!   connection: shop              # connections/shop.yaml, any database
 //!   schema: sales                 # optional; else the server's search path
 //!   table: customers
 //!   keys:                         # field = column, every one must match
@@ -24,9 +19,13 @@
 //!   multiple: first               # several rows: first (default) or fail
 //! ```
 //!
-//! Records are looked up a batch at a time: the keys of a batch go to the
-//! server in one binary bulk copy and come back matched in one query, so a
-//! lookup costs a few round trips per batch, not one per record. Key values
+//! On PostgreSQL the login keys (`host`, `port`, `database`, `user`,
+//! `password`, `sslmode`) can stand in for `connection`; never both.
+//!
+//! Records are looked up a batch at a time: the keys of a batch go to a
+//! temporary table (one binary bulk copy on PostgreSQL, insert statements
+//! elsewhere) and come back matched in one query, so a lookup costs a few
+//! round trips per batch, not one per record. Key values
 //! are converted to the key column's type first, as `table_output` does; a
 //! value that doesn't convert sends the record down the error link
 //! (`bad_value`). An empty (null) key matches no row. With `missing:
@@ -35,10 +34,15 @@
 //! lowest values (in `values` order); `fail` fails the node.
 //!
 //! The added fields are typed from the column types as `table_input` types
-//! them. Each copy of the node holds its own connection.
+//! them, whatever values come back. Each copy of the node holds its own
+//! connection; elsewhere than PostgreSQL in a transaction that changes
+//! nothing but its key table.
 
 mod bind;
+#[cfg(test)]
+mod connection_tests;
 mod lookup;
+mod sql;
 #[cfg(test)]
 mod tests;
 
@@ -46,8 +50,10 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use smeltd_core::{Diagnostic, KeyPath};
 
+use super::db_source::{LoginKeys, Source};
 use super::postgres::fields::{FieldColumn, check_fields};
-use super::postgres::{Login, Server, SslMode, TableRef, default_port};
+use super::postgres::{SslMode, TableRef};
+use crate::connections::ConnectionRef;
 use crate::pipeline::Node;
 use crate::registry::NodeSpec;
 use lookup::Lookup;
@@ -101,22 +107,30 @@ pub enum Multiple {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DatabaseLookupConfig {
-    /// Host name or address of the database server.
-    pub host: String,
-    /// Port the server listens on.
-    #[serde(default = "default_port")]
-    pub port: u16,
-    /// Database to connect to.
-    pub database: String,
-    /// User to log in as.
-    pub user: String,
+    /// The database to look in: the name of a connection file in the
+    /// project's `connections/` folder. Leave out to give the login keys of
+    /// a PostgreSQL server instead.
+    #[serde(default)]
+    pub connection: Option<ConnectionRef>,
+    /// Host name or address of the PostgreSQL server (without `connection`).
+    #[serde(default)]
+    pub host: Option<String>,
+    /// Port the server listens on; 5432 when left out.
+    #[serde(default)]
+    pub port: Option<u16>,
+    /// Database to connect to (without `connection`).
+    #[serde(default)]
+    pub database: Option<String>,
+    /// User to log in as (without `connection`).
+    #[serde(default)]
+    pub user: Option<String>,
     /// Password of `user`. Give it as `${secret:NAME}`, never as plain text.
     /// Leave out when the server needs none.
     #[serde(default)]
     pub password: Option<String>,
-    /// Whether and how the connection is encrypted.
+    /// Whether and how the connection is encrypted; `prefer` when left out.
     #[serde(default)]
-    pub sslmode: SslMode,
+    pub sslmode: Option<SslMode>,
     /// Schema the table is in; the server's search path when left out.
     #[serde(default)]
     pub schema: Option<String>,
@@ -138,6 +152,7 @@ impl std::fmt::Debug for DatabaseLookupConfig {
     /// Shows every key but the password, which reads `***` when set.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("DatabaseLookupConfig")
+            .field("connection", &self.connection)
             .field("host", &self.host)
             .field("port", &self.port)
             .field("database", &self.database)
@@ -166,9 +181,13 @@ impl NodeSpec for DatabaseLookup {
 
 /// The checked config.
 pub(super) struct Checked {
-    /// The server, logged in.
-    server: Server,
-    /// The table looked in.
+    /// Where to connect.
+    source: Source,
+    /// Schema the table is in, as given.
+    schema: Option<String>,
+    /// Table name, as given.
+    table_name: String,
+    /// The table, quoted for PostgreSQL.
     table: TableRef,
     /// Key fields and their columns.
     keys: Vec<FieldColumn>,
@@ -180,20 +199,20 @@ pub(super) struct Checked {
     multiple: Multiple,
 }
 
-/// Checks the login keys, the table name and both lists.
+/// Checks the connection or login keys, the table name and both lists.
 ///
 /// # Errors
 /// The first problem, pointed at its key.
 fn check(c: DatabaseLookupConfig) -> Result<Checked, Diagnostic> {
-    let server = Login {
-        host: &c.host,
+    let login = LoginKeys {
+        host: c.host.as_deref(),
         port: c.port,
-        database: &c.database,
-        user: &c.user,
+        database: c.database.as_deref(),
+        user: c.user.as_deref(),
         password: c.password.as_deref(),
         sslmode: c.sslmode,
-    }
-    .check()?;
+    };
+    let source = Source::check(c.connection, login)?;
     let table = TableRef::check(c.schema.as_deref(), &c.table)?;
     if c.keys.is_empty() {
         return Err(
@@ -203,7 +222,9 @@ fn check(c: DatabaseLookupConfig) -> Result<Checked, Diagnostic> {
     check_fields(&c.keys, "keys", &[])?;
     check_values(&c.values)?;
     Ok(Checked {
-        server,
+        source,
+        schema: c.schema,
+        table_name: c.table,
         table,
         keys: c.keys,
         values: c.values,

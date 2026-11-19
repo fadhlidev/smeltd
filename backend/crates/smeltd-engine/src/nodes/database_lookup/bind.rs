@@ -57,6 +57,24 @@ pub(super) fn bind(
     let mut jsonb = plan.jsonb.clone();
     jsonb.push(false);
     let encoder = encoder(&staged, &jsonb)?;
+    let out = sent_schema(c, added, input)?;
+    Ok(Bound {
+        plan,
+        staged,
+        encoder,
+        out,
+    })
+}
+
+/// The fields sent on: `input` plus `added`.
+///
+/// # Errors
+/// An added field the records already have, at its `values` item.
+pub(super) fn sent_schema(
+    c: &Checked,
+    added: &SchemaRef,
+    input: &SchemaRef,
+) -> Result<SchemaRef, Diagnostic> {
     for (i, v) in c.values.iter().enumerate() {
         if input.index_of(v.name()).is_ok() {
             return Err(Diagnostic::error(format!(
@@ -72,12 +90,7 @@ pub(super) fn bind(
         .chain(added.fields())
         .cloned()
         .collect::<Vec<_>>();
-    Ok(Bound {
-        plan,
-        staged,
-        encoder,
-        out: Arc::new(Schema::new(out)),
-    })
+    Ok(Arc::new(Schema::new(out)))
 }
 
 /// Rows of a batch of `n` records not listed in `rejected` (sorted).

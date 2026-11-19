@@ -16,6 +16,29 @@ use smeltd_core::{Diagnostic, KeyPath, ValueType};
 
 use crate::nodes::file_read::arrow_problem;
 use crate::pipeline::{BATCH_ROWS, NodeIo};
+
+/// Where the batches of a query result go: on to the next node, or kept
+/// by a node that reads a result for itself.
+pub(crate) trait Sink {
+    /// Takes `batch`. False once nothing listens any more, so the reader
+    /// can stop.
+    fn take(&mut self, batch: RecordBatch) -> impl Future<Output = bool> + Send;
+}
+
+impl Sink for NodeIo {
+    /// Sends `batch` on to the next nodes.
+    fn take(&mut self, batch: RecordBatch) -> impl Future<Output = bool> + Send {
+        self.output.send(batch)
+    }
+}
+
+impl Sink for Vec<RecordBatch> {
+    /// Keeps `batch`; always listens.
+    fn take(&mut self, batch: RecordBatch) -> impl Future<Output = bool> + Send {
+        self.push(batch);
+        std::future::ready(true)
+    }
+}
 use crate::types::{self, DECIMAL_PRECISION, DEFAULT_SCALE};
 
 /// One value as a driver read it, in the form its Arrow array stores.
@@ -214,20 +237,20 @@ impl Batch {
     ///
     /// # Errors
     /// See [`Batch::finish`].
-    pub(super) async fn send_full(&mut self, io: &mut NodeIo) -> Result<bool, Diagnostic> {
+    pub(super) async fn send_full(&mut self, io: &mut impl Sink) -> Result<bool, Diagnostic> {
         if self.rows < BATCH_ROWS {
             return Ok(true);
         }
-        Ok(io.output.send(self.finish()?).await)
+        Ok(io.take(self.finish()?).await)
     }
 
     /// Sends the records left over at the end of the result, if any.
     ///
     /// # Errors
     /// See [`Batch::finish`].
-    pub(super) async fn send_rest(&mut self, io: &mut NodeIo) -> Result<(), Diagnostic> {
+    pub(super) async fn send_rest(&mut self, io: &mut impl Sink) -> Result<(), Diagnostic> {
         if self.rows > 0 {
-            io.output.send(self.finish()?).await;
+            io.take(self.finish()?).await;
         }
         Ok(())
     }
