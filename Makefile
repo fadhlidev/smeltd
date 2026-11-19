@@ -1,7 +1,7 @@
 # Smeltd: native or containers. Both run the same binaries.
 #   make dev       native, hot reload (cargo + next dev)
 #   make up        container compose (podman by default, docker also works)
-#   make check     lint + typecheck + tests + coverage gate (>= 80%) for both apps
+#   make check     lint + typecheck + dependency audit (cargo-deny) + tests + coverage gate (>= 80%) for both apps
 #   make bench     per-node throughput; bench-save / bench-compare guard the 5% rule
 #
 # Container engine is auto-detected (podman first). Override: make up ENGINE=docker
@@ -28,7 +28,7 @@ dev:
 	$(MAKE) -j2 backend-dev frontend-dev
 
 check:
-	cd backend && cargo fmt --all --check && cargo clippy --all-targets -- -D warnings && cargo llvm-cov --workspace --fail-under-lines 80 --summary-only
+	cd backend && cargo fmt --all --check && cargo clippy --all-targets -- -D warnings && cargo deny check && cargo llvm-cov --workspace --fail-under-lines 80 --summary-only
 	cd frontend && bun run lint && bun run typecheck && bun run test
 
 # Per-node benches. A change counts as regressed only when the whole
