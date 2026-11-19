@@ -189,6 +189,41 @@ async fn runs_on_sqlserver() {
     .await;
 }
 
+/// SQL Server counts the parameters before any record runs; a statement
+/// it can't describe runs anyway.
+#[tokio::test]
+async fn counts_sqlserver_params() {
+    let server = sqlserver();
+    setup(
+        server,
+        "DROP TABLE IF EXISTS e2e_es_count; CREATE TABLE e2e_es_count (n INT)",
+    )
+    .await;
+    let one = json!({ "each_record": true, "params": [{ "name": "id" }] });
+    let batch = || vec![notes(&[Some(1)], &[None])];
+    let sql = "UPDATE e2e_es_count SET n = @P1 WHERE n = @P2";
+    let d = run(script(server, sql, one.clone()), batch())
+        .await
+        .expect_err("count");
+    assert_eq!(
+        d.summary,
+        "The SQL has 2 parameter(s) but \"params\" lists 1 field(s)."
+    );
+    assert_eq!(
+        texts(
+            server,
+            "SELECT CAST(COUNT(*) AS VARCHAR(10)) FROM e2e_es_count"
+        )
+        .await,
+        ["0"]
+    );
+    let temp = "INSERT INTO #nowhere (n) VALUES (@P1)";
+    let d = run(script(server, temp, one), batch())
+        .await
+        .expect_err("no temp table");
+    assert_eq!(d.summary, "Running the SQL for record 1 of a batch failed.");
+}
+
 /// A PostgreSQL `connection` runs as the login keys do.
 #[tokio::test]
 async fn runs_on_postgres_connection() {

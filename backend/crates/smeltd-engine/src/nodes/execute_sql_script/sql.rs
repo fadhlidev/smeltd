@@ -203,8 +203,11 @@ fn own_type(_: &TableColumn, field: &Field) -> Option<(ValueType, Target)> {
     types::value_type(field).map(|t| (t, Target::Same))
 }
 
-/// Checks that the SQL has as many parameters as `params` lists, where the
-/// database says (MySQL and SQLite; SQL Server fails on a missing one).
+/// Checks that the SQL has as many parameters as `params` lists, before
+/// any record runs. MySQL and SQLite count them when preparing; SQL Server
+/// through `sp_describe_undeclared_parameters`, which can't describe every
+/// statement (one using a temporary table made earlier in the run, say):
+/// the count is then left to the first record.
 ///
 /// # Errors
 /// The database refuses the statement, or another count.
@@ -213,7 +216,7 @@ async fn count_params(c: &Checked, link: &mut Link) -> Result<(), Diagnostic> {
     let n = match link {
         Link::Mysql(h) => h.prepare(sql).await.map(|s| count(s.parameters())),
         Link::Sqlite(h) => h.prepare(sql).await.map(|s| count(s.parameters())),
-        Link::Sqlserver { .. } => return Ok(()),
+        Link::Sqlserver { conn, .. } => Ok(undeclared(conn, &c.sql).await),
     }
     .map_err(|e| failed(&e, None))?;
     let Some(n) = n else {
@@ -227,6 +230,19 @@ async fn count_params(c: &Checked, link: &mut Link) -> Result<(), Diagnostic> {
         c.params.len()
     ))
     .at_path(KeyPath::root().key("params")))
+}
+
+/// The number of parameters SQL Server finds in `sql`, or `None` when it
+/// can't tell.
+async fn undeclared(
+    conn: &mut bb8::PooledConnection<'static, SqlServerManager>,
+    sql: &str,
+) -> Option<usize> {
+    let mut q = tiberius::Query::new("EXEC sp_describe_undeclared_parameters @tsql = @P1");
+    q.bind(sql);
+    let stream = q.query(&mut **conn).await.ok()?;
+    let rows = stream.into_first_result().await.ok()?;
+    Some(rows.len())
 }
 
 /// The number of parameters a statement says it has, if it says.
