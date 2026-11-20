@@ -1,0 +1,35 @@
+apiVersion: smeltd/v1
+kind: Pipeline
+name: make_csv
+description: Writes the ROWS-record CSV file the CSV benches read
+tags: [bench]
+params:
+  ROWS: { type: integer, default: 1000000 }
+  OUT: { type: string, default: input.csv }
+nodes:
+  - id: gen
+    type: generate_records
+    limit: ${ROWS}
+    fields:
+      - { name: name, type: string, value: alpha beta }
+      - { name: price, type: number, value: 2.5 }
+  - id: number
+    type: add_sequence
+    field: id
+  - id: qty
+    type: calculator
+    fields:
+      - { name: qty, op: rem, a: id, value: 9 }
+  - id: save
+    type: text_file_output
+    file: ${OUT}
+    header: true
+links:
+  - { from: gen, to: number }
+  - { from: number, to: qty }
+  - { from: qty, to: save }
+layout:
+  gen: [80, 120]
+  number: [300, 120]
+  qty: [520, 120]
+  save: [740, 120]

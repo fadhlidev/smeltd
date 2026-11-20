@@ -3,6 +3,25 @@
 Numbers come from the `release` profile (`lto = "fat"`, `codegen-units = 1`, `panic = "abort"`).
 Budgets are in `backend/AGENTS.md` → Performance.
 
+## How to measure
+
+| Command | What | Tool |
+|---|---|---|
+| `make bench` | Per-node throughput (`nodes`), executor (`engine`), database nodes (`database`, `dialects`, need a container engine) | criterion, `bench` profile |
+| `make bench-save` / `make bench-compare` | Save a baseline on one commit, fail when another is > 5% slower | criterion |
+| `make bench-e2e` | Release binary on real pipelines in `backend/benches/e2e/`: startup, validate, pass-through, CSV → filter → CSV | hyperfine (wall clock, peak RSS) |
+| `make bench-against BASE=main` | Everything, working tree vs `BASE`, back to back on one machine; fails on > 5% slower. CI (`.github/workflows/bench.yml`) runs this on every pull request | both |
+
+Criterion bench names are `group/name` (e.g. `transform/filter_records`,
+`engine/pipeline_4x4`); filter with `BENCH_ARGS`. End-to-end results land in
+`backend/target/e2e/*.json` (hyperfine JSON plus `name` and `records`);
+`benches/e2e/compare.sh BASE_DIR HEAD_DIR` compares two runs and counts a
+bench as slower only when the median grew by more than 5% and by more than
+both runs' standard deviations together. Keep `BENCH_TMPDIR` on the same
+disk between runs: file benches measure the disk too. Linking the release
+binary with fat LTO needs about 6 GB of RAM; on smaller machines set
+`CARGO_PROFILE_RELEASE_LTO=thin` for both sides of a comparison.
+
 ## Baseline — Phase 0 scaffold (2026-11-15)
 
 Host: Arch Linux 7.2.6, native (no container). Python `perf_counter`, wall clock, median of N runs.
@@ -46,4 +65,4 @@ at `debug` (filtered out), native, wall clock, 3 runs.
 
 The generator hands out clones of one shared batch, so this measures the
 executor (channels, task switches, counters) rather than data work. Per-node
-benches (`divan`) arrive with Phase 1.15.
+benches are in `crates/smeltd-engine/benches/` (criterion).

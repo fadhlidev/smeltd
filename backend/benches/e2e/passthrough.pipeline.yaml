@@ -1,0 +1,25 @@
+apiVersion: smeltd/v1
+kind: Pipeline
+name: passthrough
+description: Moves ROWS records through two nodes; measures the executor
+tags: [bench]
+params:
+  ROWS: { type: integer, default: 1000000 }
+nodes:
+  - id: gen
+    type: generate_records
+    limit: ${ROWS}
+    fields:
+      - { name: id, type: integer, value: 1 }
+      - { name: name, type: string, value: alpha }
+  - id: pass
+    type: dummy
+  - id: sink
+    type: dummy
+links:
+  - { from: gen, to: pass }
+  - { from: pass, to: sink }
+layout:
+  gen: [80, 120]
+  pass: [300, 120]
+  sink: [520, 120]

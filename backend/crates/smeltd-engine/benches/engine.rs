@@ -1,0 +1,123 @@
+//! Executor overhead: whole definitions through [`smeltd_engine::run_with`],
+//! so channels, task spawns, copies, counters and the workflow scheduler are
+//! measured together. Node work is kept near zero (`generate_records` hands
+//! out clones of one batch, `dummy` passes it on), so a slowdown here points
+//! at the executor, not at a node. Per-node throughput lives in `nodes`.
+//!
+//! Run `make bench BENCH_ARGS=engine/`.
+
+use std::fmt::Write as _;
+use std::hint::black_box;
+
+use criterion::{Criterion, Throughput, criterion_group, criterion_main};
+use smeltd_engine::{Registry, RunContext, RunStatus};
+use smeltd_spec::Definition;
+use tokio::runtime::Runtime;
+use tokio_util::sync::CancellationToken;
+
+/// Records per pipeline run: enough batches that start-up is a small share.
+const RECORDS: u64 = 1_000_000;
+
+/// Multi-threaded runtime, like `smeltd run`, so node tasks run in parallel.
+fn runtime() -> Runtime {
+    tokio::runtime::Builder::new_multi_thread()
+        .build()
+        .expect("runtime")
+}
+
+/// Pipeline YAML: `generate_records` followed by a chain of `hops` `dummy`
+/// nodes, each running in `copies` copies.
+fn chain(hops: usize, copies: usize) -> String {
+    let mut y = format!(
+        "apiVersion: smeltd/v1\nkind: Pipeline\nname: chain\nnodes:\n  \
+         - {{ id: n0, type: generate_records, limit: {RECORDS}, \
+         fields: [{{ name: id, type: integer, value: 1 }}] }}\n"
+    );
+    for i in 1..=hops {
+        writeln!(y, "  - {{ id: n{i}, type: dummy, copies: {copies} }}").expect("write");
+    }
+    y.push_str("links:\n");
+    for i in 1..=hops {
+        writeln!(y, "  - {{ from: n{}, to: n{i} }}", i - 1).expect("write");
+    }
+    y
+}
+
+/// Workflow YAML: `start` followed by `tasks` `dummy` tasks in a line.
+fn line_of_tasks(tasks: usize) -> String {
+    let mut y = String::from(
+        "apiVersion: smeltd/v1\nkind: Workflow\nname: line\ntasks:\n  \
+         - { id: t0, type: start }\n",
+    );
+    for i in 1..=tasks {
+        writeln!(y, "  - {{ id: t{i}, type: dummy }}").expect("write");
+    }
+    y.push_str("edges:\n");
+    for i in 1..=tasks {
+        writeln!(y, "  - {{ from: t{}, to: t{i} }}", i - 1).expect("write");
+    }
+    y
+}
+
+/// Runs `def` once and checks it succeeded, so a broken bench fails loudly
+/// instead of timing an error path.
+fn run(rt: &Runtime, registry: &Registry, def: &Definition) {
+    let report = rt
+        .block_on(smeltd_engine::run_with(
+            registry,
+            def,
+            &RunContext::new(),
+            &CancellationToken::new(),
+        ))
+        .expect("bench definition runs");
+    assert_eq!(report.status, RunStatus::Succeeded, "{}", report.name);
+    black_box(report);
+}
+
+/// Pipelines of growing length and copies: cost per link and per copy.
+fn bench_pipelines(c: &mut Criterion) {
+    let rt = runtime();
+    let registry = Registry::builtin();
+    let mut group = c.benchmark_group("engine");
+    group.throughput(Throughput::Elements(RECORDS));
+    for (hops, copies) in [(1, 1), (4, 1), (4, 4)] {
+        let def = Definition::from_yaml(&chain(hops, copies)).expect("chain definition");
+        run(&rt, &registry, &def);
+        group.bench_function(format!("pipeline_{hops}x{copies}"), |b| {
+            b.iter(|| run(&rt, &registry, &def));
+        });
+    }
+    group.finish();
+}
+
+/// A workflow of 20 tasks: scheduler cost per task.
+fn bench_workflow(c: &mut Criterion) {
+    let rt = runtime();
+    let registry = Registry::builtin();
+    let def = Definition::from_yaml(&line_of_tasks(20)).expect("workflow definition");
+    run(&rt, &registry, &def);
+    let mut group = c.benchmark_group("engine");
+    group.throughput(Throughput::Elements(21));
+    group.bench_function("workflow_20_tasks", |b| {
+        b.iter(|| run(&rt, &registry, &def))
+    });
+    group.finish();
+}
+
+/// Reading and checking a definition: what `smeltd validate` and every run
+/// pay before any record moves.
+fn bench_load(c: &mut Criterion) {
+    let src = chain(20, 1);
+    let registry = Registry::builtin();
+    let mut group = c.benchmark_group("engine");
+    group.bench_function("load_and_check_21_nodes", |b| {
+        b.iter(|| {
+            let def = Definition::from_yaml(black_box(&src)).expect("parses");
+            black_box(registry.diagnose(&def));
+        });
+    });
+    group.finish();
+}
+
+criterion_group!(benches, bench_pipelines, bench_workflow, bench_load);
+criterion_main!(benches);

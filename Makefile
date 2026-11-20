@@ -3,6 +3,8 @@
 #   make up        container compose (podman by default, docker also works)
 #   make check     lint + typecheck + dependency audit (cargo-deny) + tests + coverage gate (>= 80%) for both apps
 #   make bench     per-node throughput; bench-save / bench-compare guard the 5% rule
+#   make bench-e2e end-to-end runs of the release binary (hyperfine)
+#   make bench-against [BASE=main]  everything, working tree vs BASE (what CI runs)
 #
 # Container engine is auto-detected (podman first). Override: make up ENGINE=docker
 
@@ -16,7 +18,7 @@ ifeq ($(notdir $(ENGINE)),podman)
 export DOCKER_HOST ?= unix://$(XDG_RUNTIME_DIR)/podman/podman.sock
 endif
 
-.PHONY: dev backend-dev frontend-dev check bench bench-save bench-compare build up down logs ps images
+.PHONY: dev backend-dev frontend-dev check bench bench-save bench-compare bench-e2e bench-against build up down logs ps images
 
 backend-dev:
 	cd backend && cargo run -- serve
@@ -29,6 +31,7 @@ dev:
 
 check:
 	cd backend && cargo fmt --all --check && cargo clippy --all-targets -- -D warnings && cargo deny check && cargo llvm-cov --workspace --fail-under-lines 80 --summary-only
+	cd backend && benches/e2e/compare_test.sh
 	cd frontend && bun run lint && bun run typecheck && bun run test
 
 # Per-node benches. A change counts as regressed only when the whole
@@ -38,7 +41,7 @@ check:
 # BENCH_ARGS is a criterion name regex; quote it twice when it has a `|`:
 #   make bench-compare BENCH_ARGS="'sink/|lookup/'"
 BENCH_TMPDIR ?= /tmp
-BENCH := TMPDIR=$(BENCH_TMPDIR) cargo bench -p smeltd-engine --bench nodes --bench database --bench dialects -- --noise-threshold 0.05
+BENCH := TMPDIR=$(BENCH_TMPDIR) cargo bench -p smeltd-engine --bench nodes --bench engine --bench database --bench dialects -- --noise-threshold 0.05
 BASELINE ?= main
 
 bench:
@@ -53,6 +56,16 @@ bench-save:
 bench-compare:
 	cd backend && { $(BENCH) --baseline-lenient $(BASELINE) $(BENCH_ARGS) > target/bench-compare.log 2>&1; s=$$?; cat target/bench-compare.log; exit $$s; }
 	@! grep -B3 'regressed' backend/target/bench-compare.log
+
+# End-to-end: the release binary on real pipelines (startup, validate,
+# pass-through, CSV -> filter -> CSV), timed by hyperfine.
+bench-e2e:
+	cd backend && cargo build --release --locked -p smeltd && BENCH_TMPDIR=$(BENCH_TMPDIR) benches/e2e/run.sh
+
+# Benchmarks the working tree against BASE (default main) back to back on
+# this machine; fails when anything is more than 5% slower. CI runs the same.
+bench-against:
+	cd backend && BENCH_TMPDIR=$(BENCH_TMPDIR) BENCH_ARGS=$(BENCH_ARGS) benches/against.sh $(or $(BASE),main)
 
 build:
 	cd backend && cargo build --release --locked

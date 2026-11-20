@@ -74,6 +74,10 @@ name = "nodes"
 harness = false
 
 [[bench]]
+name = "engine"
+harness = false
+
+[[bench]]
 name = "database"
 harness = false
 
