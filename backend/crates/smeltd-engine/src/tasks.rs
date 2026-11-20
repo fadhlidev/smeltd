@@ -2,10 +2,15 @@
 
 mod database;
 mod files_exist;
+mod mail;
 mod run_pipeline;
 mod run_workflow;
 mod set_variables;
+mod shell;
 mod simple_evaluation;
+mod sql;
+#[cfg(test)]
+pub(crate) mod testing;
 mod wait_for;
 
 use schemars::JsonSchema;
@@ -17,10 +22,13 @@ pub use database::{
     TableExists, TableExistsConfig,
 };
 pub use files_exist::{FileExists, FileExistsConfig, FilesExist, FilesExistConfig};
+pub use mail::{Mail, MailConfig, Security, SmtpServer};
 pub use run_pipeline::{RunPipeline, RunPipelineConfig};
 pub use run_workflow::{RunWorkflow, RunWorkflowConfig};
 pub use set_variables::{SetVariables, SetVariablesConfig, Variable};
+pub use shell::{Shell, ShellConfig};
 pub use simple_evaluation::{SimpleEvaluation, SimpleEvaluationConfig};
+pub use sql::{Sql, SqlConfig};
 pub use wait_for::{WaitFor, WaitForConfig};
 
 use crate::registry::{Registry, TaskSpec};
@@ -82,6 +90,24 @@ impl TaskSpec for Dummy {
     fn build(_: NoConfig) -> Result<Box<dyn Task>, Diagnostic> {
         Ok(Box::new(PassOn))
     }
+}
+
+/// Bytes read from a file at a time by [`read_bytes`].
+const READ_CHUNK: usize = 64 * 1024;
+
+/// The whole content of `path` (`file` is the name as written), read
+/// through the same storage layer as the file nodes. For small files
+/// tasks need whole: scripts, mail attachments.
+///
+/// # Errors
+/// The file is missing, a folder, or unreadable.
+async fn read_bytes(file: &str, path: &std::path::Path) -> Result<Vec<u8>, Diagnostic> {
+    let mut chunks = crate::nodes::file_read::open(file, path, READ_CHUNK).await?;
+    let mut bytes = Vec::new();
+    while let Some(b) = chunks.next().await? {
+        bytes.extend_from_slice(&b.to_bytes());
+    }
+    Ok(bytes)
 }
 
 /// The previous task's records and files, as the result of a task that only
@@ -147,10 +173,13 @@ pub(crate) fn register(r: &mut Registry) {
         .register_task::<EvaluateRecordsNumber>()
         .register_task::<FileExists>()
         .register_task::<FilesExist>()
+        .register_task::<Mail>()
         .register_task::<RunPipeline>()
         .register_task::<RunWorkflow>()
         .register_task::<SetVariables>()
+        .register_task::<Shell>()
         .register_task::<SimpleEvaluation>()
+        .register_task::<Sql>()
         .register_task::<Start>()
         .register_task::<Success>()
         .register_task::<TableExists>()

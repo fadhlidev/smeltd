@@ -44,7 +44,7 @@ const ROWS: &str = "rows";
 /// # Errors
 /// The first problem of the read connection, at its key under
 /// `connection`.
-fn check_connection(c: &ConnectionRef) -> Result<(), Diagnostic> {
+pub(super) fn check_connection(c: &ConnectionRef) -> Result<(), Diagnostic> {
     let at = KeyPath::root().key("connection");
     match c {
         ConnectionRef::Named(_) => Ok(()),
@@ -63,7 +63,7 @@ fn check_connection(c: &ConnectionRef) -> Result<(), Diagnostic> {
 /// # Errors
 /// A connection the run didn't read (outside a project), or one that
 /// can't be opened.
-fn open(c: &ConnectionRef) -> Result<Database, Diagnostic> {
+pub(super) fn open(c: &ConnectionRef) -> Result<Database, Diagnostic> {
     let at = KeyPath::root().key("connection");
     match c {
         ConnectionRef::Named(name) => Err(Diagnostic::error(format!(
@@ -78,7 +78,7 @@ fn open(c: &ConnectionRef) -> Result<Database, Diagnostic> {
 ///
 /// # Errors
 /// A blank value, at `key`.
-fn not_blank(key: &str, value: &str) -> Result<(), Diagnostic> {
+pub(super) fn not_blank(key: &str, value: &str) -> Result<(), Diagnostic> {
     if value.trim().is_empty() {
         return Err(Diagnostic::error(format!("\"{key}\" can't be empty."))
             .at_path(KeyPath::root().key(key)));

@@ -31,13 +31,15 @@ uuid.workspace = true
 ssfmt.workspace = true
 thiserror.workspace = true
 format_num_pattern.workspace = true
-tokio = { workspace = true, features = ["time"] }
+tokio = { workspace = true, features = ["time", "process", "io-util"] }
 tokio-util = { workspace = true, features = ["compat"] }
 aes-gcm.workspace = true
 base64.workspace = true
 dirs.workspace = true
 sysinfo.workspace = true
 arrow-csv.workspace = true
+lettre.workspace = true
+process-wrap.workspace = true
 arrow-json.workspace = true
 opendal.workspace = true
 encoding_rs.workspace = true
@@ -63,6 +65,7 @@ proptest.workspace = true
 tracing-subscriber.workspace = true
 testcontainers-modules.workspace = true
 testcontainers.workspace = true
+ureq.workspace = true
 # Timers for cancellation tests.
 tokio = { workspace = true, features = ["time", "test-util"] }
 

@@ -2,27 +2,15 @@
 //! on SQLite files, and the database questions on every server (shared
 //! reusable containers; tables are named `e2e_ce_*`).
 
-use std::path::{Path, PathBuf};
-
 use serde_json::{Value, json};
-use smeltd_spec::Definition;
 use tokio_util::sync::CancellationToken;
 
 use super::*;
 use crate::connections::Database;
 use crate::nodes::postgres::testdb;
 use crate::nodes::testservers::{LiteFile, Server, mariadb, mysql, setup, sqlserver};
-use crate::secrets::Secrets;
-use crate::{Registry, RunContext, RunReport, RunStatus, run_with};
-
-/// Summary and config path of the build problem of task `T` for `config`.
-fn error<T: TaskSpec>(config: Value) -> (String, String) {
-    let c = serde_json::from_value(config).expect("config shape");
-    match T::build(c) {
-        Ok(_) => panic!("expected an error"),
-        Err(d) => (d.summary, d.location.path.expect("path").to_string()),
-    }
-}
+use crate::tasks::testing::{error, problem, project, run};
+use crate::{Registry, RunContext, RunReport, RunStatus};
 
 /// Blank names, `table` with `sql`, nothing to count, `schema` with `sql`,
 /// conditions on other fields and bad connection names are build errors.
@@ -69,55 +57,6 @@ fn row_count_record() {
     let r = rows_record(7);
     assert_eq!(r.num_rows(), 1);
     assert_eq!(r.schema().field(0).name(), ROWS);
-}
-
-/// A project folder `tag` with `connections/<name>.yaml` for each
-/// `(name, text)`.
-fn project(tag: &str, files: &[(&str, String)]) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("smeltd-dbtask-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(dir.join("connections")).expect("mkdir");
-    for (name, text) in files {
-        let path = dir.join("connections").join(format!("{name}.yaml"));
-        std::fs::write(path, text).expect("write");
-    }
-    dir
-}
-
-/// A run context for project `dir` whose secret `PW` is `pw-hidden-42`.
-fn context(dir: &Path) -> RunContext {
-    let secrets = Secrets::new(
-        [("SMELTD_SECRET_PW".to_owned(), "pw-hidden-42".to_owned())],
-        None,
-    );
-    RunContext::new()
-        .with_process_env(std::iter::empty::<(String, String)>())
-        .with_project_dir(dir)
-        .with_secrets(secrets)
-}
-
-/// Runs a workflow of a start task and `task` (a YAML flow mapping with
-/// id `t`) in `dir`.
-async fn run(dir: &Path, task: &str) -> RunReport {
-    let def = Definition::parse(&format!(
-        "apiVersion: smeltd/v1\nkind: Workflow\nname: w\n\
-         tasks: [{{ id: s, type: start }}, {task}]\nedges: [{{ from: s, to: t }}]\n"
-    ))
-    .expect("workflow parses");
-    run_with(
-        &Registry::builtin(),
-        &def,
-        &context(dir),
-        &CancellationToken::new(),
-    )
-    .await
-    .expect("run")
-}
-
-/// The problem of task `t` (the second) in `r`.
-fn problem(r: &RunReport) -> String {
-    let d = r.steps[1].error.as_ref().expect("problem");
-    format!("{} {}", d.summary, d.detail.clone().unwrap_or_default())
 }
 
 /// On a SQLite file: tables are found or not, rows of a table or query are

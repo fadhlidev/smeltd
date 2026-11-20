@@ -36,6 +36,7 @@ mod probe;
 #[cfg(test)]
 mod probe_tests;
 pub(crate) mod resolve;
+mod script;
 mod sqlserver;
 
 pub use config::{Connection, ConnectionRef, Driver, PoolConfig, SslMode};
