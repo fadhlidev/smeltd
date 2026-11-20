@@ -159,6 +159,17 @@ impl std::fmt::Debug for ExecuteSqlScriptConfig {
 impl NodeSpec for ExecuteSqlScript {
     const TYPE: &'static str = "execute_sql_script";
     type Config = ExecuteSqlScriptConfig;
+    const DESCRIPTION: &'static str = "Runs SQL statements on a database, once per run or once per record with values taken from the record.";
+    const EXAMPLE: &'static str = r#"- id: archive
+  type: execute_sql_script
+  connection: shop              # connections/shop.yaml, any database
+  sql: UPDATE orders SET archived = true WHERE id = ? AND region = ?
+  each_record: true             # default false: run once
+  params:                       # fields bound to the parameters in order
+    - name: order_id
+    - name: region
+  transaction: true             # default true
+"#;
     const SINGLE_COPY: bool = true;
 
     /// Checks the config; the database is only reached when the node runs.

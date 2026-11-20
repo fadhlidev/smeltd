@@ -34,6 +34,12 @@ pub trait NodeSpec {
     /// order or reads whole info streams that copies would each repeat.
     /// `copies` above 1 is then a definition error.
     const SINGLE_COPY: bool = false;
+    /// One-paragraph summary shown by `smeltd describe` and Studio's palette.
+    /// Plain text, no Markdown beyond `code` spans.
+    const DESCRIPTION: &'static str = "";
+    /// A YAML snippet of one `nodes:` entry using the type, shown by
+    /// `smeltd describe`. Tests check that every built-in example reads and builds.
+    const EXAMPLE: &'static str = "";
 
     /// Output ports for this config. Defaults to [`NodeSpec::OUTPUTS`];
     /// override it when the ports depend on the config (e.g. one per switch case).
@@ -59,6 +65,12 @@ pub trait TaskSpec {
     const TYPE: &'static str;
     /// Typed task config: every YAML key of the task except `id` and `type`.
     type Config: DeserializeOwned + JsonSchema;
+    /// One-paragraph summary shown by `smeltd describe` and Studio's palette.
+    /// Plain text, no Markdown beyond `code` spans.
+    const DESCRIPTION: &'static str = "";
+    /// A YAML snippet of one `tasks:` entry using the type, shown by
+    /// `smeltd describe`. Tests check that every built-in example reads and builds.
+    const EXAMPLE: &'static str = "";
 
     /// Turns a config into a runnable task. Same rules as [`NodeSpec::build`]:
     /// cheap, no side effects, problems relative to the task.

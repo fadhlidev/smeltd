@@ -133,6 +133,16 @@ struct Prepared {
 impl NodeSpec for JsonInput {
     const TYPE: &'static str = "json_input";
     type Config = JsonInputConfig;
+    const DESCRIPTION: &'static str = "Pulls records out of JSON documents, read from files or from a text field of incoming records, with JSONPath queries.";
+    const EXAMPLE: &'static str = r#"- id: orders
+  type: json_input
+  file: in/orders-*.json        # one file, or a pattern in its folder
+  file_name_field: source       # optional: which file each record is from
+  fields:
+    - { name: id, path: "$.orders[*].id", type: integer }
+    - { name: total, path: "$.orders[*].total", type: number }
+    - { name: shop, path: "$.shop.name" }
+"#;
 
     /// Checks the config and compiles every path; documents are read only
     /// when the node runs.

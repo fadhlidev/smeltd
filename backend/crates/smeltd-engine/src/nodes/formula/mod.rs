@@ -5,11 +5,10 @@
 //! ```yaml
 //! - id: score
 //!   type: formula
-//!   config:
-//!     fields:
-//!       - { name: total, expression: "price * qty" }
-//!       - { name: band, expression: "CASE WHEN total > 100 THEN 'big' ELSE 'small' END" }
-//!       - { name: cents, expression: "total * 100", type: integer }
+//!   fields:
+//!     - { name: total, expression: "price * qty" }
+//!     - { name: band, expression: "CASE WHEN total > 100 THEN 'big' ELSE 'small' END" }
+//!     - { name: cents, expression: "total * 100", type: integer }
 //! ```
 //!
 //! Expressions are parsed, type-checked and run by DataFusion (its SQL
@@ -74,6 +73,14 @@ const IDENT_NORMALIZATION: &str = "datafusion.sql_parser.enable_ident_normalizat
 impl NodeSpec for Formula {
     const TYPE: &'static str = "formula";
     type Config = FormulaConfig;
+    const DESCRIPTION: &'static str = "Appends fields computed from SQL expressions over the record's fields, e.g. `price * qty`, `upper(name) || '-' || code`, `CASE WHEN total > 100 THEN 'big' ELSE 'small' END`.";
+    const EXAMPLE: &'static str = r#"- id: score
+  type: formula
+  fields:
+    - { name: total, expression: "price * qty" }
+    - { name: band, expression: "CASE WHEN total > 100 THEN 'big' ELSE 'small' END" }
+    - { name: cents, expression: "total * 100", type: integer }
+"#;
 
     /// Checks names and expression syntax; types are checked per set of
     /// incoming fields.

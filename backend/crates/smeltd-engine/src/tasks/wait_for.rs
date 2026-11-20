@@ -39,6 +39,11 @@ struct Waiting(Duration);
 impl TaskSpec for WaitFor {
     const TYPE: &'static str = "wait_for";
     type Config = WaitForConfig;
+    const DESCRIPTION: &'static str = "Waits a while before the next task.";
+    const EXAMPLE: &'static str = r#"- id: pause
+  type: wait_for
+  seconds: 30
+"#;
 
     /// Checks the time is a number from zero to a week.
     fn build(c: WaitForConfig) -> Result<Box<dyn Task>, Diagnostic> {

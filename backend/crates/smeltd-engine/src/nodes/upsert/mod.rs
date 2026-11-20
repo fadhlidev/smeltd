@@ -127,6 +127,20 @@ impl std::fmt::Debug for UpsertConfig {
 impl NodeSpec for Upsert {
     const TYPE: &'static str = "upsert";
     type Config = UpsertConfig;
+    const DESCRIPTION: &'static str = "Inserts the incoming records into a database table, or updates the rows their keys already match.";
+    const EXAMPLE: &'static str = r#"- id: upsert
+  type: upsert
+  connection: shop              # connections/shop.yaml, any database
+  schema: sales                 # optional; else the connection's own
+  table: customers
+  keys:                         # fields matching rows, by column
+    - name: id
+      column: customer_id       # default: the name
+  fields:                       # optional; default: every other field
+    - name: name
+  update: true                  # update matched rows (default true);
+                                # false only inserts new keys
+"#;
     const SINGLE_COPY: bool = true;
 
     /// Checks the config; the database is only reached when the node runs.

@@ -93,7 +93,7 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use super::*;
-    use crate::cli::{Command, ConnectionArgs};
+    use crate::cli::{Command, ValueArgs};
     use crate::exit::code;
     use smeltd_engine::secrets::StoreLocation;
 
@@ -110,7 +110,7 @@ mod tests {
     /// Runs `smeltd connection <test|schema> NAME --project DIR`, returning
     /// the result, stdout and stderr.
     async fn call(schema: bool, name: &str, dir: &Path) -> (anyhow::Result<()>, String, String) {
-        let args = ConnectionArgs {
+        let args = ValueArgs {
             params: vec![("FILE".into(), "shop.db".into())],
             env: None,
             project: dir.to_path_buf(),

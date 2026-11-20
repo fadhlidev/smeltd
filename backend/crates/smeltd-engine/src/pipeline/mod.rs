@@ -79,6 +79,19 @@ pub(crate) async fn execute(
     cancel: &CancellationToken,
 ) -> Result<Vec<StepReport>> {
     let nodes = build(registry, p)?;
+    execute_built(p, nodes, result, vars, cancel).await
+}
+
+/// Second half of [`execute`]: runs nodes already built from `p`, one list
+/// of copies per node in file order. Previews use it to swap in a node
+/// that isn't in the registry.
+pub(crate) async fn execute_built(
+    p: &Pipeline,
+    nodes: Vec<Vec<Box<dyn Node>>>,
+    result: &Arc<ResultIo>,
+    vars: &Arc<RunVars>,
+    cancel: &CancellationToken,
+) -> Result<Vec<StepReport>> {
     let stats: Vec<Arc<Stats>> = p.nodes.iter().map(|_| Arc::default()).collect();
     let ios = wire(p, &stats, result, vars);
 

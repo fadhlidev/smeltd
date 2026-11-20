@@ -120,6 +120,20 @@ fn utf8() -> String {
 impl NodeSpec for TextFileInput {
     const TYPE: &'static str = "text_file_input";
     type Config = TextFileInputConfig;
+    const DESCRIPTION: &'static str = "Reads records from text files, delimited or fixed width, in any common character set, optionally gzip-compressed.";
+    const EXAMPLE: &'static str = r#"- id: orders
+  type: text_file_input
+  file: in/orders-*.txt         # one file, or a pattern in its folder
+  format: fixed                 # or delimited (the default)
+  header: true                  # first line holds names (skipped)
+  encoding: windows-1252        # default UTF-8
+  compression: gzip             # default none
+  file_name_field: source       # optional: which file each record is from
+  fields:
+    - { name: id, type: integer, width: 6 }
+    - { name: name, width: 20 }
+    - { name: day, type: date, width: 8, format: { mask: "%Y%m%d" } }
+"#;
 
     /// Checks the config and prepares every conversion; files are found
     /// and opened only when the node runs.

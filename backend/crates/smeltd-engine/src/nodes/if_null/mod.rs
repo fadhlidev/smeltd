@@ -3,11 +3,10 @@
 //! ```yaml
 //! - id: fill
 //!   type: if_null
-//!   config:
-//!     fields:
-//!       - { field: city, value: unknown }
-//!       - { field: qty, value: 0 }
-//!       - { field: born, value: "01/01/1900", format: { mask: "%d/%m/%Y" } }
+//!   fields:
+//!     - { field: city, value: unknown }
+//!     - { field: qty, value: 0 }
+//!     - { field: born, value: "01/01/1900", format: { mask: "%d/%m/%Y" } }
 //! ```
 //!
 //! The value is read as the field's own type, so the field keeps its type.
@@ -42,6 +41,14 @@ pub struct IfNullConfig {
 impl NodeSpec for IfNull {
     const TYPE: &'static str = "if_null";
     type Config = IfNullConfig;
+    const DESCRIPTION: &'static str = "Fills nulls in some fields with a constant.";
+    const EXAMPLE: &'static str = r#"- id: fill
+  type: if_null
+  fields:
+    - { field: city, value: unknown }
+    - { field: qty, value: 0 }
+    - { field: born, value: "01/01/1900", format: { mask: "%d/%m/%Y" } }
+"#;
 
     /// Checks the entries; values are typed per set of incoming fields.
     fn build(config: Self::Config) -> Result<Box<dyn Node>, Diagnostic> {

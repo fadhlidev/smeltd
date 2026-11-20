@@ -82,6 +82,19 @@ fn double_quote() -> String {
 impl NodeSpec for CsvFileInput {
     const TYPE: &'static str = "csv_file_input";
     type Config = CsvFileInputConfig;
+    const DESCRIPTION: &'static str = "Reads records from a CSV file.";
+    const EXAMPLE: &'static str = r#"- id: customers
+  type: csv_file_input
+  file: data/customers.csv      # relative to the definition's folder
+  header: true                  # first line holds names (skipped)
+  delimiter: ","
+  quote: "\""
+  fields:                       # one per value, in file order
+    - { name: id, type: integer }
+    - { name: name }
+    - { name: born, type: date, format: { mask: "%d/%m/%Y" } }
+    - { name: amount, type: big_number, scale: 2 }
+"#;
 
     /// Checks the config and prepares every conversion; the file itself is
     /// opened only when the node runs.

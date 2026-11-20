@@ -3,9 +3,8 @@
 //! ```yaml
 //! - id: remember
 //!   type: set_variables
-//!   config:
-//!     variables:
-//!       - { field: max_id, variable: LAST_ID }
+//!   variables:
+//!     - { field: max_id, variable: LAST_ID }
 //! ```
 //!
 //! Expects at most one record: more is an error, since which one wins would
@@ -57,6 +56,12 @@ pub struct SetVariable {
 impl NodeSpec for SetVariables {
     const TYPE: &'static str = "set_variables";
     type Config = SetVariablesConfig;
+    const DESCRIPTION: &'static str = "Sets run variables from the fields of one record.";
+    const EXAMPLE: &'static str = r#"- id: remember
+  type: set_variables
+  variables:
+    - { field: max_id, variable: LAST_ID }
+"#;
 
     /// Checks variable names: plain names, each set once, not reserved.
     fn build(config: Self::Config) -> Result<Box<dyn Node>, Diagnostic> {

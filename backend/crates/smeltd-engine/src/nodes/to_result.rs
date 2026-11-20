@@ -29,6 +29,10 @@ pub struct ToResultConfig {}
 impl NodeSpec for ToResult {
     const TYPE: &'static str = "to_result";
     type Config = ToResultConfig;
+    const DESCRIPTION: &'static str = "Hands the records it receives to the workflow task that ran this pipeline. They become the task's result, which the next task reads (with `from_result`, or `for_each_record` to run once per record).";
+    const EXAMPLE: &'static str = r#"- id: keep
+  type: to_result
+"#;
 
     /// Nothing to check.
     fn build(_: Self::Config) -> Result<Box<dyn Node>, Diagnostic> {

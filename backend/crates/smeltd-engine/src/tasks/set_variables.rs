@@ -52,6 +52,13 @@ struct Setting(Vec<(String, Value)>);
 impl TaskSpec for SetVariables {
     const TYPE: &'static str = "set_variables";
     type Config = SetVariablesConfig;
+    const DESCRIPTION: &'static str = "Sets run variables to fixed values.";
+    const EXAMPLE: &'static str = r#"- id: setup
+  type: set_variables
+  variables:
+    - { name: LIMIT, value: 100 }
+    - { name: TARGET, value: "out/${today}.csv" }
+"#;
 
     /// Checks that there is something to set, names are settable and each
     /// is set once, and values are single values (not lists or maps).

@@ -33,6 +33,11 @@ struct Running {
 impl TaskSpec for RunPipeline {
     const TYPE: &'static str = "run_pipeline";
     type Config = RunPipelineConfig;
+    const DESCRIPTION: &'static str = "Runs a pipeline file with the same engine as `smeltd run`.";
+    const EXAMPLE: &'static str = r#"- id: load
+  type: run_pipeline
+  pipeline: load_orders.pipeline.yaml   # relative to the workflow file
+"#;
 
     /// Keeps the file name; the file is read when the task runs, so edits
     /// made between runs (e.g. in a loop) are picked up.

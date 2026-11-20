@@ -19,6 +19,12 @@ smeltd-server = { path = "crates/smeltd-server" }
 anyhow = "1"
 axum = "0.8"
 clap = { version = "4.6", features = ["derive", "env"] }
+# Shell completion scripts generated from the clap definition (`smeltd completion`).
+clap_complete = "4.6"
+# Text tables for CLI summaries; already pulled in by arrow's pretty printer.
+comfy-table = { version = "7.2", default-features = false }
+# Recursive folder search for `smeltd validate`/`fmt` (ripgrep's walker; filters set by us).
+ignore = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_path_to_error = "0.1"

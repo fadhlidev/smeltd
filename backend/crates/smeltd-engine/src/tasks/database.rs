@@ -106,6 +106,13 @@ pub struct TableExistsConfig {
 impl TaskSpec for TableExists {
     const TYPE: &'static str = "table_exists";
     type Config = TableExistsConfig;
+    const DESCRIPTION: &'static str = "Succeeds only when a table or view is there.";
+    const EXAMPLE: &'static str = r#"- id: has_orders
+  type: table_exists
+  connection: shop         # connections/shop.yaml in the project
+  schema: sales            # optional: the connection's current schema
+  table: orders
+"#;
 
     /// Checks the connection and that a table is named.
     fn build(c: TableExistsConfig) -> Result<Box<dyn Task>, Diagnostic> {
@@ -183,6 +190,14 @@ struct Counting {
 impl TaskSpec for EvaluateRecordsNumber {
     const TYPE: &'static str = "evaluate_records_number_in_a_table";
     type Config = EvaluateRecordsNumberConfig;
+    const DESCRIPTION: &'static str =
+        "Succeeds only when the row count of a table or query meets a condition.";
+    const EXAMPLE: &'static str = r#"- id: enough_rows
+  type: evaluate_records_number_in_a_table
+  connection: shop
+  table: orders            # or `sql:` to count the rows of a query
+  condition: { field: rows, op: ge, value: 100 }   # default: rows > 0
+"#;
 
     /// Checks the connection, that exactly one of `table` and `sql` is
     /// given (not blank), and that the condition fits a `rows` number.
@@ -307,6 +322,11 @@ pub struct CheckConnectionsConfig {
 impl TaskSpec for CheckConnections {
     const TYPE: &'static str = "check_connections";
     type Config = CheckConnectionsConfig;
+    const DESCRIPTION: &'static str = "Succeeds only when every listed connection answers.";
+    const EXAMPLE: &'static str = r#"- id: reachable
+  type: check_connections
+  connections: [shop, warehouse]
+"#;
 
     /// Checks that at least one connection is listed and every name can
     /// name a connection file.

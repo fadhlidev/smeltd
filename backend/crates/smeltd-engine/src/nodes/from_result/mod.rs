@@ -4,10 +4,9 @@
 //! ```yaml
 //! - id: previous
 //!   type: from_result
-//!   config:
-//!     fields:                 # optional: pick and check these, in order
-//!       - { name: id, type: integer }
-//!       - { name: email }
+//!   fields:                 # optional: pick and check these, in order
+//!     - { name: id, type: integer }
+//!     - { name: email }
 //! ```
 //!
 //! Without `fields` the records go out as they were kept; every batch must
@@ -54,6 +53,13 @@ pub struct ResultField {
 impl NodeSpec for FromResult {
     const TYPE: &'static str = "from_result";
     type Config = FromResultConfig;
+    const DESCRIPTION: &'static str = "Sends the records the previous workflow task handed on (see `to_result`), as a source at the start of a pipeline.";
+    const EXAMPLE: &'static str = r#"- id: previous
+  type: from_result
+  fields:                 # optional: pick and check these, in order
+    - { name: id, type: integer }
+    - { name: email }
+"#;
 
     /// Checks that no field is listed twice.
     fn build(config: Self::Config) -> Result<Box<dyn Node>, Diagnostic> {

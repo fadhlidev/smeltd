@@ -95,6 +95,16 @@ struct Running {
 impl TaskSpec for Shell {
     const TYPE: &'static str = "shell";
     type Config = ShellConfig;
+    const DESCRIPTION: &'static str = "Runs a shell script or a program.";
+    const EXAMPLE: &'static str = r#"- id: export
+  type: shell
+  script: |                # or `file: scripts/export.sh`
+    ./export.sh "${day}" > out/${day}.csv
+  shell: [bash, -e, -c]    # default [sh, -c]; with `file`, [sh]
+  dir: work                # default: the workflow's folder
+  env: { TOKEN: "${secret:TOKEN}" }
+  timeout: 600             # seconds; default none
+"#;
 
     /// Checks that exactly one of `script` and `file` is given, `shell`
     /// names a program, `env` names are usable and `timeout` is in range.

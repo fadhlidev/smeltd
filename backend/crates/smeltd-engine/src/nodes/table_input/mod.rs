@@ -123,6 +123,12 @@ impl std::fmt::Debug for TableInputConfig {
 impl NodeSpec for TableInput {
     const TYPE: &'static str = "table_input";
     type Config = TableInputConfig;
+    const DESCRIPTION: &'static str = "Reads the records a SQL query returns from a database: PostgreSQL, MySQL, MariaDB, SQLite or SQL Server.";
+    const EXAMPLE: &'static str = r#"- id: orders
+  type: table_input
+  connection: shop              # connections/shop.yaml in the project
+  sql: SELECT id, total, placed_at FROM orders
+"#;
     const SINGLE_COPY: bool = true;
 
     /// Checks the config; the database is only reached when the node runs.

@@ -12,6 +12,7 @@
 //! [`check`] validates a whole definition against the registry.
 
 mod check;
+mod describe;
 mod schema;
 mod spec;
 
@@ -22,6 +23,7 @@ use serde::de::DeserializeOwned;
 use smeltd_core::{Diagnostic, KeyPath};
 use smeltd_spec::{shape, suggest};
 
+pub use describe::{StepInfo, StepKind};
 pub use spec::{NodeSpec, TaskSpec};
 
 use std::sync::Arc;
@@ -60,6 +62,15 @@ struct Entry {
     inputs: &'static [&'static str],
     /// Whether the node refuses `copies` above 1 (see [`NodeSpec::SINGLE_COPY`]).
     single_copy: bool,
+    /// Ports declared up front (see [`NodeSpec::OUTPUTS`]); config-dependent
+    /// ports come from `outputs` instead.
+    static_outputs: &'static [&'static str],
+    /// One-paragraph summary (see [`NodeSpec::DESCRIPTION`]).
+    description: &'static str,
+    /// YAML snippet of one step entry (see [`NodeSpec::EXAMPLE`]).
+    example: &'static str,
+    /// Standalone JSON Schema of the config, `$defs` included.
+    config_schema: fn() -> serde_json::Value,
 }
 
 impl Entry {
@@ -77,6 +88,10 @@ impl Entry {
             },
             inputs: N::INPUTS,
             single_copy: N::SINGLE_COPY,
+            static_outputs: N::OUTPUTS,
+            description: N::DESCRIPTION,
+            example: N::EXAMPLE,
+            config_schema: describe::config_schema::<N::Config>,
         }
     }
 
@@ -90,6 +105,10 @@ impl Entry {
             outputs: |_| Some(Vec::new()),
             inputs: &[],
             single_copy: false,
+            static_outputs: &[],
+            description: T::DESCRIPTION,
+            example: T::EXAMPLE,
+            config_schema: describe::config_schema::<T::Config>,
         }
     }
 }
@@ -130,6 +149,13 @@ impl Registry {
     pub fn register_task<T: TaskSpec>(&mut self) -> &mut Self {
         insert_unique(&mut self.tasks, "task", T::TYPE, Entry::task::<T>());
         self
+    }
+
+    /// Output ports of a node of `node_type` with this config, as links must
+    /// name them. Empty means one unnamed output; `None` when the type is
+    /// unknown or the config doesn't read.
+    pub fn node_outputs(&self, node_type: &str, config: &ConfigMap) -> Option<Vec<String>> {
+        (self.nodes.get(node_type)?.outputs)(config)
     }
 
     /// Registered node type ids, sorted.

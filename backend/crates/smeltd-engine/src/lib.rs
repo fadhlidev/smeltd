@@ -3,7 +3,7 @@
 //!
 //! Module layout: [`condition`] evaluates record conditions, [`registry`] lists the node and task types and their configs,
 //! [`nodes`] and [`tasks`] hold the built-in types, [`pipeline`] runs
-//! pipelines, [`report`] defines the run outcome types, [`vars`] gives
+//! pipelines, [`preview`] shows the records one node sends, [`report`] defines the run outcome types, [`vars`] gives
 //! `${...}` references their values, and this file holds the entry point.
 
 pub mod condition;
@@ -11,6 +11,7 @@ pub mod connections;
 pub mod dialect;
 pub mod nodes;
 pub mod pipeline;
+pub mod preview;
 pub mod registry;
 pub mod report;
 pub mod result;

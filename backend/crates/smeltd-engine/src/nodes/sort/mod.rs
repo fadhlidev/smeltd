@@ -86,6 +86,14 @@ fn default_memory_mb() -> u32 {
 impl NodeSpec for Sort {
     const TYPE: &'static str = "sort";
     type Config = SortConfig;
+    const DESCRIPTION: &'static str = "Orders all records by one or more fields, ascending or descending. Records with equal keys keep their arrival order, so a run gives the same output every time.";
+    const EXAMPLE: &'static str = r#"- id: biggest_first
+  type: sort
+  fields:
+    - { name: total, order: descending }
+    - { name: id }
+  memory_mb: 256                # optional, before spilling
+"#;
     // Copies would each sort their share: the output would not be in order.
     const SINGLE_COPY: bool = true;
 

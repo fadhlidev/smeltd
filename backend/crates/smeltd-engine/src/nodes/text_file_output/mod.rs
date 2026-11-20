@@ -10,7 +10,7 @@
 //!   delimiter: ";"                # default ,
 //!   quote: "\""                   # default "
 //!   quote_all: false              # quote only values that need it
-//!   null: ""                      # text for a missing value
+//!   "null": ""                    # text for a missing value (key quoted: bare null is YAML null)
 //!   line_end: lf                  # or crlf
 //!   encoding: windows-1252        # default UTF-8
 //!   compression: gzip             # default none
@@ -137,6 +137,24 @@ fn utf8() -> String {
 impl NodeSpec for TextFileOutput {
     const TYPE: &'static str = "text_file_output";
     type Config = TextFileOutputConfig;
+    const DESCRIPTION: &'static str = "Writes incoming records to a delimited text file, in any common character set, optionally gzip-compressed, and passes the records on unchanged.";
+    const EXAMPLE: &'static str = r##"- id: save
+  type: text_file_output
+  file: out/orders.csv          # relative to the definition's folder
+  header: true                  # first line names the fields
+  delimiter: ";"                # default ,
+  quote: "\""                   # default "
+  quote_all: false              # quote only values that need it
+  "null": ""                    # text for a missing value (key quoted: bare null is YAML null)
+  line_end: lf                  # or crlf
+  encoding: windows-1252        # default UTF-8
+  compression: gzip             # default none
+  append: false                 # add to the end instead of replacing
+  fields:                       # optional: which fields, in which order
+    - { name: id }
+    - { name: total, format: { mask: "#,##0.00", decimal: ",", grouping: "." } }
+    - { name: day, format: { mask: "%d/%m/%Y" } }
+"##;
     /// One file, written in arrival order.
     const SINGLE_COPY: bool = true;
 

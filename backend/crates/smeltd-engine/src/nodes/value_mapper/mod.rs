@@ -4,14 +4,13 @@
 //! ```yaml
 //! - id: sex
 //!   type: value_mapper
-//!   config:
-//!     field: sex_code
-//!     out: sex            # optional; left out, sex_code is changed in place
-//!     map:
-//!       - { from: M, to: male }
-//!       - { from: F, to: female }
-//!     default: other      # optional; left out, unmatched values stay as they are
-//!     null_to: unknown    # optional; left out, nulls stay null
+//!   field: sex_code
+//!   out: sex            # optional; left out, sex_code is changed in place
+//!   map:
+//!     - { from: M, to: male }
+//!     - { from: F, to: female }
+//!   default: other      # optional; left out, unmatched values stay as they are
+//!   null_to: unknown    # optional; left out, nulls stay null
 //! ```
 //!
 //! Matching is exact (case and spaces count). The mapping is a DataFusion
@@ -69,6 +68,18 @@ pub struct Pair {
 impl NodeSpec for ValueMapper {
     const TYPE: &'static str = "value_mapper";
     type Config = ValueMapperConfig;
+    const DESCRIPTION: &'static str =
+        "Maps values of one text field to other values, through a fixed list of pairs.";
+    const EXAMPLE: &'static str = r#"- id: sex
+  type: value_mapper
+  field: sex_code
+  out: sex            # optional; left out, sex_code is changed in place
+  map:
+    - { from: M, to: male }
+    - { from: F, to: female }
+  default: other      # optional; left out, unmatched values stay as they are
+  null_to: unknown    # optional; left out, nulls stay null
+"#;
 
     /// Checks names and pairs; the field and its type are checked per set of
     /// incoming fields.

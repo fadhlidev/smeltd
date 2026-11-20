@@ -63,6 +63,13 @@ pub struct UniqueRowsSortedConfig {
 impl NodeSpec for UniqueRowsSorted {
     const TYPE: &'static str = "unique_rows_sorted";
     type Config = UniqueRowsSortedConfig;
+    const DESCRIPTION: &'static str = "Drops records whose key fields repeat the record before them, so input must be sorted (or grouped) on the keys. Holds one key whatever the input size and can count the duplicates.";
+    const EXAMPLE: &'static str = r#"- id: one_per_customer
+  type: unique_rows_sorted
+  fields: [customer_id]     # default: every field
+  count_field: orders       # optional: how many records each kept one stands for
+  reject_duplicates: true   # optional: send duplicates to the error link
+"#;
     // Copies would each see part of a run of equal keys and keep one each.
     const SINGLE_COPY: bool = true;
 
@@ -96,6 +103,12 @@ pub struct UniqueRowsHashConfig {
 impl NodeSpec for UniqueRowsHash {
     const TYPE: &'static str = "unique_rows_hash";
     type Config = UniqueRowsHashConfig;
+    const DESCRIPTION: &'static str = "Drops records whose key fields repeat any earlier record's, in any order, keeping the first one. Holds every distinct key in memory.";
+    const EXAMPLE: &'static str = r#"- id: first_order
+  type: unique_rows_hash
+  fields: [customer_id]
+  reject_duplicates: false
+"#;
     // Copies would each remember their own keys and keep a key once each.
     const SINGLE_COPY: bool = true;
 

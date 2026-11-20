@@ -132,6 +132,17 @@ impl std::fmt::Debug for TableOutputConfig {
 impl NodeSpec for TableOutput {
     const TYPE: &'static str = "table_output";
     type Config = TableOutputConfig;
+    const DESCRIPTION: &'static str = "Writes the incoming records into a database table: PostgreSQL, MySQL, MariaDB, SQLite or SQL Server.";
+    const EXAMPLE: &'static str = r#"- id: save
+  type: table_output
+  connection: shop              # connections/shop.yaml in the project
+  schema: sales                 # optional; else the connection's own
+  table: orders
+  truncate: false               # empty the table first (default false)
+  fields:                       # optional; default: every incoming field
+    - name: total               # incoming field
+      column: amount            # column it goes to (default: the name)
+"#;
     const SINGLE_COPY: bool = true;
 
     /// Checks the config; the database is only reached when the node runs.

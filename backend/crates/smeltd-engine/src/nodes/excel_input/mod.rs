@@ -86,6 +86,20 @@ fn yes() -> bool {
 impl NodeSpec for ExcelInput {
     const TYPE: &'static str = "excel_input";
     type Config = ExcelInputConfig;
+    const DESCRIPTION: &'static str =
+        "Reads records from spreadsheet workbooks (xlsx, xlsm, xlsb, xls and ods).";
+    const EXAMPLE: &'static str = r#"- id: sales
+  type: excel_input
+  file: in/sales-*.xlsx         # one file, or a pattern in its folder
+  sheets: [Q1, Q2]              # default: the first sheet
+  header: true                  # first row holds names (skipped)
+  skip_rows: 0                  # rows above the header to skip
+  file_name_field: source       # optional: which file each record is from
+  fields:                       # one per column, from column A
+    - { name: id, type: integer }
+    - { name: day, type: date }
+    - { name: amount, type: big_number, scale: 2 }
+"#;
 
     /// Checks the config and prepares every conversion; workbooks are
     /// opened only when the node runs.

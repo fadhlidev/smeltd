@@ -47,6 +47,11 @@ struct Running {
 impl TaskSpec for RunWorkflow {
     const TYPE: &'static str = "run_workflow";
     type Config = RunWorkflowConfig;
+    const DESCRIPTION: &'static str = "Runs a workflow file as one task of this workflow.";
+    const EXAMPLE: &'static str = r#"- id: nightly
+  type: run_workflow
+  workflow: load/nightly.workflow.yaml
+"#;
 
     /// Keeps the file name; the file is read when the task runs, so edits
     /// made between runs are picked up.

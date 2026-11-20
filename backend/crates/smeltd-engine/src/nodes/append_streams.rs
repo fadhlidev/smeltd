@@ -31,6 +31,10 @@ const TAIL: &str = "tail";
 impl NodeSpec for AppendStreams {
     const TYPE: &'static str = "append_streams";
     type Config = AppendStreamsConfig;
+    const DESCRIPTION: &'static str = "Sends every record of the `head` input, then every record of the `tail` input, so the order is fixed no matter which side is faster.";
+    const EXAMPLE: &'static str = r#"- id: all
+  type: append_streams           # links in pick `input: head` or `input: tail`
+"#;
     const INPUTS: &'static [&'static str] = &[HEAD, TAIL];
     // Every copy would get both whole inputs and send them all again.
     const SINGLE_COPY: bool = true;

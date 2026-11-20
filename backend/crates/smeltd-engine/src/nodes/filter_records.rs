@@ -5,11 +5,10 @@
 //! ```yaml
 //! - id: adults
 //!   type: filter_records
-//!   config:
-//!     condition:
-//!       all:
-//!         - { field: age, op: ge, value: 18 }
-//!         - { field: country, op: in, value: [ID, SG] }
+//!   condition:
+//!     all:
+//!       - { field: age, op: ge, value: 18 }
+//!       - { field: country, op: in, value: [ID, SG] }
 //! ```
 
 use arrow_arith::boolean::not;
@@ -42,6 +41,14 @@ impl NodeSpec for FilterRecords {
     const TYPE: &'static str = "filter_records";
     const OUTPUTS: &'static [&'static str] = &[TRUE, FALSE];
     type Config = FilterRecordsConfig;
+    const DESCRIPTION: &'static str = "Sends each record to port `true` when the condition holds and to port `false` otherwise. A comparison with an empty field is not true, so such records go to `false` (test them with `is_null`).";
+    const EXAMPLE: &'static str = r#"- id: adults
+  type: filter_records
+  condition:
+    all:
+      - { field: age, op: ge, value: 18 }
+      - { field: country, op: in, value: [ID, SG] }
+"#;
 
     /// Compiles the condition, so shape and regex problems show while validating.
     fn build(config: Self::Config) -> Result<Box<dyn Node>, Diagnostic> {

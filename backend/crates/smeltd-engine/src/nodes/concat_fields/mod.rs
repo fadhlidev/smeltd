@@ -3,10 +3,9 @@
 //! ```yaml
 //! - id: name
 //!   type: concat_fields
-//!   config:
-//!     target: full_name
-//!     fields: [first_name, middle_name, last_name]
-//!     separator: " "
+//!   target: full_name
+//!   fields: [first_name, middle_name, last_name]
+//!   separator: " "
 //! ```
 //!
 //! Values that aren't text are written the way they are shown elsewhere
@@ -56,6 +55,13 @@ pub struct ConcatFieldsConfig {
 impl NodeSpec for ConcatFields {
     const TYPE: &'static str = "concat_fields";
     type Config = ConcatFieldsConfig;
+    const DESCRIPTION: &'static str = "Joins several fields into one new text field.";
+    const EXAMPLE: &'static str = r#"- id: name
+  type: concat_fields
+  target: full_name
+  fields: [first_name, middle_name, last_name]
+  separator: " "
+"#;
 
     /// Checks names; fields and their types are checked per set of incoming
     /// fields.

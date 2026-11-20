@@ -110,6 +110,18 @@ impl std::fmt::Debug for DeleteConfig {
 impl NodeSpec for Delete {
     const TYPE: &'static str = "delete";
     type Config = DeleteConfig;
+    const DESCRIPTION: &'static str =
+        "Deletes the rows of a database table matched by the keys of the incoming records.";
+    const EXAMPLE: &'static str = r#"- id: delete
+  type: delete
+  connection: shop              # connections/shop.yaml, any database
+  schema: sales                 # optional; else the connection's own
+  table: customers
+  keys:                         # fields matching rows, by column
+    - name: id
+      column: customer_id       # default: the name
+  missing: ignore               # key matching no row: ignore | fail
+"#;
     const SINGLE_COPY: bool = true;
 
     /// Checks the config; the database is only reached when the node runs.

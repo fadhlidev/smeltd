@@ -131,6 +131,22 @@ fn utf8() -> String {
 impl NodeSpec for JsonOutput {
     const TYPE: &'static str = "json_output";
     type Config = JsonOutputConfig;
+    const DESCRIPTION: &'static str = "Writes incoming records as JSON, to a file, into a new field of every record, or both, and passes the records on.";
+    const EXAMPLE: &'static str = r#"- id: save
+  type: json_output
+  file: out/orders.json         # optional, relative to the definition
+  layout: array                 # [ {...}, {...} ]; or `lines`, one per line
+  block: orders                 # optional: { "orders": [ ... ] } (array only)
+  output_field: doc             # optional: each record's JSON in a new field
+  nulls: true                   # write missing values as null (default)
+  encoding: UTF-8               # default UTF-8
+  compression: gzip             # default none
+  append: false                 # add lines to the end (`lines` only)
+  fields:                       # optional: which fields, in which order
+    - { name: id }
+    - { name: total, key: amount }
+    - { name: day, format: { mask: "%d/%m/%Y" } }
+"#;
     /// One file, written in arrival order.
     const SINGLE_COPY: bool = true;
 

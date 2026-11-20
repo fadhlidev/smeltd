@@ -3,11 +3,10 @@
 //! ```yaml
 //! - id: vars
 //!   type: get_variables
-//!   config:
-//!     fields:
-//!       - { name: region, variable: REGION }
-//!       - { name: since, variable: SINCE, type: date, format: { mask: "%d/%m/%Y" } }
-//!       - { name: run, variable: run.id }
+//!   fields:
+//!     - { name: region, variable: REGION }
+//!     - { name: since, variable: SINCE, type: date, format: { mask: "%d/%m/%Y" } }
+//!     - { name: run, variable: run.id }
 //! ```
 //!
 //! A variable is looked up like `${NAME}`: built-ins, values set earlier in
@@ -75,6 +74,14 @@ fn string_type() -> ValueType {
 impl NodeSpec for GetVariables {
     const TYPE: &'static str = "get_variables";
     type Config = GetVariablesConfig;
+    const DESCRIPTION: &'static str = "Fields holding the values of run variables.";
+    const EXAMPLE: &'static str = r#"- id: vars
+  type: get_variables
+  fields:
+    - { name: region, variable: REGION }
+    - { name: since, variable: SINCE, type: date, format: { mask: "%d/%m/%Y" } }
+    - { name: run, variable: run.id }
+"#;
 
     /// Checks names and formats; values are read when the node starts.
     fn build(config: Self::Config) -> Result<Box<dyn Node>, Diagnostic> {

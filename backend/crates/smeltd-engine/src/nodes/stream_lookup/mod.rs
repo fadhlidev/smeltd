@@ -85,6 +85,19 @@ pub struct StreamLookupConfig {
 impl NodeSpec for StreamLookup {
     const TYPE: &'static str = "stream_lookup";
     type Config = StreamLookupConfig;
+    const DESCRIPTION: &'static str = "Adds to each record the values of the record of another stream (the `lookup` input) whose key fields match.";
+    const EXAMPLE: &'static str = r#"- id: customer
+  type: stream_lookup
+  keys:                         # field = lookup field, every one must match
+    - name: customer_id
+      lookup: id                # default: the name
+  values:                       # lookup fields added to the record
+    - field: name
+      name: customer_name       # default: the field
+    - field: segment
+  missing: keep                 # no match: keep (values null, default),
+                                # drop, or reject (error link)
+"#;
     const INPUTS: &'static [&'static str] = &[LOOKUP];
 
     /// Checks the key and value lists; fields are checked against the

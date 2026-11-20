@@ -6,11 +6,10 @@
 //! ```yaml
 //! - id: by_country
 //!   type: switch
-//!   config:
-//!     field: country
-//!     cases:
-//!       - { port: asia, values: [ID, SG, JP] }
-//!       - { port: europe, values: [NL, DE] }
+//!   field: country
+//!   cases:
+//!     - { port: asia, values: [ID, SG, JP] }
+//!     - { port: europe, values: [NL, DE] }
 //! links:
 //!   - { from: by_country, port: asia, to: asia_sink }
 //!   - { from: by_country, port: default, to: other_sink }
@@ -60,6 +59,14 @@ pub struct Case {
 impl NodeSpec for Switch {
     const TYPE: &'static str = "switch";
     type Config = SwitchConfig;
+    const DESCRIPTION: &'static str = "Sends each record to the port of the first case whose values include the record's `field`, and to port `default` when none does (an empty field never matches). Values are read in the field's type, like condition values.";
+    const EXAMPLE: &'static str = r#"- id: by_country
+  type: switch
+  field: country
+  cases:
+    - { port: asia, values: [ID, SG, JP] }
+    - { port: europe, values: [NL, DE] }
+"#;
 
     /// One port per case, then `default`.
     fn outputs(config: &Self::Config) -> Vec<String> {

@@ -3,11 +3,10 @@
 //! ```yaml
 //! - id: blanks
 //!   type: null_if
-//!   config:
-//!     fields:
-//!       - { field: city, value: "N/A" }
-//!       - { field: qty, value: -1 }
-//!       - { field: born, value: "01/01/1900", format: { mask: "%d/%m/%Y" } }
+//!   fields:
+//!     - { field: city, value: "N/A" }
+//!     - { field: qty, value: -1 }
+//!     - { field: born, value: "01/01/1900", format: { mask: "%d/%m/%Y" } }
 //! ```
 //!
 //! The value is read as the field's own type, so `qty: -1` compares numbers
@@ -43,6 +42,14 @@ pub struct NullIfConfig {
 impl NodeSpec for NullIf {
     const TYPE: &'static str = "null_if";
     type Config = NullIfConfig;
+    const DESCRIPTION: &'static str = "Turns a field's value into null when it equals a constant.";
+    const EXAMPLE: &'static str = r#"- id: blanks
+  type: null_if
+  fields:
+    - { field: city, value: "N/A" }
+    - { field: qty, value: -1 }
+    - { field: born, value: "01/01/1900", format: { mask: "%d/%m/%Y" } }
+"#;
 
     /// Checks the entries; values are typed per set of incoming fields.
     fn build(config: Self::Config) -> Result<Box<dyn Node>, Diagnostic> {

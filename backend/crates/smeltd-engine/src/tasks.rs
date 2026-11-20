@@ -50,6 +50,10 @@ pub struct NoConfig {}
 impl TaskSpec for Start {
     const TYPE: &'static str = "start";
     type Config = NoConfig;
+    const DESCRIPTION: &'static str = "Where a workflow begins. Hands on what the workflow was given (a workflow run by `run_workflow` gets the caller's previous result).";
+    const EXAMPLE: &'static str = r#"- id: start
+  type: start
+"#;
 
     /// Nothing to set up.
     fn build(_: NoConfig) -> Result<Box<dyn Task>, Diagnostic> {
@@ -60,6 +64,10 @@ impl TaskSpec for Start {
 impl TaskSpec for Success {
     const TYPE: &'static str = "success";
     type Config = NoConfig;
+    const DESCRIPTION: &'static str = "Marks a branch as finished well. Hands the previous result on, so a child workflow ending here still returns its records.";
+    const EXAMPLE: &'static str = r#"- id: done
+  type: success
+"#;
 
     /// Nothing to set up.
     fn build(_: NoConfig) -> Result<Box<dyn Task>, Diagnostic> {
@@ -85,6 +93,10 @@ impl Task for PassOn {
 impl TaskSpec for Dummy {
     const TYPE: &'static str = "dummy";
     type Config = NoConfig;
+    const DESCRIPTION: &'static str = "Does nothing and hands the previous result on, e.g. to join branches or hold a place while designing.";
+    const EXAMPLE: &'static str = r#"- id: join
+  type: dummy
+"#;
 
     /// Nothing to set up.
     fn build(_: NoConfig) -> Result<Box<dyn Task>, Diagnostic> {
@@ -155,6 +167,11 @@ impl Task for Aborting {
 impl TaskSpec for Abort {
     const TYPE: &'static str = "abort";
     type Config = AbortConfig;
+    const DESCRIPTION: &'static str = "Stops the whole workflow as failed.";
+    const EXAMPLE: &'static str = r#"- id: stop
+  type: abort
+  message: The input file is missing.
+"#;
 
     /// Keeps the message, with a default when none is given.
     fn build(c: AbortConfig) -> Result<Box<dyn Task>, Diagnostic> {

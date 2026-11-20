@@ -40,6 +40,11 @@ pub enum LogLevel {
 impl NodeSpec for WriteToLog {
     const TYPE: &'static str = "write_to_log";
     type Config = WriteToLogConfig;
+    const DESCRIPTION: &'static str = "Writes every record to the run log, one line per record (`name=value` pairs), and passes the records on unchanged.";
+    const EXAMPLE: &'static str = r#"- id: log
+  type: write_to_log
+  level: info                   # error, warn, info (default) or debug
+"#;
 
     /// Nothing to check beyond the config shape.
     fn build(config: Self::Config) -> Result<Box<dyn Node>, Diagnostic> {

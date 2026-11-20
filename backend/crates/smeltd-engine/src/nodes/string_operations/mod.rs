@@ -4,11 +4,10 @@
 //! ```yaml
 //! - id: tidy
 //!   type: string_operations
-//!   config:
-//!     fields:
-//!       - { field: name, trim: both, case: title }
-//!       - { field: phone, out: phone_digits, digits: only }
-//!       - { field: code, pad: { length: 6, with: "0", side: left } }
+//!   fields:
+//!     - { field: name, trim: both, case: title }
+//!     - { field: phone, out: phone_digits, digits: only }
+//!     - { field: code, pad: { length: 6, with: "0", side: left } }
 //! ```
 //!
 //! Operations run in a fixed order: `trim`, `digits`, `case`, `pad`. Padding
@@ -132,6 +131,14 @@ fn space() -> String {
 impl NodeSpec for StringOperations {
     const TYPE: &'static str = "string_operations";
     type Config = StringOperationsConfig;
+    const DESCRIPTION: &'static str = "Trims, changes case, keeps or drops digits and pads text fields, in place or into new fields.";
+    const EXAMPLE: &'static str = r#"- id: tidy
+  type: string_operations
+  fields:
+    - { field: name, trim: both, case: title }
+    - { field: phone, out: phone_digits, digits: only }
+    - { field: code, pad: { length: 6, with: "0", side: left } }
+"#;
 
     /// Checks the config; fields and their types are checked per set of
     /// incoming fields.

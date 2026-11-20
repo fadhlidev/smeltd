@@ -30,6 +30,13 @@ pub struct GenerateRecordsConfig {
 impl NodeSpec for GenerateRecords {
     const TYPE: &'static str = "generate_records";
     type Config = GenerateRecordsConfig;
+    const DESCRIPTION: &'static str = "Emits `limit` records, each with the same field values. Handy for tests, demos and as a trigger for a single run of downstream nodes.";
+    const EXAMPLE: &'static str = r#"- id: gen
+  type: generate_records
+  limit: 10
+  fields:
+    - { name: greeting, type: string, value: hello }
+"#;
 
     /// Builds one full batch up front; running only hands out cheap clones of it.
     fn build(config: Self::Config) -> Result<Box<dyn Node>, Diagnostic> {

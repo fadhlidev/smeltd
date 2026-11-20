@@ -142,6 +142,22 @@ fn timestamp_format() -> String {
 impl NodeSpec for ExcelOutput {
     const TYPE: &'static str = "excel_output";
     type Config = ExcelOutputConfig;
+    const DESCRIPTION: &'static str =
+        "Writes incoming records to a sheet of an xlsx workbook and passes the records on.";
+    const EXAMPLE: &'static str = r#"- id: save
+  type: excel_output
+  file: out/sales.xlsx          # relative to the definition
+  sheet: Sales                  # default: Sheet1
+  header: true                  # first row holds the field names
+  append: false                 # add records under the rows already there
+  date_format: yyyy-mm-dd                 # how date cells show
+  timestamp_format: yyyy-mm-dd hh:mm:ss   # how timestamp cells show
+  compression_level: 3          # 1 (fastest) to 9 (smallest file)
+  fields:                       # optional: which fields, in which order
+    - { name: id }
+    - { name: total, key: Amount }
+    - { name: day, format: { mask: "%d/%m/%Y" } }
+"#;
     /// One workbook, written in arrival order.
     const SINGLE_COPY: bool = true;
 

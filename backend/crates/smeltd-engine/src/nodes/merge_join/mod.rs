@@ -98,6 +98,16 @@ fn default_memory_mb() -> u32 {
 impl NodeSpec for MergeJoin {
     const TYPE: &'static str = "merge_join";
     type Config = MergeJoinConfig;
+    const DESCRIPTION: &'static str = "Joins two inputs sorted on their key fields, record by record, like a zipper. Memory holds only the records of the current key (spilling above `memory_mb`), so inputs of any size join.";
+    const EXAMPLE: &'static str = r#"- id: orders_customers
+  type: merge_join
+  left_keys: [customer_id]      # fields of the `left` input
+  right_keys: [id]              # fields of the `right` input, same count and types
+  join: inner                   # inner (default), left, right or full
+  right_prefix: "c_"            # optional: renames every right field
+  memory_mb: 256                # optional
+  temp_folder: tmp              # optional, for spill files
+"#;
     const INPUTS: &'static [&'static str] = &[LEFT, RIGHT];
     // Every copy would get both whole inputs and join them all again.
     const SINGLE_COPY: bool = true;

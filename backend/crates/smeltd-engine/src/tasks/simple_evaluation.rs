@@ -54,6 +54,13 @@ struct Evaluation {
 impl TaskSpec for SimpleEvaluation {
     const TYPE: &'static str = "simple_evaluation";
     type Config = SimpleEvaluationConfig;
+    const DESCRIPTION: &'static str = "Checks a condition on variables or a record.";
+    const EXAMPLE: &'static str = r#"- id: any_rows
+  type: simple_evaluation
+  variables:
+    - { name: rows, variable: ROWS, type: integer }
+  condition: { field: rows, op: gt, value: 0 }
+"#;
 
     /// Checks the variable fields and compiles the condition, so their
     /// problems show while validating.

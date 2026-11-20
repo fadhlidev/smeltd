@@ -15,7 +15,7 @@
 //!   subject: Nightly load of ${day} failed
 //!   body: See the attached log.
 //!   html: false                  # body is HTML
-//!   attachments: [logs/${day}.log]
+//!   attachments: ["logs/${day}.log"]
 //!   attach_previous_files: true  # files the previous task found or wrote
 //! ```
 //!
@@ -129,6 +129,24 @@ pub enum Security {
 impl TaskSpec for Mail {
     const TYPE: &'static str = "mail";
     type Config = MailConfig;
+    const DESCRIPTION: &'static str = "Sends an email through an SMTP server.";
+    const EXAMPLE: &'static str = r#"- id: notify
+  type: mail
+  server:
+    host: smtp.example.com
+    port: 587                  # default by security: 587, 465, 25
+    security: starttls         # starttls (default) | tls | none
+    user: etl@example.com
+    password: ${secret:SMTP}
+  from: Smeltd <etl@example.com>
+  to: [ops@example.com]
+  cc: [lead@example.com]       # optional; so are bcc and reply_to
+  subject: Nightly load of ${day} failed
+  body: See the attached log.
+  html: false                  # body is HTML
+  attachments: ["logs/${day}.log"]
+  attach_previous_files: true  # files the previous task found or wrote
+"#;
 
     /// Checks addresses, that someone receives the mail, the login and
     /// the server keys, and builds the transport (nothing connects yet).

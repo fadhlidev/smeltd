@@ -4,10 +4,9 @@
 //! ```yaml
 //! - id: info
 //!   type: get_system_info
-//!   config:
-//!     fields:
-//!       - { name: loaded_at, info: now }
-//!       - { name: host, info: host_name }
+//!   fields:
+//!     - { name: loaded_at, info: now }
+//!     - { name: host, info: host_name }
 //! ```
 //!
 //! Without incoming links the node sends one record; otherwise it appends the
@@ -57,6 +56,14 @@ pub struct InfoField {
 impl NodeSpec for GetSystemInfo {
     const TYPE: &'static str = "get_system_info";
     type Config = GetSystemInfoConfig;
+    const DESCRIPTION: &'static str =
+        "Fields holding facts about the machine and the moment the node started.";
+    const EXAMPLE: &'static str = r#"- id: info
+  type: get_system_info
+  fields:
+    - { name: loaded_at, info: now }
+    - { name: host, info: host_name }
+"#;
 
     /// Checks names; values are read when the node starts.
     fn build(config: Self::Config) -> Result<Box<dyn Node>, Diagnostic> {

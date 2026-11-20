@@ -1,0 +1,302 @@
+//! Command-line interface definition (clap derive). Only declarations here;
+//! behaviour lives in [`crate::commands`].
+
+use std::net::SocketAddr;
+use std::path::PathBuf;
+
+use clap::{Parser, Subcommand, ValueEnum};
+
+/// Top-level arguments.
+#[derive(Debug, Parser)]
+#[command(
+    name = "smeltd",
+    version,
+    about = "Smeltd ETL engine: run pipelines/workflows or serve the API"
+)]
+pub struct Cli {
+    /// Log format: `pretty` for terminals, `json` for containers.
+    #[arg(
+        long,
+        global = true,
+        env = "SMELTD_LOG_FORMAT",
+        value_enum,
+        default_value_t = LogFormat::Pretty
+    )]
+    pub log_format: LogFormat,
+
+    /// Log level: error, warn, info, debug or trace (one line per batch).
+    /// Overrides `SMELTD_LOG`, which also takes per-node filters such as
+    /// `info,[node{step=load}]=trace`.
+    #[arg(long, global = true, value_enum, value_name = "LEVEL")]
+    pub log_level: Option<LogLevel>,
+
+    /// Local secret store file (default: `<config dir>/smeltd/secrets.json`).
+    #[arg(long, global = true, env = "SMELTD_SECRETS_FILE", value_name = "FILE")]
+    pub secrets_file: Option<PathBuf>,
+
+    /// Master key file of the secret store (default:
+    /// `<config dir>/smeltd/master.key`). `SMELTD_MASTER_KEY` (base64) wins.
+    #[arg(
+        long,
+        global = true,
+        env = "SMELTD_MASTER_KEY_FILE",
+        value_name = "FILE"
+    )]
+    pub master_key_file: Option<PathBuf>,
+
+    /// Subcommand to run.
+    #[command(subcommand)]
+    pub command: Command,
+}
+
+/// `smeltd secret` actions. Values are read from stdin so they stay out of
+/// shell history and process lists.
+#[derive(Debug, Subcommand)]
+pub enum SecretCommand {
+    /// Store a secret; its value is read from stdin (trailing newline dropped).
+    Set {
+        /// Secret name, used as `${secret:NAME}`.
+        name: String,
+    },
+    /// Print a secret's value.
+    Get {
+        /// Secret name.
+        name: String,
+    },
+    /// List stored secret names (never values).
+    List,
+    /// Delete a secret.
+    Rm {
+        /// Secret name.
+        name: String,
+    },
+}
+
+/// Where the values of `${...}` references come from: `run`, `preview` and
+/// `smeltd connection` share these flags.
+#[derive(Debug, clap::Args)]
+pub struct ValueArgs {
+    /// Value for `${NAME}`, as `NAME=VALUE`. Repeat for more.
+    #[arg(short = 'p', long = "param", value_name = "NAME=VALUE", value_parser = parse_param)]
+    pub params: Vec<(String, String)>,
+    /// Environment to use: reads `<project>/env/<NAME>.yaml`.
+    #[arg(short = 'e', long = "env", env = "SMELTD_ENV", value_name = "NAME")]
+    pub env: Option<String>,
+    /// Project folder (`${project.dir}`, home of `env/` and `connections/`).
+    #[arg(long, env = "SMELTD_PROJECT", default_value = ".")]
+    pub project: PathBuf,
+}
+
+/// `smeltd connection` actions on `<project>/connections/<name>.yaml`.
+#[derive(Debug, Subcommand)]
+pub enum ConnectionCommand {
+    /// Connect and print the server version.
+    Test {
+        /// Connection name (its file name without `.yaml`).
+        name: String,
+        /// Project and values.
+        #[command(flatten)]
+        args: ValueArgs,
+    },
+    /// List every table and view with its columns, their database types
+    /// and the smeltd type each is read as.
+    Schema {
+        /// Connection name (its file name without `.yaml`).
+        name: String,
+        /// Project and values.
+        #[command(flatten)]
+        args: ValueArgs,
+    },
+}
+
+/// Output style of log lines on stderr.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum LogFormat {
+    /// Human-readable, coloured.
+    Pretty,
+    /// One JSON object per line (log shippers).
+    Json,
+}
+
+/// `--log-level` values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum LogLevel {
+    /// Failures only.
+    Error,
+    /// Failures and anything that looks wrong (e.g. cancelled nodes).
+    Warn,
+    /// Run and node summaries.
+    Info,
+    /// Detail for troubleshooting.
+    Debug,
+    /// One line per batch moved.
+    Trace,
+}
+
+impl LogLevel {
+    /// Filter directive for this level.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Error => "error",
+            Self::Warn => "warn",
+            Self::Info => "info",
+            Self::Debug => "debug",
+            Self::Trace => "trace",
+        }
+    }
+}
+
+/// Output format of `smeltd preview`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum PreviewFormat {
+    /// Aligned text table.
+    Table,
+    /// One JSON array of objects.
+    Json,
+    /// CSV with a header line.
+    Csv,
+}
+
+/// Node or task, as typed on the command line (`nodes`/`node`, `tasks`/`task`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum StepKindArg {
+    /// Pipeline nodes.
+    #[value(alias = "node")]
+    Nodes,
+    /// Workflow tasks.
+    #[value(alias = "task")]
+    Tasks,
+}
+
+impl From<StepKindArg> for smeltd_engine::registry::StepKind {
+    /// The engine's name for the same kind.
+    fn from(k: StepKindArg) -> Self {
+        match k {
+            StepKindArg::Nodes => Self::Node,
+            StepKindArg::Tasks => Self::Task,
+        }
+    }
+}
+
+/// Available subcommands.
+#[derive(Debug, Subcommand)]
+pub enum Command {
+    /// Run a *.pipeline.yaml or *.workflow.yaml file.
+    Run {
+        /// Definition file to run.
+        file: PathBuf,
+        /// Values, environment and project. `--param` wins over the
+        /// environment file and process environment variables.
+        #[command(flatten)]
+        values: ValueArgs,
+        /// Print the full run report as JSON instead of a summary table.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Validate definition files without running them. Folders are searched
+    /// for *.pipeline.yaml and *.workflow.yaml files, subfolders included.
+    Validate {
+        /// Definition files or folders.
+        #[arg(required = true, value_name = "PATH")]
+        paths: Vec<PathBuf>,
+    },
+    /// Show the first records a node of a pipeline sends. Only that node and
+    /// the nodes feeding it run, so nothing is written downstream.
+    Preview {
+        /// Pipeline file.
+        file: PathBuf,
+        /// Id of the node to show.
+        #[arg(long, value_name = "ID")]
+        node: String,
+        /// Output port, for nodes with several outputs.
+        #[arg(long, value_name = "NAME")]
+        port: Option<String>,
+        /// Show the records the node rejects (with the error fields) instead.
+        #[arg(long)]
+        errors: bool,
+        /// Most records to show.
+        #[arg(long, default_value_t = 10, value_name = "N")]
+        limit: usize,
+        /// Output format on stdout.
+        #[arg(long, value_enum, default_value_t = PreviewFormat::Table)]
+        format: PreviewFormat,
+        /// Values, environment and project.
+        #[command(flatten)]
+        values: ValueArgs,
+    },
+    /// Create a new project folder: `smeltd.yaml`, `pipelines/`,
+    /// `workflows/`, `connections/` and `env/`, with a runnable example.
+    Init {
+        /// Folder to create (or an empty existing one).
+        dir: PathBuf,
+    },
+    /// List the node or task types this build knows.
+    List {
+        /// What to list.
+        #[arg(value_enum)]
+        what: StepKindArg,
+        /// Print JSON (type and summary per entry).
+        #[arg(long)]
+        json: bool,
+    },
+    /// Explain a node or task type: what it does, its settings and an example.
+    Describe {
+        /// Type id, e.g. `generate_records`.
+        #[arg(value_name = "TYPE")]
+        type_id: String,
+        /// Look only among nodes or tasks (some ids are both).
+        #[arg(long, value_enum)]
+        kind: Option<StepKindArg>,
+        /// Print JSON, including the JSON Schema of the settings.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Print a shell completion script, e.g.
+    /// `smeltd completion bash > ~/.local/share/bash-completion/completions/smeltd`.
+    Completion {
+        /// Shell to complete in.
+        #[arg(value_enum)]
+        shell: clap_complete::Shell,
+    },
+    /// Rewrite definition files in canonical form: stable key order,
+    /// two-space indent, comments kept with their key. Folders are searched
+    /// like in `validate`.
+    Fmt {
+        /// Definition files or folders.
+        #[arg(required = true, value_name = "PATH")]
+        paths: Vec<PathBuf>,
+        /// Only report files that aren't formatted; exit 1 if any.
+        #[arg(long)]
+        check: bool,
+    },
+    /// Check a connection of the project, or list what it holds.
+    #[command(subcommand)]
+    Connection(ConnectionCommand),
+    /// Manage the local encrypted secret store.
+    #[command(subcommand)]
+    Secret(SecretCommand),
+    /// Print the JSON Schema of the definition file format (for editors and tooling).
+    Schema,
+    /// Start the HTTP API server (used by Smeltd Studio).
+    Serve {
+        /// Address to listen on.
+        #[arg(long, env = "SMELTD_BIND", default_value = "127.0.0.1:8080")]
+        bind: SocketAddr,
+    },
+}
+
+/// Splits a `--param` value at its first `=`.
+///
+/// # Errors
+/// A plain message when there is no `=` or the name is empty.
+fn parse_param(s: &str) -> Result<(String, String), String> {
+    match s.split_once('=') {
+        Some((name, value)) if !name.trim().is_empty() => {
+            Ok((name.trim().to_owned(), value.to_owned()))
+        }
+        _ => Err(format!("expected NAME=VALUE, got `{s}`")),
+    }
+}
+
+#[cfg(test)]
+mod tests;

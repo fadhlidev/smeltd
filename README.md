@@ -5,7 +5,12 @@
 Open-source ETL platform: a Rust engine in a single binary, plus **Smeltd Studio**, a web designer built on Next.js. Pipelines and workflows are plain YAML files, and every feature ships in the open-source build.
 
 ```bash
-smeltd run pipelines/orders.pipeline.yaml -p RUN_DATE=2026-11-14   # run a pipeline from the CLI
+smeltd init shop && cd shop                                        # new project with a runnable example
+smeltd run pipelines/hello.pipeline.yaml --env dev                 # run it (add --json for the full report)
+smeltd preview pipelines/hello.pipeline.yaml --node gen --limit 5  # first records one node sends
+smeltd validate .                                                  # check every definition under a folder
+smeltd list nodes && smeltd describe generate_records              # what this build can do
+smeltd completion bash > ~/.local/share/bash-completion/completions/smeltd
 smeltd serve                                                       # API server for Studio
 ```
 

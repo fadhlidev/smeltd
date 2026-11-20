@@ -54,6 +54,15 @@ fn one() -> i64 {
 impl NodeSpec for AddSequence {
     const TYPE: &'static str = "add_sequence";
     type Config = AddSequenceConfig;
+    const DESCRIPTION: &'static str =
+        "Appends a counter field, numbering records in the order they arrive.";
+    const EXAMPLE: &'static str = r#"- id: number
+  type: add_sequence
+  field: line_no
+  start: 1      # default 1
+  step: 1       # default 1, may be negative, never 0
+  end: 9999     # optional: after passing it, counting starts again at `start`
+"#;
     // Copies would each count from `start` and repeat numbers.
     const SINGLE_COPY: bool = true;
 

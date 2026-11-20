@@ -5,13 +5,12 @@
 //! ```yaml
 //! - id: tidy
 //!   type: select_values
-//!   config:
-//!     fields:                       # output fields, in this order
-//!       - { name: id, type: integer }
-//!       - { name: born, rename: birth_date, type: date, format: { mask: "%d/%m/%Y" } }
-//!       - { name: amount, type: big_number, scale: 2 }
-//!     keep_rest: true               # unlisted fields follow, unchanged
-//!     remove: [debug]               # never in the output
+//!   fields:                       # output fields, in this order
+//!     - { name: id, type: integer }
+//!     - { name: born, rename: birth_date, type: date, format: { mask: "%d/%m/%Y" } }
+//!     - { name: amount, type: big_number, scale: 2 }
+//!   keep_rest: true               # unlisted fields follow, unchanged
+//!   remove: [debug]               # never in the output
 //! ```
 //!
 //! The plan (which column goes where, which converter) is built once per set
@@ -83,6 +82,16 @@ impl Pick {
 impl NodeSpec for SelectValues {
     const TYPE: &'static str = "select_values";
     type Config = SelectValuesConfig;
+    const DESCRIPTION: &'static str = "Picks, orders, renames and drops fields, and changes their type. Records whose value doesn't fit a new type go down the error link (code `bad_value`); without one the node fails.";
+    const EXAMPLE: &'static str = r#"- id: tidy
+  type: select_values
+  fields:                       # output fields, in this order
+    - { name: id, type: integer }
+    - { name: born, rename: birth_date, type: date, format: { mask: "%d/%m/%Y" } }
+    - { name: amount, type: big_number, scale: 2 }
+  keep_rest: true               # unlisted fields follow, unchanged
+  remove: [debug]               # never in the output
+"#;
 
     /// Checks everything that doesn't need the incoming fields: names,
     /// duplicates, and that `scale` goes with `big_number`.

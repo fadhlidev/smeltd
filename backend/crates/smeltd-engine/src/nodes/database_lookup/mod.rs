@@ -172,6 +172,23 @@ impl std::fmt::Debug for DatabaseLookupConfig {
 impl NodeSpec for DatabaseLookup {
     const TYPE: &'static str = "database_lookup";
     type Config = DatabaseLookupConfig;
+    const DESCRIPTION: &'static str = "Adds to each record the values of the table row its key fields match, in a database table.";
+    const EXAMPLE: &'static str = r#"- id: customer
+  type: database_lookup
+  connection: shop              # connections/shop.yaml, any database
+  schema: sales                 # optional; else the server's search path
+  table: customers
+  keys:                         # field = column, every one must match
+    - name: customer_id
+      column: id                # default: the name
+  values:                       # columns added to the record
+    - column: name
+      name: customer_name       # default: the column
+    - column: segment
+  missing: keep                 # no row: keep (values null, default),
+                                # drop, or reject (error link)
+  multiple: first               # several rows: first (default) or fail
+"#;
 
     /// Checks the config; the database is only reached when the node runs.
     fn build(config: Self::Config) -> Result<Box<dyn Node>, Diagnostic> {

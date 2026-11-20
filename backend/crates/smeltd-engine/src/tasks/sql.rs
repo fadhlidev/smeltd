@@ -81,6 +81,15 @@ struct Running {
 impl TaskSpec for Sql {
     const TYPE: &'static str = "sql";
     type Config = SqlConfig;
+    const DESCRIPTION: &'static str = "Runs SQL on a database connection.";
+    const EXAMPLE: &'static str = r#"- id: archive
+  type: sql
+  connection: shop         # connections/shop.yaml in the project
+  sql: |                   # or `file: sql/archive.sql`
+    UPDATE orders SET archived = true WHERE day < '${cutoff}';
+    DELETE FROM carts WHERE created < '${cutoff}';
+  transaction: true        # default true
+"#;
 
     /// Checks the connection and that exactly one of `sql` and `file` is
     /// given, not blank.

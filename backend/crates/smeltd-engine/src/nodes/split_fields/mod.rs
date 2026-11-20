@@ -3,13 +3,12 @@
 //! ```yaml
 //! - id: parts
 //!   type: split_fields
-//!   config:
-//!     field: line
-//!     separator: ";"
-//!     into:
-//!       - { name: code }
-//!       - { name: qty, type: integer }
-//!       - { name: day, type: date, format: { mask: "%d/%m/%Y" } }
+//!   field: line
+//!   separator: ";"
+//!   into:
+//!     - { name: code }
+//!     - { name: qty, type: integer }
+//!     - { name: day, type: date, format: { mask: "%d/%m/%Y" } }
 //! ```
 //!
 //! Part `n` goes into the `n`th entry of `into`; extra parts are dropped.
@@ -69,6 +68,16 @@ pub struct SplitPart {
 impl NodeSpec for SplitFields {
     const TYPE: &'static str = "split_fields";
     type Config = SplitFieldsConfig;
+    const DESCRIPTION: &'static str = "Splits one text field into several new fields.";
+    const EXAMPLE: &'static str = r#"- id: parts
+  type: split_fields
+  field: line
+  separator: ";"
+  into:
+    - { name: code }
+    - { name: qty, type: integer }
+    - { name: day, type: date, format: { mask: "%d/%m/%Y" } }
+"#;
 
     /// Checks names; the field and the types are checked per set of
     /// incoming fields.

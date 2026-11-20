@@ -52,6 +52,16 @@ fn string_type() -> ValueType {
 impl NodeSpec for DataGrid {
     const TYPE: &'static str = "data_grid";
     type Config = DataGridConfig;
+    const DESCRIPTION: &'static str = "Emits a fixed set of records written out in the definition, row by row. Handy for tests, demos and small reference tables.";
+    const EXAMPLE: &'static str = r#"- id: countries
+  type: data_grid
+  fields:
+    - { name: code }
+    - { name: population, type: integer }
+  rows:
+    - [ID, 281000000]
+    - [SG, 6000000]
+"#;
 
     /// Converts the whole grid up front, so every bad value is reported while
     /// the file is checked, at `rows[r][f]`.

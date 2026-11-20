@@ -37,6 +37,13 @@ pub struct AddConstantsConfig {
 impl NodeSpec for AddConstants {
     const TYPE: &'static str = "add_constants";
     type Config = AddConstantsConfig;
+    const DESCRIPTION: &'static str = "Appends fields holding the same value in every record.";
+    const EXAMPLE: &'static str = r#"- id: tag
+  type: add_constants
+  fields:
+    - { name: source, value: crm }
+    - { name: loaded_on, type: date, value: "01/02/2024", format: { mask: "%d/%m/%Y" } }
+"#;
 
     /// Checks names and types every value into a [`BATCH_ROWS`]-long column.
     fn build(config: Self::Config) -> Result<Box<dyn Node>, Diagnostic> {

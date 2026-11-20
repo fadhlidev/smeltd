@@ -123,6 +123,14 @@ fn default_memory_mb() -> u32 {
 impl NodeSpec for GroupBy {
     const TYPE: &'static str = "group_by";
     type Config = GroupConfig;
+    const DESCRIPTION: &'static str = "One record per group of records with equal group fields, with aggregates (sum, average, count, ...) over each group. Expects input sorted (or grouped) on the group fields, so memory stays small whatever the input size.";
+    const EXAMPLE: &'static str = r#"- id: per_customer
+  type: group_by                # input sorted on the group fields
+  group: [customer_id]
+  aggregates:
+    - { name: total, op: sum, field: amount }
+    - { name: orders, op: count_rows }
+"#;
     // Copies would each see part of a group and emit it more than once.
     const SINGLE_COPY: bool = true;
 
@@ -135,6 +143,17 @@ impl NodeSpec for GroupBy {
 impl NodeSpec for MemoryGroupBy {
     const TYPE: &'static str = "memory_group_by";
     type Config = GroupConfig;
+    const DESCRIPTION: &'static str = "One record per group of records with equal group fields, with aggregates (sum, average, count, ...) over each group. Takes input in any order and holds every group until the input ends, spilling to temporary files above `memory_mb`.";
+    const EXAMPLE: &'static str = r#"- id: per_customer
+  type: memory_group_by
+  group: [customer_id]        # empty or absent: one group for everything
+  aggregates:
+    - { name: total, op: sum, field: amount }
+    - { name: orders, op: count_rows }
+    - { name: items, op: concat, field: sku, separator: "|" }
+  memory_mb: 256              # optional, before spilling
+  temp_folder: tmp            # optional, for spill files
+"#;
     // Copies would each hold part of a group and emit it more than once.
     const SINGLE_COPY: bool = true;
 

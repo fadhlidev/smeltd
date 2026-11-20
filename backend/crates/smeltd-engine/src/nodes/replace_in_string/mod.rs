@@ -4,16 +4,15 @@
 //! ```yaml
 //! - id: clean
 //!   type: replace_in_string
-//!   config:
-//!     fields:
-//!       - field: city
-//!         rules:
-//!           - { search: "St.", with: "Street" }
-//!           - { search: "jkt", with: "Jakarta", whole_word: true, ignore_case: true }
-//!       - field: phone
-//!         out: phone_local
-//!         rules:
-//!           - { search: '^\+62(\d+)$', with: '0$1', regex: true }
+//!   fields:
+//!     - field: city
+//!       rules:
+//!         - { search: "St.", with: "Street" }
+//!         - { search: "jkt", with: "Jakarta", whole_word: true, ignore_case: true }
+//!     - field: phone
+//!       out: phone_local
+//!       rules:
+//!         - { search: '^\+62(\d+)$', with: '0$1', regex: true }
 //! ```
 //!
 //! Every match is replaced, and rules run in order, each on the result of the
@@ -85,6 +84,19 @@ pub struct Rule {
 impl NodeSpec for ReplaceInString {
     const TYPE: &'static str = "replace_in_string";
     type Config = ReplaceInStringConfig;
+    const DESCRIPTION: &'static str = "Replaces text inside text fields, as plain text or by regular expression, in place or into new fields.";
+    const EXAMPLE: &'static str = r#"- id: clean
+  type: replace_in_string
+  fields:
+    - field: city
+      rules:
+        - { search: "St.", with: "Street" }
+        - { search: "jkt", with: "Jakarta", whole_word: true, ignore_case: true }
+    - field: phone
+      out: phone_local
+      rules:
+        - { search: '^\+62(\d+)$', with: '0$1', regex: true }
+"#;
 
     /// Checks names and compiles every rule; fields and types are checked per
     /// set of incoming fields.

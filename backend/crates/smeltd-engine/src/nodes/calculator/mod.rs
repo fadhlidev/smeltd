@@ -4,11 +4,10 @@
 //! ```yaml
 //! - id: totals
 //!   type: calculator
-//!   config:
-//!     fields:
-//!       - { name: total, op: mul, a: price, b: qty }
-//!       - { name: tax, op: mul, a: total, value: 0.11, remove: true }
-//!       - { name: tax_2, op: round, a: tax, digits: 2 }
+//!   fields:
+//!     - { name: total, op: mul, a: price, b: qty }
+//!     - { name: tax, op: mul, a: total, value: 0.11, remove: true }
+//!     - { name: tax_2, op: round, a: tax, digits: 2 }
 //! ```
 //!
 //! A field can use the ones computed before it; `remove: true` keeps it out
@@ -76,6 +75,14 @@ const MAX_DIGITS: i8 = 15;
 impl NodeSpec for Calculator {
     const TYPE: &'static str = "calculator";
     type Config = CalculatorConfig;
+    const DESCRIPTION: &'static str = "Appends fields computed from other fields with a fixed set of operations (arithmetic, rounding, date parts, text joining).";
+    const EXAMPLE: &'static str = r#"- id: totals
+  type: calculator
+  fields:
+    - { name: total, op: mul, a: price, b: qty }
+    - { name: tax, op: mul, a: total, value: 0.11, remove: true }
+    - { name: tax_2, op: round, a: tax, digits: 2 }
+"#;
 
     /// Checks everything that doesn't need the incoming fields.
     fn build(config: Self::Config) -> Result<Box<dyn Node>, Diagnostic> {

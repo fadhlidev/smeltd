@@ -20,6 +20,10 @@ pub struct DummyConfig {}
 impl NodeSpec for Dummy {
     const TYPE: &'static str = "dummy";
     type Config = DummyConfig;
+    const DESCRIPTION: &'static str = "Does nothing to the records, it only passes them on. Useful as a placeholder while building a pipeline, or as a joint where several links meet before going on.";
+    const EXAMPLE: &'static str = r#"- id: join
+  type: dummy
+"#;
 
     /// Nothing to check.
     fn build(_: Self::Config) -> Result<Box<dyn Node>, Diagnostic> {

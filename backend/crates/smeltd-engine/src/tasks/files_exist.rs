@@ -53,6 +53,11 @@ struct Check(Vec<String>);
 impl TaskSpec for FileExists {
     const TYPE: &'static str = "file_exists";
     type Config = FileExistsConfig;
+    const DESCRIPTION: &'static str = "Check that files are there.";
+    const EXAMPLE: &'static str = r#"- id: got_input
+  type: file_exists
+  file: in/orders.csv
+"#;
 
     /// Checks the name and its pattern.
     fn build(c: FileExistsConfig) -> Result<Box<dyn Task>, Diagnostic> {
@@ -64,6 +69,11 @@ impl TaskSpec for FileExists {
 impl TaskSpec for FilesExist {
     const TYPE: &'static str = "files_exist";
     type Config = FilesExistConfig;
+    const DESCRIPTION: &'static str = "Succeeds only when every file is there.";
+    const EXAMPLE: &'static str = r#"- id: got_all
+  type: files_exist
+  files: [in/orders.csv, "in/lines-*.csv"]
+"#;
 
     /// Checks there is at least one name, and each name and pattern.
     fn build(c: FilesExistConfig) -> Result<Box<dyn Task>, Diagnostic> {
