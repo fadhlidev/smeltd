@@ -132,7 +132,7 @@ fn statements(script: &str) -> Vec<&str> {
 
 /// Byte offset in `text` of `at` (line and column count from 1, in
 /// characters).
-fn offset(text: &str, at: Location) -> usize {
+pub(crate) fn offset(text: &str, at: Location) -> usize {
     let line = usize::try_from(at.line)
         .unwrap_or(usize::MAX)
         .saturating_sub(1);

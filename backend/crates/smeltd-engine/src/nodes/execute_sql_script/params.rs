@@ -142,7 +142,7 @@ pub(super) fn bind<'q>(
 }
 
 /// Failure to bind a value the plan let through.
-fn unbindable(e: &dyn std::fmt::Display) -> Diagnostic {
+pub(super) fn unbindable(e: &dyn std::fmt::Display) -> Diagnostic {
     Diagnostic::error("A value could not be bound to the SQL.").with_detail(e.to_string())
 }
 

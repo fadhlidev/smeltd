@@ -314,17 +314,32 @@ fn bench_update_delete(c: &mut Criterion) {
 }
 
 /// Measures `execute_sql_script` running one parameterised UPDATE per
-/// record, the per-record path (one round-trip each).
+/// record (one call per batch on PostgreSQL).
 fn bench_execute_sql_script(c: &mut Criterion) {
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .expect("runtime");
-    // Per-record statements are round-trip bound (one per record): a small
-    // run keeps the bench within criterion's time budget.
-    let rows = 1024;
+    // Keyed like a real lookup table, so each UPDATE finds its row by the
+    // index rather than a scan.
+    let rows = BATCH_ROWS * 2;
     let (_container, host, port) = server();
     seed(&rt, &host, port, rows);
+    rt.block_on(async {
+        let mut conn: PgConnection = PgConnectOptions::new_without_pgpass()
+            .host(&host)
+            .port(port)
+            .username(USER)
+            .password(PASSWORD)
+            .database(DATABASE)
+            .connect()
+            .await
+            .expect("connect");
+        sqlx::raw_sql("ALTER TABLE bench_rows ADD PRIMARY KEY (id)")
+            .execute(&mut conn)
+            .await
+            .expect("key");
+    });
     let input: Vec<RecordBatch> = records(rows)
         .into_iter()
         .map(|b| b.project(&[0]).expect("id"))

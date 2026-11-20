@@ -7,19 +7,30 @@ use smeltd_core::{Diagnostic, KeyPath};
 use sqlx::postgres::{PgConnection, PgStatement};
 use sqlx::{AssertSqlSafe, Executor as _, SqlSafeStr as _, Statement as _};
 
+use super::batch::bind_all;
 use super::params::{Params, bind, columns};
+use super::wrap::{Wrapped, wrap};
 use super::{Checked, sql};
 use crate::connections::{Database, Pool};
 use crate::nodes::db_source::{Source, connect_failed, not_read};
 use crate::nodes::plan_cache::PlanCache;
-use crate::nodes::postgres::close;
 use crate::nodes::postgres::plan::Plan;
+use crate::nodes::postgres::{Kind, close};
 use crate::pipeline::{Node, NodeFuture, NodeIo};
 
 /// Runnable `execute_sql_script`.
 pub(super) struct Script {
     /// Checked config.
     config: Checked,
+}
+
+/// How the SQL runs per record, worked out once.
+struct Each {
+    /// The SQL prepared with its parameters, when it has any.
+    bound: Option<Prepared>,
+    /// The call of the function that runs it for a whole batch, when the
+    /// SQL could be made into one.
+    call: Option<PgStatement>,
 }
 
 /// A statement prepared once, with its parameters.
@@ -55,21 +66,27 @@ impl Script {
     /// rejection without an error link.
     async fn run_all(&self, conn: &mut PgConnection, io: &mut NodeIo) -> Result<(), Diagnostic> {
         let c = &self.config;
+        let mut each = if c.each_record {
+            Some(self.each(conn).await?)
+        } else {
+            None
+        };
         if c.transaction {
             exec(conn, "BEGIN", None).await?;
         }
-        if c.each_record {
-            let mut prepared = if c.params.is_empty() {
-                None
-            } else {
-                Some(self.prepare(conn).await?)
-            };
+        if let Some(each) = &mut each {
             while let Some(batch) = io.input.recv().await {
-                let sent = match &mut prepared {
-                    Some(p) => self.bound(conn, p, io, &batch).await?,
+                let sent = match &mut each.bound {
+                    Some(p) => self.bound(conn, p, each.call.as_ref(), io, &batch).await?,
                     None => {
-                        for row in 0..batch.num_rows() {
-                            exec(conn, &c.sql, Some(row)).await?;
+                        let rows = batch.num_rows();
+                        if !self
+                            .batched(conn, each.call.as_ref(), &[], &[], rows)
+                            .await?
+                        {
+                            for row in 0..rows {
+                                exec(conn, &c.sql, Some(row)).await?;
+                            }
                         }
                         io.output.send(batch).await
                     }
@@ -92,6 +109,72 @@ impl Script {
         Ok(())
     }
 
+    /// Works out how the SQL runs per record: prepared when it has
+    /// parameters, and through a temporary function per batch when it can
+    /// be made into one ([`wrap`]). Runs before any transaction starts,
+    /// so a function the server refuses costs nothing.
+    ///
+    /// # Errors
+    /// As [`Self::prepare`].
+    async fn each(&self, conn: &mut PgConnection) -> Result<Each, Diagnostic> {
+        let c = &self.config;
+        let bound = if c.params.is_empty() {
+            None
+        } else {
+            Some(self.prepare(conn).await?)
+        };
+        let types: Vec<(Kind, &str)> = bound.as_ref().map_or_else(Vec::new, |b| {
+            let names = b.params.table.iter().map(|t| t.type_name.as_str());
+            b.params.kinds.iter().copied().zip(names).collect()
+        });
+        let call = match wrap(&c.sql, &types) {
+            Some(w) => function(conn, &w).await,
+            None => None,
+        };
+        Ok(Each { bound, call })
+    }
+
+    /// Runs the SQL for the `rows` records of a batch in one call of the
+    /// function `call`, binding `columns` (of `kinds`) as arrays. Returns
+    /// false, with nothing of it kept, when there is no function or the
+    /// call fails: the caller then runs the records one by one, so a
+    /// failure names its record and keeps what ran before it exactly as
+    /// it would have. In a transaction a savepoint undoes the call.
+    ///
+    /// # Errors
+    /// A value that can't be bound (only on a bug), or the savepoint
+    /// failing.
+    async fn batched(
+        &self,
+        conn: &mut PgConnection,
+        call: Option<&PgStatement>,
+        columns: &[arrow_array::ArrayRef],
+        kinds: &[Kind],
+        rows: usize,
+    ) -> Result<bool, Diagnostic> {
+        let Some(call) = call else {
+            return Ok(false);
+        };
+        if rows == 0 {
+            return Ok(true);
+        }
+        let mut q = call.query();
+        for (a, &kind) in columns.iter().zip(kinds) {
+            q = bind_all(q, kind, a)?;
+        }
+        let q = q.bind(i32::try_from(rows).unwrap_or(i32::MAX));
+        let tx = self.config.transaction;
+        if tx {
+            exec(conn, "SAVEPOINT smeltd_batch", None).await?;
+        }
+        let ran = q.execute(&mut *conn).await.is_ok();
+        let end = if ran { "RELEASE" } else { "ROLLBACK TO" };
+        if tx {
+            exec(conn, &format!("{end} SAVEPOINT smeltd_batch"), None).await?;
+        }
+        Ok(ran)
+    }
+
     /// Prepares the single statement and reads its parameters.
     ///
     /// # Errors
@@ -109,8 +192,9 @@ impl Script {
         })
     }
 
-    /// Runs the prepared statement for every record of `batch` that binds,
-    /// rejects the others, and sends the batch's bound records on.
+    /// Runs the prepared statement for every record of `batch` that binds
+    /// (through the function `call` when there is one), rejects the
+    /// others, and sends the batch's bound records on.
     ///
     /// # Errors
     /// As [`Self::run_all`].
@@ -118,6 +202,7 @@ impl Script {
         &self,
         conn: &mut PgConnection,
         p: &mut Prepared,
+        call: Option<&PgStatement>,
         io: &mut NodeIo,
         batch: &RecordBatch,
     ) -> Result<bool, Diagnostic> {
@@ -132,7 +217,14 @@ impl Script {
         let converted = plan.apply(batch)?;
         io.output.reject(batch, &converted.rejected).await?;
         let columns = converted.out.columns();
-        for row in 0..converted.out.num_rows() {
+        let rows = converted.out.num_rows();
+        if self
+            .batched(conn, call, columns, &params.kinds, rows)
+            .await?
+        {
+            return self.pass(io, converted.passed).await;
+        }
+        for row in 0..rows {
             let mut q = statement.query();
             for (a, &kind) in columns.iter().zip(params.kinds.iter()) {
                 q = bind(q, kind, a, row)?;
@@ -141,10 +233,16 @@ impl Script {
                 .await
                 .map_err(|e| failed(&e, Some(row)))?;
         }
-        if converted.passed.num_rows() == 0 {
+        self.pass(io, converted.passed).await
+    }
+
+    /// Sends the records that ran on, unless there are none. Returns
+    /// whether downstream still listens.
+    async fn pass(&self, io: &mut NodeIo, passed: RecordBatch) -> Result<bool, Diagnostic> {
+        if passed.num_rows() == 0 {
             return Ok(true);
         }
-        Ok(io.output.send(converted.passed).await)
+        Ok(io.output.send(passed).await)
     }
 }
 
@@ -175,6 +273,15 @@ impl Node for Script {
             }
         })
     }
+}
+
+/// Creates the function of `w` on `conn` and prepares its call, or `None`
+/// when the server refuses either (the SQL then runs per record, where
+/// the server says what is wrong with it).
+async fn function(conn: &mut PgConnection, w: &Wrapped) -> Option<PgStatement> {
+    exec(conn, &w.create, None).await.ok()?;
+    let call = AssertSqlSafe(w.call.clone()).into_sql_str();
+    conn.prepare(call).await.ok()
 }
 
 /// Runs `sql` (any number of statements) on `conn`; `row` is the record

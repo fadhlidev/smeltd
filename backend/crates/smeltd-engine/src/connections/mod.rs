@@ -43,4 +43,5 @@ pub use config::{Connection, ConnectionRef, Driver, PoolConfig, SslMode};
 pub use database::{Database, Pool};
 pub use probe::ColumnInfo;
 pub use resolve::file;
+pub(crate) use script::offset;
 pub use sqlserver::{Manager as SqlServerManager, SqlServerClient, SqlServerPool};

@@ -49,9 +49,18 @@
 //! for it. The other databases bind each field as its own type and convert
 //! it themselves. Empty values bind as NULL.
 //!
-//! Each record costs one round-trip to the server, so `each_record` suits
-//! a few thousand records per second at most. To write many records, use
-//! `table_output` or `upsert`, which send whole batches at once.
+//! On PostgreSQL a single `INSERT`, `UPDATE`, `DELETE`, `MERGE` or
+//! `SELECT` (without `RETURNING` or `SELECT ... INTO`) runs a whole batch
+//! in one round-trip: the node makes it into a temporary function that
+//! loops over the batch's records in order, so each run sees what the
+//! earlier ones did, as separate statements would. If the call fails the
+//! batch runs again one record at a time (inside the transaction, after
+//! undoing the call), so the error names the record and what ran before
+//! it stays as it would have. With `transaction: false` a batch that
+//! runs in one call is also committed as one. Other SQL, and the other
+//! databases, cost
+//! one round-trip per record: a few thousand records per second at most.
+//! To write many records, `table_output` and `upsert` are still faster.
 //!
 //! With `transaction: true` everything the node runs is one transaction,
 //! committed once the last record is done: a failing statement fails the
@@ -60,6 +69,9 @@
 //! statement is then committed on its own. The node runs as one copy, so
 //! statements run in record order.
 
+mod batch;
+#[cfg(test)]
+mod batch_tests;
 #[cfg(test)]
 mod connection_tests;
 mod params;
@@ -67,6 +79,7 @@ mod run;
 mod sql;
 #[cfg(test)]
 mod tests;
+mod wrap;
 
 use schemars::JsonSchema;
 use serde::Deserialize;
