@@ -27,7 +27,8 @@
 //! node when there is none. The records applied are sent on unchanged.
 //!
 //! On MySQL, MariaDB, SQLite and SQL Server the records go into temporary
-//! tables through insert statements instead, then plain statements apply
+//! tables instead (SQL Server bulk loads them when the values fit, the
+//! others use insert statements), then plain statements apply
 //! the last record of each key, all in one transaction too.
 
 #[cfg(test)]

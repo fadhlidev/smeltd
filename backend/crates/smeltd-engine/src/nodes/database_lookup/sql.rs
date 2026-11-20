@@ -1,5 +1,6 @@
 //! Looking up in MySQL, MariaDB, SQLite or SQL Server: per batch, the keys
-//! go into a temporary key table through insert statements, and one query
+//! go into a temporary key table (bulk loaded on SQL Server when they fit,
+//! insert statements otherwise), and one query
 //! joins them to the table's rows, ordered by record.
 //!
 //! The added fields are typed from the table's declared column types (as

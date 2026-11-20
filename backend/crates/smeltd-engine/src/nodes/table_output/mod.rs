@@ -20,9 +20,10 @@
 //! Everything happens inside one transaction for the whole run: either
 //! every record is in the table when the run ends, or (on any failure)
 //! none is, and a `truncate` is undone with it. PostgreSQL receives the
-//! records through one bulk copy in binary form; the other databases
-//! through insert statements of many rows each. Columns left out get their
-//! default.
+//! records through one bulk copy in binary form; SQL Server through one
+//! bulk load per batch when every value fits its column as is; the others
+//! (and SQL Server otherwise) through insert statements of many rows each.
+//! Columns left out get their default.
 //!
 //! Values are converted to each column's type first, the same way
 //! `select_values` converts them: text to numbers, dates and so on, and

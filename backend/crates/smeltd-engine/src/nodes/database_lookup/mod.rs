@@ -23,8 +23,8 @@
 //! `password`, `sslmode`) can stand in for `connection`; never both.
 //!
 //! Records are looked up a batch at a time: the keys of a batch go to a
-//! temporary table (one binary bulk copy on PostgreSQL, insert statements
-//! elsewhere) and come back matched in one query, so a lookup costs a few
+//! temporary table (one binary bulk copy on PostgreSQL, a bulk load on
+//! SQL Server when the keys fit, insert statements elsewhere) and come back matched in one query, so a lookup costs a few
 //! round trips per batch, not one per record. Key values
 //! are converted to the key column's type first, as `table_output` does; a
 //! value that doesn't convert sends the record down the error link

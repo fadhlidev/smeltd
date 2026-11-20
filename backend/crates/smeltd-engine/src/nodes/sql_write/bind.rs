@@ -5,6 +5,7 @@
 //! writing plan, so every column is one of smeltd's own Arrow types.
 
 use std::fmt::Write as _;
+use std::sync::Arc;
 
 use arrow_array::cast::AsArray as _;
 use arrow_array::temporal_conversions::{date32_to_datetime, timestamp_us_to_datetime};
@@ -19,6 +20,7 @@ use arrow_schema::{DataType, TimeUnit};
 use chrono::{NaiveDate, NaiveDateTime};
 use smeltd_core::Diagnostic;
 
+use super::bulk::BulkCache;
 use crate::dialect::Dialect;
 use crate::types::DECIMAL_PRECISION;
 
@@ -224,5 +226,54 @@ pub(crate) fn bind_sqlserver<'a>(q: &mut tiberius::Query<'a>, col: &Col<'a>, row
         Col::Date(a) => q.bind(Col::date(a, row)),
         Col::Timestamp(a) => q.bind(Col::timestamp(a, row).map(|t| t.and_utc())),
         Col::Bytes(a) => q.bind(a.is_valid(row).then(|| a.value(row))),
+    }
+}
+
+/// An insert statement made once and run many times.
+struct Insert {
+    /// Rows it carries.
+    rows: usize,
+    /// The statement.
+    sql: Arc<str>,
+}
+
+/// The insert statements made so far, by rows carried: one for full
+/// statements and one for the last of a batch, remade only when the
+/// columns change.
+#[derive(Default)]
+pub(crate) struct InsertCache {
+    /// Columns the statements write.
+    columns: Vec<String>,
+    /// Statements by rows carried (at most two kept).
+    made: Vec<Insert>,
+    /// The SQL Server table bulk loads go to, as described.
+    pub bulk: BulkCache,
+}
+
+impl InsertCache {
+    /// The statement inserting `rows` rows into `columns` of `target`.
+    pub(crate) fn get(
+        &mut self,
+        dialect: Dialect,
+        target: &str,
+        columns: &[String],
+        rows: usize,
+    ) -> Arc<str> {
+        if self.columns != columns {
+            self.columns = columns.to_vec();
+            self.made.clear();
+        }
+        if let Some(i) = self.made.iter().find(|i| i.rows == rows) {
+            return Arc::clone(&i.sql);
+        }
+        if self.made.len() >= 2 {
+            self.made.pop();
+        }
+        let sql: Arc<str> = insert_sql(dialect, target, columns, rows).into();
+        self.made.push(Insert {
+            rows,
+            sql: Arc::clone(&sql),
+        });
+        sql
     }
 }

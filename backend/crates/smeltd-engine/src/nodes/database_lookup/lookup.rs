@@ -246,7 +246,8 @@ impl Lookup {
     }
 
     /// Looks up in the database of a connection: PostgreSQL by bulk copy,
-    /// the others through insert statements.
+    /// the others through `Conn::insert` (a bulk load on SQL Server when
+    /// the keys fit, insert statements otherwise).
     ///
     /// # Errors
     /// As [`Self::run_on`], or the database can't be reached.
