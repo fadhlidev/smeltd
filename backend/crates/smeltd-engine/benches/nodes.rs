@@ -12,7 +12,9 @@ use arrow_array::{ArrayRef, Date32Array, Float64Array, Int64Array, RecordBatch, 
 use criterion::{BatchSize, Criterion, Throughput, criterion_group, criterion_main};
 use serde_json::{Value, json};
 use smeltd_engine::Registry;
-use smeltd_engine::pipeline::{BATCH_ROWS, Node, run_detached, run_detached_info};
+use smeltd_engine::pipeline::{
+    BATCH_ROWS, Node, run_detached, run_detached_after, run_detached_info,
+};
 use smeltd_engine::registry::ConfigMap;
 use tokio::runtime::Runtime;
 
@@ -268,6 +270,72 @@ fn bench_joins(c: &mut Criterion) {
     group.finish();
 }
 
+/// Measures `append_streams` (both halves of the bench records, one per
+/// input) and the in-memory sources `data_grid` (grid parsed and sent;
+/// parsing happens at build, so build is timed) and `from_result` (the
+/// previous task's records sent on).
+fn bench_streams(c: &mut Criterion) {
+    let rt = runtime();
+    let input = vec![batch(BATCH_ROWS); BATCHES];
+    let (head, tail) = input.split_at(BATCHES / 2);
+    let mut group = c.benchmark_group("stream");
+    group.throughput(Throughput::Elements((BATCH_ROWS * BATCHES) as u64));
+    let append = |node| {
+        let info = vec![("head", head.to_vec()), ("tail", tail.to_vec())];
+        rt.block_on(run_detached_info(node, None, info, &[]))
+    };
+    let done = append(build("append_streams", &json!({}))).expect("append_streams");
+    assert_eq!(done.rows(), BATCH_ROWS * BATCHES, "every record once");
+    group.bench_function("append_streams", |b| {
+        b.iter_batched(
+            || build("append_streams", &json!({})),
+            |node| black_box(append(node)),
+            BatchSize::SmallInput,
+        );
+    });
+    let rows: Vec<Value> = (0..BATCH_ROWS * BATCHES)
+        .map(|i| {
+            json!([
+                i,
+                format!("name {i}"),
+                format!("{}.25", i % 1000),
+                "2024-03-01"
+            ])
+        })
+        .collect();
+    let grid = json!({ "fields": [
+        { "name": "id", "type": "integer" },
+        { "name": "name" },
+        { "name": "amount", "type": "number" },
+        { "name": "day", "type": "date" }
+    ], "rows": rows });
+    let config: ConfigMap = serde_json::from_value(grid).expect("object config");
+    group.bench_function("data_grid", |b| {
+        b.iter(|| {
+            let node = Registry::builtin()
+                .build_node("bench", "data_grid", black_box(&config))
+                .expect("data_grid");
+            black_box(rt.block_on(run_detached(node, None, &[])))
+        });
+    });
+    let done = rt
+        .block_on(run_detached_after(
+            build("from_result", &json!({})),
+            input.clone(),
+            &[],
+        ))
+        .expect("from_result");
+    assert_eq!(done.rows(), BATCH_ROWS * BATCHES, "every previous record");
+    group.bench_function("from_result", |b| {
+        b.iter_batched(
+            || (build("from_result", &json!({})), input.clone()),
+            |(node, input)| black_box(rt.block_on(run_detached_after(node, input, &[]))),
+            BatchSize::SmallInput,
+        );
+    });
+    group.finish();
+}
+
 /// Measures the record sources at the same record count.
 fn bench_sources(c: &mut Criterion) {
     let rt = runtime();
@@ -487,6 +555,7 @@ criterion_group!(
     bench_sources,
     bench_sinks,
     bench_set_variables,
-    bench_joins
+    bench_joins,
+    bench_streams
 );
 criterion_main!(benches);

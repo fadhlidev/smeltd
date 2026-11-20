@@ -66,3 +66,96 @@ at `debug` (filtered out), native, wall clock, 3 runs.
 The generator hands out clones of one shared batch, so this measures the
 executor (channels, task switches, counters) rather than data work. Per-node
 benches are in `crates/smeltd-engine/benches/` (criterion).
+
+## Node throughput — every node (2026-11-20)
+
+`make bench` on the dev laptop (Ryzen 3 5300U, 4 cores, powersave governor;
+runs swing 20–40%). 1 024 000 records (125 batches × 8192) per run, criterion
+median, records per second. Database rows run against local containers
+(Postgres 17, MySQL 8.4, SQL Server 2022) over loopback.
+Nodes that hand on a shared batch untouched (`dummy`, `write_to_log` at a
+filtered level) measure the executor more than data work.
+
+A test (`registry::bench_coverage`) fails when a registered node is named by
+no bench, so a new node cannot land without one.
+
+### In-memory transforms & streams
+
+| Bench | rec/s |
+|---|---|
+| `join/merge_join` | 9.1 M |
+| `join/stream_lookup` | 4.4 M |
+| `single/set_variables` | 6.8 K |
+| `stream/append_streams` | 738.1 M |
+| `stream/data_grid` | 702.4 K |
+| `stream/from_result` | 778.0 M |
+| `transform/abort_pipeline` | 809.8 M |
+| `transform/add_constants` | 651.4 M |
+| `transform/add_sequence` | 237.4 M |
+| `transform/calculator` | 287.4 M |
+| `transform/concat_fields` | 3.9 M |
+| `transform/dummy` | 973.2 M |
+| `transform/filter_records` | 454.6 M |
+| `transform/formula` | 159.0 M |
+| `transform/get_system_info` | 593.2 M |
+| `transform/get_variables` | 392.1 M |
+| `transform/group_by` | 5.2 M |
+| `transform/if_null` | 61.9 M |
+| `transform/memory_group_by` | 16.1 M |
+| `transform/null_if` | 373.4 M |
+| `transform/replace_in_string` | 18.5 M |
+| `transform/select_values` | 310.9 M |
+| `transform/sort` | 3.1 M |
+| `transform/split_fields` | 3.1 M |
+| `transform/string_operations` | 46.0 M |
+| `transform/switch` | 19.5 M |
+| `transform/unique_rows_hash` | 22.3 M |
+| `transform/unique_rows_sorted` | 11.1 M |
+| `transform/value_mapper` | 13.6 M |
+| `transform/write_to_log` | 696.5 M |
+
+### Files
+
+| Bench | rec/s |
+|---|---|
+| `sink/excel_output` | 106.3 K |
+| `sink/json_output` | 1.3 M |
+| `sink/text_file_output` | 495.6 K |
+| `source/csv_file_input` | 1.7 M |
+| `source/excel_input` | 211.8 K |
+| `source/generate_records` | 574.9 M |
+| `source/json_input` | 346.2 K |
+| `source/text_file_input` | 2.0 M |
+
+### PostgreSQL
+
+| Bench | rec/s |
+|---|---|
+| `lookup/database_lookup` | 117.1 K |
+| `script/execute_sql_script` | 2.1 K |
+| `sink/delete` | 122.9 K |
+| `sink/table_output` | 644.7 K |
+| `sink/update` | 40.9 K |
+| `sink/upsert` | 71.9 K |
+| `source/table_input` | 851.3 K |
+
+### Other databases
+
+| Bench | rec/s |
+|---|---|
+| `mysql/database_lookup` | 64.9 K |
+| `mysql/execute_sql_script` | 3.4 K |
+| `mysql/table_output` | 31.6 K |
+| `mysql/upsert` | 39.7 K |
+| `sqlite/database_lookup` | 191.2 K |
+| `sqlite/execute_sql_script` | 33.9 K |
+| `sqlite/table_output` | 468.8 K |
+| `sqlite/upsert` | 151.1 K |
+| `sqlserver/database_lookup` | 5.9 K |
+| `sqlserver/execute_sql_script` | 0.9 K |
+| `sqlserver/table_output` | 4.3 K |
+| `sqlserver/upsert` | 2.3 K |
+
+Known slow paths (tracked in Phase 1.15): `execute_sql_script` with
+`each_record` (one round trip per record) and SQL Server writes (multi-row
+`INSERT` instead of bulk load).

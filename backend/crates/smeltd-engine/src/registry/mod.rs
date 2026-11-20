@@ -308,6 +308,8 @@ fn read_config<C: DeserializeOwned>(config: &ConfigMap) -> Result<C, Diagnostic>
 }
 
 #[cfg(test)]
+mod bench_coverage;
+#[cfg(test)]
 pub(crate) mod test_steps;
 
 #[cfg(test)]

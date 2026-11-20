@@ -252,6 +252,67 @@ fn bench_database_lookup(c: &mut Criterion) {
     group.finish();
 }
 
+/// Fills `bench_rows` with `rows` records keyed by `id`, so `update` and
+/// `delete` match every record.
+fn keyed(rt: &Runtime, host: &str, port: u16, rows: usize) {
+    seed(rt, host, port, rows);
+    rt.block_on(async {
+        let mut conn: PgConnection = PgConnectOptions::new_without_pgpass()
+            .host(host)
+            .port(port)
+            .username(USER)
+            .password(PASSWORD)
+            .database(DATABASE)
+            .connect()
+            .await
+            .expect("connect");
+        sqlx::raw_sql("ALTER TABLE bench_rows ADD PRIMARY KEY (id)")
+            .execute(&mut conn)
+            .await
+            .expect("key");
+    });
+}
+
+/// Measures `update` of every row of a keyed table by `id` (the rows stay,
+/// so every run updates them all; the one unmatched id is skipped) and `delete` of every row by `id` (the
+/// table is filled again before each run, outside the timing).
+fn bench_update_delete(c: &mut Criterion) {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("runtime");
+    let rows = BATCH_ROWS * BATCHES;
+    let (_container, host, port) = server();
+    keyed(&rt, &host, port, rows);
+    // Ids 0..rows against seeded 1..=rows: all but id 0 match a row.
+    let input = records(rows);
+    let base = json!({ "host": host, "port": port, "database": DATABASE, "user": USER,
+        "password": PASSWORD, "sslmode": "disable", "table": "bench_rows",
+        "keys": [{ "name": "id" }], "missing": "ignore" });
+    let mut group = c.benchmark_group("sink");
+    group.throughput(Throughput::Elements(rows as u64));
+    group.sample_size(10);
+    group.bench_function("update", |b| {
+        b.iter_batched(
+            || (build("update", &base), input.clone()),
+            |(node, input)| black_box(rt.block_on(run_detached(node, Some(input), &[]))),
+            BatchSize::SmallInput,
+        );
+    });
+    let keys: Vec<RecordBatch> = input.iter().map(|b| b.project(&[0]).expect("id")).collect();
+    group.bench_function("delete", |b| {
+        b.iter_batched(
+            || {
+                keyed(&rt, &host, port, rows);
+                (build("delete", &base), keys.clone())
+            },
+            |(node, keys)| black_box(rt.block_on(run_detached(node, Some(keys), &[]))),
+            BatchSize::PerIteration,
+        );
+    });
+    group.finish();
+}
+
 /// Measures `execute_sql_script` running one parameterised UPDATE per
 /// record, the per-record path (one round-trip each).
 fn bench_execute_sql_script(c: &mut Criterion) {
@@ -291,6 +352,7 @@ criterion_group!(
     bench_table_output,
     bench_upsert,
     bench_database_lookup,
+    bench_update_delete,
     bench_execute_sql_script
 );
 criterion_main!(benches);

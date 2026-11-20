@@ -10,6 +10,7 @@ use smeltd_spec::Movement;
 
 use super::io::{InfoInputs, Input, NodeIo, Output, Stats};
 use super::node::Node;
+use crate::result::{ResultIo, TaskResult};
 
 /// What a detached node did.
 #[derive(Debug, Default)]
@@ -56,6 +57,36 @@ pub async fn run_detached_info(
     info: Vec<(&str, Vec<RecordBatch>)>,
     ports: &[&str],
 ) -> Result<Detached, Diagnostic> {
+    detached(node, input, info, Arc::default(), ports).await
+}
+
+/// [`run_detached`] of a source as the next task of a workflow: `previous`
+/// are the records the task before handed on, read by `from_result`.
+///
+/// # Errors
+/// The node's own failure.
+pub async fn run_detached_after(
+    node: Box<dyn Node>,
+    previous: Vec<RecordBatch>,
+    ports: &[&str],
+) -> Result<Detached, Diagnostic> {
+    let previous = Arc::new(TaskResult {
+        records: previous,
+        ..TaskResult::default()
+    });
+    let result = Arc::new(ResultIo::new(previous));
+    detached(node, None, Vec::new(), result, ports).await
+}
+
+/// Wires `node` to in-memory inputs and collecting outputs, with `result`
+/// as the workflow result side, and runs it to the end.
+async fn detached(
+    node: Box<dyn Node>,
+    input: Option<Vec<RecordBatch>>,
+    info: Vec<(&str, Vec<RecordBatch>)>,
+    result: Arc<ResultIo>,
+    ports: &[&str],
+) -> Result<Detached, Diagnostic> {
     let stats = Arc::new(Stats::default());
     let rx = input.map(filled);
     let info = info
@@ -79,7 +110,7 @@ pub async fn run_detached_info(
         input: Input::new(rx, stats.clone()),
         info: InfoInputs::new(info, stats.clone()),
         output,
-        result: Arc::default(),
+        result,
         vars: Arc::default(),
     };
     node.run(io).await?;
@@ -182,5 +213,27 @@ mod tests {
         .await
         .expect_err("aborts");
         assert!(d.summary.contains("stop"), "{}", d.summary);
+    }
+
+    /// The previous task's records reach a node that reads them.
+    #[tokio::test]
+    async fn hands_on_previous_records() {
+        let d = run_detached_after(
+            node("from_result", json!({})),
+            vec![batch(&[1, 2]), batch(&[3])],
+            &[],
+        )
+        .await
+        .expect("runs");
+        assert_eq!((d.rows(), d.records_in, d.records_out), (3, 0, 3));
+    }
+
+    /// No previous records: a result reader sends nothing.
+    #[tokio::test]
+    async fn empty_previous_result() {
+        let d = run_detached_after(node("from_result", json!({})), Vec::new(), &[])
+            .await
+            .expect("runs");
+        assert_eq!(d.rows(), 0);
     }
 }
