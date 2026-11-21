@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { BackendStatusView } from "@/components/backend-status-view";
+import { BackendStatusView } from "@/features/system";
 
 describe("BackendStatusView", () => {
   it("shows name and version when connected", () => {
