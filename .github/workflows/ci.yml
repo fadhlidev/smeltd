@@ -1,0 +1,82 @@
+# Main gate: the same checks as `make check` (format, lints, dependency
+# audit, tests with the 80% coverage floor, Studio lint/typecheck/tests),
+# plus release builds of both apps and both container images.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v6
+      - name: Rust toolchain (from backend/rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend
+          key: ci
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny,cargo-llvm-cov
+      - name: hyperfine and jq (bench script self-tests)
+        run: sudo apt-get update && sudo apt-get install -y hyperfine jq
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+      - name: Dependency licenses and advisories
+        run: cargo deny check
+      # Database tests start their servers through the Docker API, which
+      # the runner provides.
+      - name: Tests with coverage (at least 80% of lines)
+        run: cargo llvm-cov --workspace --locked --fail-under-lines 80 --summary-only
+      - name: Bench script self-tests
+        run: benches/e2e/compare_test.sh && benches/e2e/budget_test.sh && benches/e2e/ratio_test.sh
+      - name: Release build
+        run: cargo build --release --locked -p smeltd
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v6
+      # Version from the packageManager field of package.json.
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: frontend/package.json
+      - run: bun install --frozen-lockfile
+      - name: Lint
+        run: bun run lint
+      - name: Typecheck
+        run: bun run typecheck
+      - name: Tests with coverage
+        run: bun run test
+      - name: Build
+        run: bun run build
+
+  images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build both images
+        run: make images ENGINE=docker
