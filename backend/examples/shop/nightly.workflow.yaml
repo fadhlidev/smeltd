@@ -1,0 +1,45 @@
+apiVersion: smeltd/v1
+kind: Workflow
+name: nightly
+description: Loads the day's orders and writes the daily report; mails the team when a step fails
+tags: [example]
+tasks:
+  - { id: start, type: start }
+  - id: reachable
+    type: check_connections
+    connections: [warehouse]
+  - id: prepare
+    type: sql
+    connection: warehouse
+    sql: |
+      CREATE TABLE IF NOT EXISTS shop_orders (
+        id bigint, day date, customer text, qty bigint,
+        price double precision, total double precision
+      )
+  - { id: load, type: run_pipeline, pipeline: csv_to_pg.pipeline.yaml }
+  - { id: report, type: run_pipeline, pipeline: pg_to_excel.pipeline.yaml }
+  - { id: done, type: success }
+  - id: alert
+    type: mail
+    server:
+      host: ${SMTP_HOST}
+      port: ${SMTP_PORT}
+      security: none
+    from: Smeltd <etl@example.com>
+    to: ["${ALERT_TO}"]
+    subject: Nightly shop load failed (run ${run.id})
+    body: A step of the nightly shop workflow failed. See run ${run.id} for the problem.
+  - id: failed
+    type: abort
+    message: The nightly shop load failed; the team was mailed.
+edges:
+  - { from: start, to: reachable }
+  - { from: reachable, to: prepare, when: on_success }
+  - { from: prepare, to: load, when: on_success }
+  - { from: load, to: report, when: on_success }
+  - { from: report, to: done, when: on_success }
+  - { from: reachable, to: alert, when: on_failure }
+  - { from: prepare, to: alert, when: on_failure }
+  - { from: load, to: alert, when: on_failure }
+  - { from: report, to: alert, when: on_failure }
+  - { from: alert, to: failed }

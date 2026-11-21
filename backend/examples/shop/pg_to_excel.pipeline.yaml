@@ -1,0 +1,24 @@
+apiVersion: smeltd/v1
+kind: Pipeline
+name: pg_to_excel
+description: Sums the warehouse orders per day into an Excel report
+tags: [example]
+params:
+  OUT_DIR: { type: string, default: out }
+nodes:
+  - id: daily
+    type: table_input
+    connection: warehouse
+    sql: |
+      SELECT day, count(*) AS orders, sum(qty) AS items, sum(total) AS revenue
+      FROM shop_orders GROUP BY day ORDER BY day
+  - id: report
+    type: excel_output
+    file: ${OUT_DIR}/daily-${today}.xlsx
+    sheet: Daily
+    header: true
+links:
+  - { from: daily, to: report }
+layout:
+  daily: [80, 120]
+  report: [300, 120]

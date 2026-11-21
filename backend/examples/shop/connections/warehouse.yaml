@@ -1,0 +1,10 @@
+# The warehouse database the shop examples load into and report from.
+# Host, port and names come from the environment file (env/dev.yaml);
+# the password from the secret store: smeltd secret set WAREHOUSE_PG
+type: postgres
+host: ${PG_HOST}
+port: ${PG_PORT}
+database: ${PG_DATABASE}
+user: ${PG_USER}
+password: ${secret:WAREHOUSE_PG}
+sslmode: disable

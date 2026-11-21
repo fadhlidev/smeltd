@@ -1,16 +1,11 @@
 //! Tests of the `mail` task: build checks, and mails sent to a Mailpit
 //! test server (one reusable container) and read back through its API.
 
-use std::sync::OnceLock;
-
 use serde_json::{Value, json};
-use testcontainers::core::{IntoContainerPort as _, WaitFor};
-use testcontainers::runners::SyncRunner as _;
-use testcontainers::{GenericImage, ImageExt as _, ReuseDirective};
 
 use super::*;
 use crate::RunStatus;
-use crate::nodes::testservers::{external, wait_listening};
+use crate::nodes::testservers::mailpit;
 use crate::tasks::testing::{error, problem, project, run};
 
 /// A `mail` config sending to `to` through `server`.
@@ -88,47 +83,6 @@ fn build_errors() {
     let c: MailConfig = serde_json::from_value(c).expect("shape");
     assert!(!format!("{c:?}").contains("pw-hidden-42"));
     assert!(format!("{c:?}").contains("***"));
-}
-
-/// The Mailpit test server: SMTP and API ports on the host. Any login is
-/// accepted, without TLS. `SMELTD_TEST_MAILPIT_SMTP` and
-/// `SMELTD_TEST_MAILPIT_API` (`host:port`, both set) point at a running one
-/// instead.
-fn mailpit() -> &'static (String, u16, u16) {
-    static S: OnceLock<(String, u16, u16)> = OnceLock::new();
-    S.get_or_init(|| {
-        if let (Some((host, smtp)), Some((_, api))) =
-            (external("MAILPIT_SMTP"), external("MAILPIT_API"))
-        {
-            wait_listening(&host, smtp);
-            wait_listening(&host, api);
-            return (host, smtp, api);
-        }
-        std::thread::spawn(|| {
-            let c = GenericImage::new("docker.io/axllent/mailpit", "v1.29")
-                .with_exposed_port(1025.tcp())
-                .with_exposed_port(8025.tcp())
-                .with_wait_for(WaitFor::message_on_stdout("accessible via"))
-                .with_env_var("MP_SMTP_AUTH_ACCEPT_ANY", "1")
-                .with_env_var("MP_SMTP_AUTH_ALLOW_INSECURE", "1")
-                .with_container_name("smeltd-test-mailpit")
-                .with_reuse(ReuseDirective::Always)
-                .start()
-                .expect("start the test container (is DOCKER_HOST set?)");
-            let host = c.get_host().expect("host").to_string();
-            let smtp = c.get_host_port_ipv4(1025).expect("smtp port");
-            let api = c.get_host_port_ipv4(8025).expect("api port");
-            // Reused: leave it running for the next test run.
-            std::mem::forget(c);
-            // A stopped reused container is started again without waiting
-            // for its log line.
-            wait_listening(&host, smtp);
-            wait_listening(&host, api);
-            (host, smtp, api)
-        })
-        .join()
-        .expect("container start-up thread")
-    })
 }
 
 /// The one message Mailpit holds with subject `subject`, in full.

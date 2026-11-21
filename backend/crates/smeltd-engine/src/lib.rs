@@ -191,6 +191,8 @@ fn log_step(s: &StepReport) {
 }
 
 #[cfg(test)]
+mod examples_tests;
+#[cfg(test)]
 mod test_log;
 #[cfg(test)]
 mod tests;

@@ -1,6 +1,7 @@
 //! The MySQL, MariaDB and SQL Server servers the database node tests run
-//! against (one reusable container each, shared by the test binary and
-//! started on first use), and SQLite files made per test.
+//! against and the Mailpit server the mail tests send through (one
+//! reusable container each, shared by the test binary and started on first
+//! use), and SQLite files made per test.
 //!
 //! Tests make their own tables under names no other test uses (`e2e_*`)
 //! and drop them before they are made.
@@ -13,7 +14,8 @@ use std::sync::OnceLock;
 
 use futures_util::TryStreamExt as _;
 use serde_json::{Value, json};
-use testcontainers::ReuseDirective;
+use testcontainers::core::{IntoContainerPort as _, WaitFor};
+use testcontainers::{GenericImage, ReuseDirective};
 use testcontainers_modules::mariadb::Mariadb;
 use testcontainers_modules::mssql_server::MssqlServer;
 use testcontainers_modules::mysql::Mysql;
@@ -218,6 +220,47 @@ pub(crate) fn sqlserver() -> &'static Server {
                 "database": "master", "user": "sa",
                 "password": MssqlServer::DEFAULT_SA_PASSWORD, "sslmode": "require" }),
         })
+    })
+}
+
+/// The Mailpit test server: SMTP and API ports on the host. Any login is
+/// accepted, without TLS. `SMELTD_TEST_MAILPIT_SMTP` and
+/// `SMELTD_TEST_MAILPIT_API` (`host:port`, both set) point at a running one
+/// instead.
+pub(crate) fn mailpit() -> &'static (String, u16, u16) {
+    static S: OnceLock<(String, u16, u16)> = OnceLock::new();
+    S.get_or_init(|| {
+        if let (Some((host, smtp)), Some((_, api))) =
+            (external("MAILPIT_SMTP"), external("MAILPIT_API"))
+        {
+            wait_listening(&host, smtp);
+            wait_listening(&host, api);
+            return (host, smtp, api);
+        }
+        std::thread::spawn(|| {
+            let c = GenericImage::new("docker.io/axllent/mailpit", "v1.29")
+                .with_exposed_port(1025.tcp())
+                .with_exposed_port(8025.tcp())
+                .with_wait_for(WaitFor::message_on_stdout("accessible via"))
+                .with_env_var("MP_SMTP_AUTH_ACCEPT_ANY", "1")
+                .with_env_var("MP_SMTP_AUTH_ALLOW_INSECURE", "1")
+                .with_container_name("smeltd-test-mailpit")
+                .with_reuse(ReuseDirective::Always)
+                .start()
+                .expect("start the test container (is DOCKER_HOST set?)");
+            let host = c.get_host().expect("host").to_string();
+            let smtp = c.get_host_port_ipv4(1025).expect("smtp port");
+            let api = c.get_host_port_ipv4(8025).expect("api port");
+            // Reused: leave it running for the next test run.
+            std::mem::forget(c);
+            // A stopped reused container is started again without waiting
+            // for its log line.
+            wait_listening(&host, smtp);
+            wait_listening(&host, api);
+            (host, smtp, api)
+        })
+        .join()
+        .expect("container start-up thread")
     })
 }
 
