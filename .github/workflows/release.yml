@@ -1,0 +1,110 @@
+# Release: on a `v*` tag, publish both images for linux/amd64 + linux/arm64 to
+# GHCR and attach static (musl) `smeltd` binaries to the GitHub release.
+# Every platform builds on a native runner (no emulation): images through the
+# Docker-maintained reusable builder, binaries in the Alpine Rust image.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  backend-image:
+    uses: docker/github-builder/.github/workflows/build.yml@v1
+    permissions:
+      contents: read
+      id-token: write
+      packages: write
+    with:
+      output: image
+      push: ${{ github.event_name == 'push' }}
+      context: backend
+      platforms: linux/amd64,linux/arm64
+      cache: true
+      meta-images: ghcr.io/${{ github.repository_owner }}/smeltd
+      meta-tags: |
+        type=semver,pattern={{version}}
+        type=semver,pattern={{major}}.{{minor}}
+        type=sha
+      set-meta-labels: true
+    secrets:
+      registry-auths: |
+        - registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+  studio-image:
+    uses: docker/github-builder/.github/workflows/build.yml@v1
+    permissions:
+      contents: read
+      id-token: write
+      packages: write
+    with:
+      output: image
+      push: ${{ github.event_name == 'push' }}
+      context: frontend
+      platforms: linux/amd64,linux/arm64
+      cache: true
+      meta-images: ghcr.io/${{ github.repository_owner }}/smeltd-studio
+      meta-tags: |
+        type=semver,pattern={{version}}
+        type=semver,pattern={{major}}.{{minor}}
+        type=sha
+      set-meta-labels: true
+    secrets:
+      registry-auths: |
+        - registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+  binary:
+    strategy:
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-musl
+            runner: ubuntu-24.04
+          - target: aarch64-unknown-linux-musl
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build static binary
+        run: make dist ENGINE=docker
+      - name: Package
+        run: |
+          set -eu
+          name="smeltd-${GITHUB_REF_NAME}-${{ matrix.target }}"
+          mkdir -p "pkg/$name"
+          cp backend/target/dist/smeltd LICENSE README.md "pkg/$name/"
+          tar -C pkg -czf "pkg/$name.tar.gz" "$name"
+          (cd pkg && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
+      - uses: actions/upload-artifact@v7
+        with:
+          name: smeltd-${{ matrix.target }}
+          path: pkg/*.tar.gz*
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push'
+    needs: [backend-image, studio-image, binary]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create GitHub release with the binaries
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --generate-notes --verify-tag

@@ -16,6 +16,13 @@ mod render;
 
 use clap::Parser;
 
+/// Allocator for static (musl) builds. musl's malloc serialises on one lock
+/// and made CSV → filter → CSV about 1.7x slower than the glibc build; glibc
+/// builds keep the system allocator (see `docs/benchmarks.md`).
+#[cfg(target_env = "musl")]
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 /// Parses the arguments, sets up logging, dispatches the subcommand, and
 /// exits with the code from [`exit::code`] (bad arguments exit 2 via clap).
 #[tokio::main]

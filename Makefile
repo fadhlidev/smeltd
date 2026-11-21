@@ -9,6 +9,8 @@
 #   make bench-budget startup, idle memory and memory-vs-input budgets
 #   make bench-pg  CSV (10 M records) → filter → PostgreSQL in a throwaway container
 #   make bench-against [BASE=main]  everything, working tree vs BASE (what CI runs)
+#   make dist      static smeltd (musl) for this machine's arch, built in a container: backend/target/dist/smeltd [DIST_LTO=thin]
+#   make images-multiarch [REGISTRY=ghcr.io/you] [PUSH=1]  both images for linux/amd64 + linux/arm64 (needs qemu binfmt)
 #
 # Container engine is auto-detected (podman first). Override: make up ENGINE=docker
 
@@ -22,7 +24,7 @@ ifeq ($(notdir $(ENGINE)),podman)
 export DOCKER_HOST ?= unix://$(XDG_RUNTIME_DIR)/podman/podman.sock
 endif
 
-.PHONY: dev backend-dev frontend-dev check test-db test-release bench bench-save bench-compare bench-e2e bench-budget bench-pg bench-against build up down logs ps images
+.PHONY: dev backend-dev frontend-dev check test-db test-release bench bench-save bench-compare bench-e2e bench-budget bench-pg bench-against build up down logs ps images images-multiarch dist
 
 backend-dev:
 	cd backend && cargo run -- serve
@@ -107,6 +109,33 @@ build:
 images:
 	$(ENGINE) build -t localhost/smeltd/backend:dev backend
 	$(ENGINE) build -t localhost/smeltd/studio:dev frontend
+
+# Multi-arch images. Podman builds a manifest list, Docker needs a buildx builder.
+# Releases build on native runners instead (.github/workflows/release.yml).
+PLATFORMS ?= linux/amd64,linux/arm64
+REGISTRY ?= localhost/smeltd
+TAG ?= dev
+images-multiarch:
+ifeq ($(notdir $(ENGINE)),podman)
+	for app in backend:backend studio:frontend; do \
+	  img=$(REGISTRY)/$${app%%:*}:$(TAG); \
+	  podman manifest rm $$img >/dev/null 2>&1 || true; \
+	  podman build --platform $(PLATFORMS) --manifest $$img $${app##*:} || exit 1; \
+	  if [ -n "$(PUSH)" ]; then podman manifest push --all $$img docker://$$img || exit 1; fi; \
+	done
+else
+	for app in backend:backend studio:frontend; do \
+	  docker buildx build --platform $(PLATFORMS) -t $(REGISTRY)/$${app%%:*}:$(TAG) \
+	    $(if $(PUSH),--push,) $${app##*:} || exit 1; \
+	done
+endif
+
+# Static binary: no glibc needed at runtime, runs on any Linux of the same arch.
+# Built in the Alpine Rust image so the host needs no musl toolchain.
+DIST_LTO ?= fat
+dist:
+	$(ENGINE) build --build-arg LTO=$(DIST_LTO) -f backend/Dockerfile.dist -o type=local,dest=backend/target/dist backend
+	@file backend/target/dist/smeltd 2>/dev/null || ls -l backend/target/dist/smeltd
 
 up:
 	$(COMPOSE) up -d --build

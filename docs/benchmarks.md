@@ -192,6 +192,14 @@ v3 ran at the same speed with three times the peak RSS (CSV → filter → CSV
 reuses batch buffers instead of allocating per record, so the allocator is
 not a bottleneck; the system allocator stays.
 
+Static (musl) binary from `make dist` is the exception. musl's malloc made
+CSV → filter → CSV (1 M records, 20 hyperfine runs, interleaved) 469 ms
+against 264 ms for the glibc build. With mimalloc as the global allocator,
+enabled only for `target_env = "musl"`, it runs in 348 ms at 70 MB peak RSS
+(glibc build: 62 MB); startup is 7 ms against 9 ms. Output is byte-identical.
+Container images keep the glibc build; the static binary is for hosts
+without a container engine.
+
 ## Throughput targets (2026-11-21)
 
 Two interleaved rounds of `make bench-e2e` on the dev laptop (load average

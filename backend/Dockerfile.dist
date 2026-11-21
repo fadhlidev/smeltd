@@ -1,0 +1,22 @@
+# syntax=docker/dockerfile:1.7
+# Static (musl) smeltd for distribution without containers. `make dist` exports
+# only the binary from the last stage. The target follows the build platform,
+# so x86_64 and aarch64 hosts each produce their own static binary.
+
+FROM docker.io/library/rust:1-alpine AS builder
+RUN apk add --no-cache musl-dev
+WORKDIR /app
+ENV RUSTUP_TOOLCHAIN=stable
+# Release builds use fat LTO; `make dist DIST_LTO=thin` fits a laptop's RAM.
+ARG LTO=fat
+ENV CARGO_PROFILE_RELEASE_LTO=$LTO
+COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
+COPY crates ./crates
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/app/target \
+    cargo build --release --locked --bin smeltd \
+    && cp target/release/smeltd /smeltd \
+    && /smeltd --version
+
+FROM scratch
+COPY --from=builder /smeltd /smeltd
