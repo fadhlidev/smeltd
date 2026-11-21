@@ -100,8 +100,7 @@ mod tests {
                 "apiVersion: smeltd/v1\nkind: Pipeline\nname: p\nnodes:\n  - {{ id: g, type: generate_records, limit: {v} }}\n  - {{ id: l, type: write_to_log }}\nlinks: [{{ from: g, to: l }}]\n"
             )
         };
-        let project = || std::sync::Arc::new(crate::Project::open(&dir).expect("project"));
-        let app = || crate::router(at.clone(), project());
+        let app = || crate::test_util::app_with(at.clone(), &dir);
         let (status, body) = call_with(app(), Method::POST, "/api/v1/runs", &def("1")).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         let (status, body) =
@@ -114,7 +113,7 @@ mod tests {
             ..at.clone()
         };
         let (status, body) = call_with(
-            crate::router(broken, project()),
+            crate::test_util::app_with(broken, &dir),
             Method::POST,
             "/api/v1/runs",
             &def("1"),

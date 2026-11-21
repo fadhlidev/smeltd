@@ -131,6 +131,16 @@ lettre = { version = "0.11.24", default-features = false, features = ["builder",
 # Child processes in their own group, killed with the group, for `shell`.
 process-wrap = { version = "10.0.1", default-features = false, features = ["tokio1", "kill-on-drop", "process-group", "job-object"] }
 tower-http = { version = "0.7", features = ["cors", "trace"] }
+# Project file API: every path opened under the project folder handle, so
+# `..`, absolute paths and symlinks can't reach outside it; atomic writes.
+cap-std = "4.0.3"
+cap-tempfile = "4.0.3"
+# Typed `ETag` / `If-Match` / `If-None-Match` headers (hyper project).
+headers = "0.4.2"
+# Content hash behind file ETags.
+sha2 = "0.11.1"
+# Line diffs between file revisions (unified format).
+similar = "3.2.1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 

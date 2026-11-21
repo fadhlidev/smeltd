@@ -10,7 +10,7 @@ use crate::exit::{Exit, Failure};
 
 /// Files written by `init`, relative to the project folder. `{name}` is
 /// replaced by the folder name.
-const FILES: [(&str, &str); 6] = [
+const FILES: [(&str, &str); 7] = [
     (
         "smeltd.yaml",
         "# Smeltd project: pipelines/ and workflows/ hold the definitions,\n\
@@ -61,6 +61,10 @@ const FILES: [(&str, &str); 6] = [
     ),
     ("env/prod.yaml", "# Values for `--env prod`.\nROWS: 1000\n"),
     ("connections/.gitkeep", ""),
+    (
+        ".gitignore",
+        "# Local file revisions kept by `smeltd serve`; git has its own history.\n.smeltd/\n",
+    ),
 ];
 
 /// Creates the project folder `dir` (or fills an empty existing one) and
@@ -132,6 +136,8 @@ mod tests {
         }
         let yaml = std::fs::read_to_string(dir.join("smeltd.yaml")).expect("project file");
         assert!(yaml.contains("name: shop"), "{yaml}");
+        let ignore = std::fs::read_to_string(dir.join(".gitignore")).expect("gitignore");
+        assert!(ignore.lines().any(|l| l == ".smeltd/"), "{ignore}");
 
         let paths = vec![dir.clone()];
         let (r, _, err) = capture(Command::Validate {

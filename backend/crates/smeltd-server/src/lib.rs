@@ -5,11 +5,13 @@
 //! - [`definitions`]: `POST /api/v1/validate` (body = YAML definition)
 //! - [`runs`]: `POST /api/v1/runs` (body = YAML definition, run by the shared engine)
 //! - [`project`]: `GET /api/v1/project` (the project folder being served)
+//! - [`files`]: `/api/v1/files`, `/history`, `/diff`, `/restore` (project files and revisions)
 //!
 //! Errors from every route go through [`error::ApiError`].
 
 pub mod definitions;
 pub mod error;
+pub mod files;
 pub mod project;
 pub mod runs;
 pub mod shutdown;
@@ -42,12 +44,14 @@ pub struct ServerConfig {
 
 /// Builds the full application router. It is kept separate from [`serve`] so
 /// tests can drive it in-process without opening a socket. Runs read
-/// `${secret:NAME}` from the store at `secrets` and work in `project`.
-pub fn router(secrets: StoreLocation, project: Arc<Project>) -> Router {
+/// `${secret:NAME}` from the store at `secrets` and work in `project`;
+/// `files` serves that project's files.
+pub fn router(secrets: StoreLocation, project: Arc<Project>, files: Arc<files::Files>) -> Router {
     let api = Router::new()
         .merge(system::api_routes())
         .merge(definitions::routes())
         .merge(project::routes(Arc::clone(&project)))
+        .merge(files::routes(Arc::clone(&files)))
         .merge(runs::routes(runs::RunsState { secrets, project }));
 
     Router::new()
@@ -66,9 +70,10 @@ pub fn router(secrets: StoreLocation, project: Arc<Project>) -> Router {
 /// be bound or the server fails.
 pub async fn serve(cfg: ServerConfig) -> smeltd_core::Result<()> {
     let project = Arc::new(Project::open(&cfg.project)?);
+    let files = Arc::new(files::Files::open(&project.dir)?);
     let listener = tokio::net::TcpListener::bind(cfg.bind).await?;
     tracing::info!(addr = %cfg.bind, project = %project.dir.display(), "smeltd API listening");
-    axum::serve(listener, router(cfg.secrets, project))
+    axum::serve(listener, router(cfg.secrets, project, files))
         .with_graceful_shutdown(shutdown::signal())
         .await?;
     Ok(())
@@ -102,8 +107,21 @@ pub(crate) mod test_util {
 
     /// The router serving the project in `dir`, with an empty secret store.
     pub fn app_in(dir: &std::path::Path) -> axum::Router {
+        app_with(empty_store(), dir)
+    }
+
+    /// The router serving the project in `dir` with the secret store `store`.
+    pub fn app_with(
+        store: smeltd_engine::secrets::StoreLocation,
+        dir: &std::path::Path,
+    ) -> axum::Router {
         let project = crate::Project::open(dir).expect("project");
-        crate::router(empty_store(), std::sync::Arc::new(project))
+        let files = crate::files::Files::open(&project.dir).expect("files");
+        crate::router(
+            store,
+            std::sync::Arc::new(project),
+            std::sync::Arc::new(files),
+        )
     }
 
     /// Sends one request through [`crate::router`] (empty secret store,
