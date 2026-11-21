@@ -4,6 +4,7 @@
 #   make check     lint + typecheck + dependency audit (cargo-deny) + tests + coverage gate (>= 80%) for both apps
 #   make bench     per-node throughput; bench-save / bench-compare guard the 5% rule
 #   make bench-e2e end-to-end runs of the release binary (hyperfine)
+#   make bench-budget startup, idle memory and memory-vs-input budgets
 #   make bench-against [BASE=main]  everything, working tree vs BASE (what CI runs)
 #
 # Container engine is auto-detected (podman first). Override: make up ENGINE=docker
@@ -18,7 +19,7 @@ ifeq ($(notdir $(ENGINE)),podman)
 export DOCKER_HOST ?= unix://$(XDG_RUNTIME_DIR)/podman/podman.sock
 endif
 
-.PHONY: dev backend-dev frontend-dev check bench bench-save bench-compare bench-e2e bench-against build up down logs ps images
+.PHONY: dev backend-dev frontend-dev check bench bench-save bench-compare bench-e2e bench-budget bench-against build up down logs ps images
 
 backend-dev:
 	cd backend && cargo run -- serve
@@ -31,7 +32,7 @@ dev:
 
 check:
 	cd backend && cargo fmt --all --check && cargo clippy --all-targets -- -D warnings && cargo deny check && cargo llvm-cov --workspace --fail-under-lines 80 --summary-only
-	cd backend && benches/e2e/compare_test.sh
+	cd backend && benches/e2e/compare_test.sh && benches/e2e/budget_test.sh
 	cd frontend && bun run lint && bun run typecheck && bun run test
 
 # Per-node benches. A change counts as regressed only when the whole
@@ -61,6 +62,11 @@ bench-compare:
 # pass-through, CSV -> filter -> CSV), timed by hyperfine.
 bench-e2e:
 	cd backend && cargo build --release --locked -p smeltd && BENCH_TMPDIR=$(BENCH_TMPDIR) benches/e2e/run.sh
+
+# Fails when the release binary is over a resource budget: cold start,
+# serve ready, idle RSS, memory growth with input size (backend/AGENTS.md).
+bench-budget:
+	cd backend && cargo build --release --locked -p smeltd && BENCH_TMPDIR=$(BENCH_TMPDIR) benches/e2e/budget.sh
 
 # Benchmarks the working tree against BASE (default main) back to back on
 # this machine; fails when anything is more than 5% slower. CI runs the same.

@@ -10,6 +10,7 @@ Budgets are in `backend/AGENTS.md` → Performance.
 | `make bench` | Per-node throughput (`nodes`), executor (`engine`), database nodes (`database`, `dialects`, need a container engine) | criterion, `bench` profile |
 | `make bench-save` / `make bench-compare` | Save a baseline on one commit, fail when another is > 5% slower | criterion |
 | `make bench-e2e` | Release binary on real pipelines in `backend/benches/e2e/`: startup, validate, pass-through, CSV → filter → CSV | hyperfine (wall clock, peak RSS) |
+| `make bench-budget` | Release binary against the resource budgets: `--version` cold start, `serve` until `/healthz` answers, idle server RSS, peak RSS of CSV → filter → CSV on 10 M vs 1 M records (must not grow with input). CI runs it after `bench-against` | hyperfine, curl, `/proc` |
 | `make bench-against BASE=main` | Everything, working tree vs `BASE`, back to back on one machine; fails on > 5% slower. CI (`.github/workflows/bench.yml`) runs this on every pull request | both |
 
 Criterion bench names are `group/name` (e.g. `transform/filter_records`,
@@ -132,7 +133,7 @@ no bench, so a new node cannot land without one.
 | Bench | rec/s |
 |---|---|
 | `lookup/database_lookup` | 117.1 K |
-| `script/execute_sql_script` | 2.1 K |
+| `script/execute_sql_script` | 2.1 K (21 K since one call per batch, keyed table) |
 | `sink/delete` | 122.9 K |
 | `sink/table_output` | 644.7 K |
 | `sink/update` | 40.9 K |
@@ -156,6 +157,36 @@ no bench, so a new node cannot land without one.
 | `sqlserver/table_output` | 4.3 K |
 | `sqlserver/upsert` | 2.3 K |
 
-Known slow paths (tracked in Phase 1.15): `execute_sql_script` with
-`each_record` (one round trip per record) and SQL Server writes (multi-row
-`INSERT` instead of bulk load).
+Since this table: SQL Server writes use bulk load (`table_output` 4.3 K →
+185 K, `upsert` 2.3 K → 61 K) and PostgreSQL `execute_sql_script` with
+`each_record` runs a whole batch per call. On the other databases that mode
+still costs one round trip per record.
+
+## Resource budgets (2026-11-21)
+
+`benches/e2e/budget.sh` on the dev laptop, release binary (thin LTO), native.
+Memory against input size: `csv_filter_csv` (keeps ~55% of the records),
+peak RSS from `/proc` (`VmHWM`), input made by `make_csv.pipeline.yaml`.
+
+| Metric | Result | Budget |
+|---|---|---|
+| `smeltd --version` cold start (median of 30) | 10.2 ms | < 20 ms |
+| `smeltd serve` → first `/healthz` answer (median of 5) | 16.5 ms | < 100 ms |
+| Idle server RSS | 12.2 MB | < 30 MB |
+| Peak RSS growth, 10 M vs 1 M records | +1.9% | < 25% |
+
+| Input | Records | Peak RSS | Wall clock |
+|---|---|---|---|
+| 23 MB | 1 M | 25.4 MB | < 1 s |
+| 238 MB | 10 M | 25.9 MB | < 1 s |
+| 10 GB | 400 M | 31.4 MB | 369 s |
+
+Memory stays flat: batches stream through bounded channels, so a 10 GB file
+needs the same few batches in flight as a small one.
+
+Allocator: mimalloc 0.1.52 (v3 and v2) was measured against the system
+allocator on the same binary, two interleaved rounds of `make bench-e2e`.
+v3 ran at the same speed with three times the peak RSS (CSV → filter → CSV
+21 → 72 MB, startup 10 → 18 MB); v2 was slower and larger still. The engine
+reuses batch buffers instead of allocating per record, so the allocator is
+not a bottleneck; the system allocator stays.
