@@ -4,16 +4,20 @@
 //! - [`system`]: `GET /healthz` (liveness) and `GET /api/v1/version`
 //! - [`definitions`]: `POST /api/v1/validate` (body = YAML definition)
 //! - [`runs`]: `POST /api/v1/runs` (body = YAML definition, run by the shared engine)
+//! - [`project`]: `GET /api/v1/project` (the project folder being served)
 //!
 //! Errors from every route go through [`error::ApiError`].
 
 pub mod definitions;
 pub mod error;
+pub mod project;
 pub mod runs;
 pub mod shutdown;
 pub mod system;
 
 use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::Arc;
 
 use axum::Router;
 use smeltd_engine::secrets::StoreLocation;
@@ -21,6 +25,7 @@ use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
 
 pub use error::ApiError;
+pub use project::Project;
 
 /// Runtime settings for [`serve`].
 #[derive(Debug, Clone)]
@@ -30,16 +35,20 @@ pub struct ServerConfig {
     /// Secret store used by runs (env `SMELTD_SECRETS_FILE`,
     /// `SMELTD_MASTER_KEY`, `SMELTD_MASTER_KEY_FILE`).
     pub secrets: StoreLocation,
+    /// Project folder served (env `SMELTD_PROJECT`): definitions, `env/`
+    /// and `connections/` are read from it.
+    pub project: PathBuf,
 }
 
 /// Builds the full application router. It is kept separate from [`serve`] so
 /// tests can drive it in-process without opening a socket. Runs read
-/// `${secret:NAME}` from the store at `secrets`.
-pub fn router(secrets: StoreLocation) -> Router {
+/// `${secret:NAME}` from the store at `secrets` and work in `project`.
+pub fn router(secrets: StoreLocation, project: Arc<Project>) -> Router {
     let api = Router::new()
         .merge(system::api_routes())
         .merge(definitions::routes())
-        .merge(runs::routes(secrets));
+        .merge(project::routes(Arc::clone(&project)))
+        .merge(runs::routes(runs::RunsState { secrets, project }));
 
     Router::new()
         .merge(system::root_routes())
@@ -53,13 +62,16 @@ pub fn router(secrets: StoreLocation) -> Router {
 /// so `podman stop` / `docker stop` shuts down cleanly.
 ///
 /// # Errors
-/// Returns the I/O error if the address can't be bound or the server fails.
-pub async fn serve(cfg: ServerConfig) -> std::io::Result<()> {
+/// The project can't be opened (see [`Project::open`]), the address can't
+/// be bound or the server fails.
+pub async fn serve(cfg: ServerConfig) -> smeltd_core::Result<()> {
+    let project = Arc::new(Project::open(&cfg.project)?);
     let listener = tokio::net::TcpListener::bind(cfg.bind).await?;
-    tracing::info!(addr = %cfg.bind, "smeltd API listening");
-    axum::serve(listener, router(cfg.secrets))
+    tracing::info!(addr = %cfg.bind, project = %project.dir.display(), "smeltd API listening");
+    axum::serve(listener, router(cfg.secrets, project))
         .with_graceful_shutdown(shutdown::signal())
-        .await
+        .await?;
+    Ok(())
 }
 
 /// In-process request helpers shared by the route modules' tests.
@@ -70,16 +82,34 @@ pub(crate) mod test_util {
     use http_body_util::BodyExt;
     use tower::ServiceExt;
 
-    /// Sends one request through [`crate::router`] (with an empty secret
-    /// store) and returns the status and JSON body.
-    pub async fn call(method: Method, uri: &str, body: &str) -> (StatusCode, serde_json::Value) {
+    /// A fresh empty folder for one test.
+    pub fn temp_dir(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("smeltd-api-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("dir");
+        dir
+    }
+
+    /// Secret store location that holds nothing.
+    pub fn empty_store() -> smeltd_engine::secrets::StoreLocation {
         let dir = std::env::temp_dir().join(format!("smeltd-api-empty-{}", std::process::id()));
-        let empty = smeltd_engine::secrets::StoreLocation {
+        smeltd_engine::secrets::StoreLocation {
             file: dir.join("none.json"),
             key_file: dir.join("none.key"),
             key: None,
-        };
-        call_with(crate::router(empty), method, uri, body).await
+        }
+    }
+
+    /// The router serving the project in `dir`, with an empty secret store.
+    pub fn app_in(dir: &std::path::Path) -> axum::Router {
+        let project = crate::Project::open(dir).expect("project");
+        crate::router(empty_store(), std::sync::Arc::new(project))
+    }
+
+    /// Sends one request through [`crate::router`] (empty secret store,
+    /// current folder as project) and returns the status and JSON body.
+    pub async fn call(method: Method, uri: &str, body: &str) -> (StatusCode, serde_json::Value) {
+        call_with(app_in(std::path::Path::new(".")), method, uri, body).await
     }
 
     /// Sends one request through `app` and returns the status and JSON body.
@@ -136,5 +166,17 @@ mod tests {
             call(Method::GET, "/api/v1/runs", "").await.0,
             StatusCode::METHOD_NOT_ALLOWED
         );
+    }
+
+    /// `serve` refuses to start on a project that can't be opened.
+    #[tokio::test]
+    async fn serve_needs_a_project() {
+        let cfg = crate::ServerConfig {
+            bind: "127.0.0.1:0".parse().expect("addr"),
+            secrets: crate::test_util::empty_store(),
+            project: crate::test_util::temp_dir("serve").join("missing"),
+        };
+        let e = crate::serve(cfg).await.expect_err("missing project");
+        assert!(e.to_string().contains("can't be opened"), "{e}");
     }
 }

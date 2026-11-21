@@ -11,7 +11,7 @@ smeltd preview pipelines/hello.pipeline.yaml --node gen --limit 5  # first recor
 smeltd validate .                                                  # check every definition under a folder
 smeltd list nodes && smeltd describe generate_records              # what this build can do
 smeltd completion bash > ~/.local/share/bash-completion/completions/smeltd
-smeltd serve                                                       # API server for Studio
+smeltd serve --project .                                           # API server for Studio, on this project folder
 ```
 
 ## Quick start

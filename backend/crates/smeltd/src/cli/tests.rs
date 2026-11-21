@@ -165,11 +165,15 @@ fn maps_step_kinds() {
 #[test]
 fn parses_serve() {
     let cli = parse(&["serve", "--bind", "0.0.0.0:9000"]).expect("parse");
-    assert!(matches!(cli.command, Command::Serve { bind } if bind.port() == 9000));
+    assert!(matches!(cli.command, Command::Serve { bind, .. } if bind.port() == 9000));
+    let cli = parse(&["serve", "--project", "/srv/p"]).expect("parse");
+    assert!(
+        matches!(cli.command, Command::Serve { project, .. } if project == std::path::Path::new("/srv/p"))
+    );
     if std::env::var_os("SMELTD_BIND").is_none() {
         let cli = parse(&["serve"]).expect("parse");
         assert!(
-            matches!(cli.command, Command::Serve { bind } if bind.to_string() == "127.0.0.1:8080")
+            matches!(cli.command, Command::Serve { bind, .. } if bind.to_string() == "127.0.0.1:8080")
         );
     }
     assert!(parse(&["serve", "--bind", "not-an-addr"]).is_err());

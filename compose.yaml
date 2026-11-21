@@ -11,6 +11,7 @@ services:
       SMELTD_BIND: 0.0.0.0:8080
       SMELTD_LOG: ${SMELTD_LOG:-info}
       SMELTD_LOG_FORMAT: json
+      SMELTD_PROJECT: /work
     ports:
       - "${SMELTD_API_PORT:-8080}:8080"
     volumes:

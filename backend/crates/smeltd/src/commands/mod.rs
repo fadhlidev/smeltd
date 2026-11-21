@@ -81,9 +81,22 @@ pub async fn dispatch(
         } => steps::describe(&type_id, kind.map(Into::into), json, out),
         Command::Completion { shell } => completion(shell, out),
         Command::Schema => validate::schema(out),
-        Command::Serve { bind } => {
+        Command::Serve { bind, project } => {
             let secrets = store.clone();
-            Ok(smeltd_server::serve(smeltd_server::ServerConfig { bind, secrets }).await?)
+            let cfg = smeltd_server::ServerConfig {
+                bind,
+                secrets,
+                project: project.clone(),
+            };
+            match smeltd_server::serve(cfg).await {
+                Err(Error::InvalidDefinition(ds)) => {
+                    let file = project.join(smeltd_spec::project::FILE);
+                    render::issues(&file, &ds, err)?;
+                    let msg = format!("{} can't be used: {}", file.display(), render::counts(&ds));
+                    Err(Failure::error(Exit::Invalid, msg))
+                }
+                other => Ok(other?),
+            }
         }
     }
 }
@@ -212,6 +225,28 @@ mod tests {
                 assert!(out.contains(sub), "{shell} lacks {sub}");
             }
         }
+    }
+
+    /// `serve` reports a broken project file with its line and exits 2; a
+    /// missing project folder exits 1.
+    #[tokio::test]
+    async fn serve_checks_the_project() {
+        // Own folder: the shared temp folder is other tests' project.
+        let dir = std::env::temp_dir().join(format!("smeltd-cli-serve-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        std::fs::write(dir.join("smeltd.yaml"), "nmae: x\n").expect("write");
+        let serve = |project: PathBuf| Command::Serve {
+            bind: "127.0.0.1:0".parse().expect("addr"),
+            project,
+        };
+        let (r, _, err) = capture(serve(dir.clone())).await;
+        let e = r.expect_err("bad project file");
+        assert_eq!(crate::exit::code(&Err(e)), 2);
+        assert!(err.contains("smeltd.yaml:1:1"), "{err}");
+        let (r, _, _) = capture(serve(dir.join("missing"))).await;
+        let e = r.expect_err("missing folder");
+        assert!(format!("{e:#}").contains("can't be opened"), "{e:#}");
+        assert_eq!(crate::exit::code(&Err(e)), 1);
     }
 
     /// A closed output is an error, not a panic.

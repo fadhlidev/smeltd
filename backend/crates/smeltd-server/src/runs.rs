@@ -2,6 +2,7 @@
 //! runs and CLI runs behave identically.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
@@ -12,21 +13,33 @@ use smeltd_engine::{Registry, RunContext, RunReport};
 use tokio_util::sync::CancellationToken;
 
 use crate::error::ApiError;
+use crate::project::Project;
+
+/// What run handlers share: where secrets are and the project they run in.
+#[derive(Debug, Clone)]
+pub struct RunsState {
+    /// Secret store for `${secret:NAME}`.
+    pub secrets: StoreLocation,
+    /// Project folder: `${project.dir}`, `env/`, `connections/` and
+    /// relative file names in step configs start there.
+    pub project: Arc<Project>,
+}
 
 /// Checks the YAML body like `/validate` does, runs it, and returns the report.
 /// Query parameters are the run's values for `${NAME}` (`?ROWS=10`), like
 /// `smeltd run --param`. `${secret:NAME}` reads `SMELTD_SECRET_*` and the
-/// store at `store`, opened per request so newly stored secrets apply without
-/// a restart. If the client goes away the run's tasks are dropped with the
-/// request.
+/// store, opened per request so newly stored secrets apply without a
+/// restart. The run works in the served project folder. If the client goes
+/// away the run's tasks are dropped with the request.
 async fn create_run(
-    State(store): State<StoreLocation>,
+    State(state): State<RunsState>,
     Query(params): Query<BTreeMap<String, String>>,
     body: String,
 ) -> Result<Json<RunReport>, ApiError> {
     let registry = Registry::builtin();
     let def = registry.load(&body)?;
-    let secrets = Secrets::for_run(std::env::vars(), &store).map_err(|e| ApiError {
+    let store = &state.secrets;
+    let secrets = Secrets::for_run(std::env::vars(), store).map_err(|e| ApiError {
         status: StatusCode::INTERNAL_SERVER_ERROR,
         code: "secret_store",
         message: format!("Can't open the secret store {}: {e}", store.file.display()),
@@ -38,6 +51,7 @@ async fn create_run(
                 .into_iter()
                 .map(|(k, v)| (k, serde_json::Value::String(v))),
         )
+        .with_project_dir(&state.project.dir)
         .with_secrets(secrets);
     let cancel = CancellationToken::new();
     let report = smeltd_engine::run_with(&registry, &def, &ctx, &cancel)
@@ -52,11 +66,11 @@ async fn create_run(
     Ok(Json(report))
 }
 
-/// Routes mounted under `/api/v1`; runs read secrets from `store`.
-pub fn routes(store: StoreLocation) -> Router {
+/// Routes mounted under `/api/v1`.
+pub fn routes(state: RunsState) -> Router {
     Router::new()
         .route("/runs", post(create_run))
-        .with_state(store)
+        .with_state(state)
 }
 
 #[cfg(test)]
@@ -86,7 +100,8 @@ mod tests {
                 "apiVersion: smeltd/v1\nkind: Pipeline\nname: p\nnodes:\n  - {{ id: g, type: generate_records, limit: {v} }}\n  - {{ id: l, type: write_to_log }}\nlinks: [{{ from: g, to: l }}]\n"
             )
         };
-        let app = || crate::router(at.clone());
+        let project = || std::sync::Arc::new(crate::Project::open(&dir).expect("project"));
+        let app = || crate::router(at.clone(), project());
         let (status, body) = call_with(app(), Method::POST, "/api/v1/runs", &def("1")).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         let (status, body) =
@@ -99,7 +114,7 @@ mod tests {
             ..at.clone()
         };
         let (status, body) = call_with(
-            crate::router(broken),
+            crate::router(broken, project()),
             Method::POST,
             "/api/v1/runs",
             &def("1"),
@@ -114,6 +129,23 @@ mod tests {
                 .contains("s.json"),
             "{body}"
         );
+    }
+
+    /// Runs see the served project folder as `${project.dir}` (without a
+    /// project it has no value and the run is refused).
+    #[tokio::test]
+    async fn runs_in_the_project() {
+        let dir = crate::test_util::temp_dir("runs-project");
+        let doc = "apiVersion: smeltd/v1\nkind: Pipeline\nname: p\nnodes:\n  - { id: g, type: generate_records, limit: 1, fields: [{ name: d, type: string, value: '${project.dir}' }] }\n  - { id: l, type: write_to_log }\nlinks: [{ from: g, to: l }]\n";
+        let (status, body) = call_with(
+            crate::test_util::app_in(&dir),
+            Method::POST,
+            "/api/v1/runs",
+            doc,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["status"], "succeeded", "{body}");
     }
 
     /// A valid pipeline runs and reports `succeeded`.

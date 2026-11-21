@@ -11,7 +11,8 @@
 //! errors for humans, [`suggest`] adds "did you mean" hints and [`source`]
 //! maps key paths back to lines and columns. [`vars`] reads `${...}` references
 //! in step configs. [`fmt`] rewrites a file in canonical form; [`version`]
-//! upgrades files written in older formats.
+//! upgrades files written in older formats. [`project`] reads the
+//! project file `smeltd.yaml`.
 
 pub mod connection;
 pub mod env_file;
@@ -20,6 +21,7 @@ mod graph;
 pub mod load;
 pub mod model;
 pub mod params;
+pub mod project;
 pub mod shape;
 pub mod source;
 pub mod suggest;

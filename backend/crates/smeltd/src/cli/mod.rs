@@ -282,6 +282,10 @@ pub enum Command {
         /// Address to listen on.
         #[arg(long, env = "SMELTD_BIND", default_value = "127.0.0.1:8080")]
         bind: SocketAddr,
+        /// Project folder to serve (`smeltd.yaml`, `pipelines/`,
+        /// `workflows/`, `connections/`, `env/`).
+        #[arg(long, env = "SMELTD_PROJECT", default_value = ".")]
+        project: PathBuf,
     },
 }
 
