@@ -208,6 +208,8 @@ pub(crate) mod testing {
 }
 
 #[cfg(test)]
+mod conservation;
+#[cfg(test)]
 mod db_e2e_tests;
 #[cfg(test)]
 mod e2e_tests;

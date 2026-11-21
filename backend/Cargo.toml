@@ -168,6 +168,20 @@ inherits = "release"
 lto = "thin"
 codegen-units = 16
 
+# `make test-release`: the test suite optimised like release, to catch what
+# only shows up there (timing, reordering, removed checks). No LTO, so it
+# links on a dev machine; debug assertions and overflow checks off as in
+# release, so tests see the arithmetic the shipped binary does.
+[profile.release-test]
+inherits = "release"
+lto = false
+codegen-units = 16
+debug-assertions = false
+overflow-checks = false
+panic = "unwind"
+strip = false
+incremental = true
+
 # `cargo build --profile profiling`: release speed with symbols, for samply / flamegraph.
 [profile.profiling]
 inherits = "release"

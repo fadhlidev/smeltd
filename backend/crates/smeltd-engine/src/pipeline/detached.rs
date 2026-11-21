@@ -18,10 +18,15 @@ pub struct Detached {
     /// Batches it sent, on the single output and on every listed port, in
     /// the order it sent them.
     pub batches: Vec<RecordBatch>,
+    /// Batches it rejected, error fields added; only filled by
+    /// [`run_detached_rejecting`], which links an error output.
+    pub rejected: Vec<RecordBatch>,
     /// Records it received.
     pub records_in: u64,
     /// Records it sent (rejected records not included).
     pub records_out: u64,
+    /// Records it rejected down the error link.
+    pub records_error: u64,
 }
 
 impl Detached {
@@ -57,7 +62,22 @@ pub async fn run_detached_info(
     info: Vec<(&str, Vec<RecordBatch>)>,
     ports: &[&str],
 ) -> Result<Detached, Diagnostic> {
-    detached(node, input, info, Arc::default(), ports).await
+    detached(node, input, info, Arc::default(), ports, false).await
+}
+
+/// [`run_detached_info`] with an error link: rejected records come back in
+/// [`Detached::rejected`] instead of failing the node, as in a pipeline
+/// whose node has an error link.
+///
+/// # Errors
+/// The node's own failure.
+pub async fn run_detached_rejecting(
+    node: Box<dyn Node>,
+    input: Option<Vec<RecordBatch>>,
+    info: Vec<(&str, Vec<RecordBatch>)>,
+    ports: &[&str],
+) -> Result<Detached, Diagnostic> {
+    detached(node, input, info, Arc::default(), ports, true).await
 }
 
 /// [`run_detached`] of a source as the next task of a workflow: `previous`
@@ -75,17 +95,19 @@ pub async fn run_detached_after(
         ..TaskResult::default()
     });
     let result = Arc::new(ResultIo::new(previous));
-    detached(node, None, Vec::new(), result, ports).await
+    detached(node, None, Vec::new(), result, ports, false).await
 }
 
 /// Wires `node` to in-memory inputs and collecting outputs, with `result`
-/// as the workflow result side, and runs it to the end.
+/// as the workflow result side, and runs it to the end. With `errors`, an
+/// error link collects what the node rejects.
 async fn detached(
     node: Box<dyn Node>,
     input: Option<Vec<RecordBatch>>,
     info: Vec<(&str, Vec<RecordBatch>)>,
     result: Arc<ResultIo>,
     ports: &[&str],
+    errors: bool,
 ) -> Result<Detached, Diagnostic> {
     let stats = Arc::new(Stats::default());
     let rx = input.map(filled);
@@ -105,6 +127,12 @@ async fn detached(
         output.connect_all(Some(port), vec![tx.clone()]);
     }
     drop(tx);
+    let (err_tx, err_out) = async_channel::unbounded();
+    if errors {
+        output.connect_error(vec![err_tx]);
+    } else {
+        drop(err_tx);
+    }
     let io = NodeIo {
         step: "detached".into(),
         input: Input::new(rx, stats.clone()),
@@ -118,10 +146,16 @@ async fn detached(
     while let Ok(b) = out.try_recv() {
         batches.push(b);
     }
+    let mut rejected = Vec::new();
+    while let Ok(b) = err_out.try_recv() {
+        rejected.push(b);
+    }
     Ok(Detached {
         batches,
+        rejected,
         records_in: stats.records_in(),
         records_out: stats.records_out(),
+        records_error: stats.records_error(),
     })
 }
 
@@ -213,6 +247,36 @@ mod tests {
         .await
         .expect_err("aborts");
         assert!(d.summary.contains("stop"), "{}", d.summary);
+    }
+
+    /// With an error link, rejected records come back counted instead of
+    /// failing the node; without one the same input fails it.
+    #[tokio::test]
+    async fn collects_rejected_records() {
+        let typed = || {
+            node(
+                "select_values",
+                json!({ "fields": [{ "name": "s", "type": "integer" }] }),
+            )
+        };
+        let s: arrow_array::ArrayRef =
+            Arc::new(arrow_array::StringArray::from(vec!["1", "x", "3"]));
+        let input = || {
+            Some(vec![
+                RecordBatch::try_from_iter([("s", s.clone())]).expect("batch"),
+            ])
+        };
+        let d = run_detached_rejecting(typed(), input(), Vec::new(), &[])
+            .await
+            .expect("runs");
+        assert_eq!((d.rows(), d.records_out, d.records_error), (2, 2, 1));
+        let bad: usize = d.rejected.iter().map(RecordBatch::num_rows).sum();
+        assert_eq!(bad, 1);
+        let plain = run_detached_info(typed(), input(), Vec::new(), &[]).await;
+        assert!(
+            plain.is_err(),
+            "no error link: the rejection fails the node"
+        );
     }
 
     /// The previous task's records reach a node that reads them.

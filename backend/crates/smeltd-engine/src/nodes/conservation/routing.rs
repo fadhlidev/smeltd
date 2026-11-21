@@ -1,0 +1,122 @@
+//! Nodes that route, drop on purpose, reorder or fold records: what they
+//! send plus what they reject or fold still adds up to what came in.
+
+use std::collections::BTreeSet;
+
+use proptest::prelude::*;
+use serde_json::json;
+
+use super::{
+    batches, batches_from, block_on, column, config, conserved, count, ids, in_order, node, rows,
+    run, sizes, sorted,
+};
+use crate::pipeline::run_detached_rejecting;
+
+proptest! {
+    #![proptest_config(config())]
+
+    /// `filter_records` and `switch` send each record to exactly one port.
+    #[test]
+    fn routers_send_each_record_once(rows in rows(), sizes in sizes()) {
+        let input = batches(&rows, &sizes);
+        let cond = json!({ "condition": { "field": "k", "op": "ge", "value": 2 } });
+        let d = run("filter_records", cond, Some(&input), Vec::new(), &["true", "false"])?;
+        conserved("filter_records", &d, &input, 0)?;
+        let cases = json!({ "field": "k", "cases": [
+            { "port": "low", "values": [0, 1] }, { "port": "mid", "values": [2, 1] }
+        ] });
+        let d = run("switch", cases, Some(&input), Vec::new(), &["low", "mid", "default"])?;
+        conserved("switch", &d, &input, 0)?;
+    }
+
+    /// `append_streams` sends every head record, then every tail record,
+    /// each once.
+    #[test]
+    fn append_streams_keeps_both_inputs(head in rows(), tail in rows(), sizes in sizes()) {
+        let h = batches(&head, &sizes);
+        let t = batches_from(&tail, &sizes, 1_000);
+        let d = run("append_streams", json!({}), None, vec![("head", h.clone()), ("tail", t.clone())], &[])?;
+        let mut want = ids(&h);
+        want.extend(ids(&t));
+        prop_assert_eq!(ids(&d.batches), want);
+        prop_assert_eq!(d.records_in, count(&h) + count(&t));
+        prop_assert_eq!(d.records_out, count(&d.batches));
+    }
+
+    /// `abort_pipeline` passes every record on up to its threshold and fails
+    /// past it; it never drops a record and goes on.
+    #[test]
+    fn abort_pipeline_passes_all_or_fails(rows in rows(), sizes in sizes(), threshold in 0_u64..150) {
+        let input = batches(&rows, &sizes);
+        let cfg = json!({ "threshold": threshold });
+        let ran = block_on(run_detached_rejecting(node("abort_pipeline", cfg), Some(input.clone()), Vec::new(), &[]));
+        if count(&input) > threshold {
+            prop_assert!(ran.is_err(), "more than {} records must fail", threshold);
+        } else {
+            let d = ran.map_err(|e| TestCaseError::fail(e.to_string()))?;
+            conserved("abort_pipeline", &d, &input, 0)?;
+        }
+    }
+
+    /// Unique rows send one record per key and reject the repeats, so kept
+    /// plus rejected is everything; the sorted variant also counts how many
+    /// records each kept one stands for.
+    #[test]
+    fn unique_rows_keep_or_reject_each_record(rows in rows(), sizes in sizes()) {
+        let input = batches(&rows, &sizes);
+        let cfg = json!({ "fields": ["k"], "reject_duplicates": true });
+        let d = run("unique_rows_hash", cfg, Some(&input), Vec::new(), &[])?;
+        conserved("unique_rows_hash", &d, &input, 0)?;
+        in_order("unique_rows_hash", &d.batches)?;
+        let keys: BTreeSet<_> = rows.iter().map(|r| r.0).collect();
+        prop_assert_eq!(d.records_out, u64::try_from(keys.len()).expect("fits"));
+
+        let input = batches(&sorted(rows), &sizes);
+        let cfg = json!({ "fields": ["k"], "reject_duplicates": true, "count_field": "n" });
+        let d = run("unique_rows_sorted", cfg, Some(&input), Vec::new(), &[])?;
+        conserved("unique_rows_sorted", &d, &input, 0)?;
+        let stands_for: i64 = column(&d.batches, "n").into_iter().map(|n| n.expect("count")).sum();
+        prop_assert_eq!(u64::try_from(stands_for).expect("positive"), count(&input));
+    }
+
+    /// `sort` sends the same records, ordered by key with nulls last.
+    #[test]
+    fn sort_reorders_without_loss(rows in rows(), sizes in sizes()) {
+        let input = batches(&rows, &sizes);
+        let d = run("sort", json!({ "fields": [{ "name": "k" }] }), Some(&input), Vec::new(), &[])?;
+        conserved("sort", &d, &input, 0)?;
+        let keys = column(&d.batches, "k");
+        prop_assert!(keys.is_sorted_by_key(|k| (k.is_none(), *k)), "order {:?}", keys);
+    }
+
+    /// Both group-bys fold every record into exactly one group: one record
+    /// per distinct key, and the row counts add up to the input.
+    #[test]
+    fn group_by_folds_every_record(rows in rows(), sizes in sizes()) {
+        let keys: BTreeSet<_> = rows.iter().map(|r| r.0).collect();
+        let cfg = json!({ "group": ["k"], "aggregates": [{ "name": "n", "op": "count_rows" }] });
+        let input = batches(&sorted(rows), &sizes);
+        for ty in ["group_by", "memory_group_by"] {
+            let d = run(ty, cfg.clone(), Some(&input), Vec::new(), &[])?;
+            prop_assert_eq!(d.records_in, count(&input), "{}", ty);
+            prop_assert_eq!(d.records_out, u64::try_from(keys.len()).expect("fits"), "{}", ty);
+            let folded: i64 = column(&d.batches, "n").into_iter().map(|n| n.expect("count")).sum();
+            prop_assert_eq!(u64::try_from(folded).expect("positive"), count(&input), "{}", ty);
+        }
+    }
+
+    /// `set_variables` passes its one record on, and refuses more than one
+    /// rather than pick one.
+    #[test]
+    fn set_variables_passes_one_or_fails(rows in prop::collection::vec((prop::option::of(0_i64..5), Just(Some("v"))), 0..3), sizes in sizes()) {
+        let input = batches(&rows, &sizes);
+        let cfg = json!({ "variables": [{ "field": "s", "variable": "LAST" }] });
+        let ran = block_on(run_detached_rejecting(node("set_variables", cfg), Some(input.clone()), Vec::new(), &[]));
+        if rows.len() > 1 {
+            prop_assert!(ran.is_err(), "{} records must fail", rows.len());
+        } else {
+            let d = ran.map_err(|e| TestCaseError::fail(e.to_string()))?;
+            conserved("set_variables", &d, &input, 0)?;
+        }
+    }
+}

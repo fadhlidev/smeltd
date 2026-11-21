@@ -2,6 +2,7 @@
 #   make dev       native, hot reload (cargo + next dev)
 #   make up        container compose (podman by default, docker also works)
 #   make check     lint + typecheck + dependency audit (cargo-deny) + tests + coverage gate (>= 80%) for both apps
+#   make test-release  backend tests built optimised (release-test profile), property tests with more cases
 #   make bench     per-node throughput; bench-save / bench-compare guard the 5% rule
 #   make bench-e2e end-to-end runs of the release binary (hyperfine)
 #   make bench-budget startup, idle memory and memory-vs-input budgets
@@ -20,7 +21,7 @@ ifeq ($(notdir $(ENGINE)),podman)
 export DOCKER_HOST ?= unix://$(XDG_RUNTIME_DIR)/podman/podman.sock
 endif
 
-.PHONY: dev backend-dev frontend-dev check bench bench-save bench-compare bench-e2e bench-budget bench-pg bench-against build up down logs ps images
+.PHONY: dev backend-dev frontend-dev check test-release bench bench-save bench-compare bench-e2e bench-budget bench-pg bench-against build up down logs ps images
 
 backend-dev:
 	cd backend && cargo run -- serve
@@ -35,6 +36,14 @@ check:
 	cd backend && cargo fmt --all --check && cargo clippy --all-targets -- -D warnings && cargo deny check && cargo llvm-cov --workspace --fail-under-lines 80 --summary-only
 	cd backend && benches/e2e/compare_test.sh && benches/e2e/budget_test.sh && benches/e2e/ratio_test.sh
 	cd frontend && bun run lint && bun run typecheck && bun run test
+
+# The backend test suite built like release (optimised, no debug assertions
+# or overflow checks), and the record-conservation property tests run with
+# PROPTEST_CASES cases each instead of the default 32. Run before closing a
+# phase; CI runs it on every push.
+PROPTEST_CASES ?= 256
+test-release:
+	cd backend && PROPTEST_CASES=$(PROPTEST_CASES) cargo test --workspace --locked --profile release-test
 
 # Per-node benches. A change counts as regressed only when the whole
 # confidence interval of the slowdown is above 5%, so noise doesn't fail it.
