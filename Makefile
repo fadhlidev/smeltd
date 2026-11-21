@@ -5,6 +5,7 @@
 #   make bench     per-node throughput; bench-save / bench-compare guard the 5% rule
 #   make bench-e2e end-to-end runs of the release binary (hyperfine)
 #   make bench-budget startup, idle memory and memory-vs-input budgets
+#   make bench-pg  CSV (10 M records) → filter → PostgreSQL in a throwaway container
 #   make bench-against [BASE=main]  everything, working tree vs BASE (what CI runs)
 #
 # Container engine is auto-detected (podman first). Override: make up ENGINE=docker
@@ -19,7 +20,7 @@ ifeq ($(notdir $(ENGINE)),podman)
 export DOCKER_HOST ?= unix://$(XDG_RUNTIME_DIR)/podman/podman.sock
 endif
 
-.PHONY: dev backend-dev frontend-dev check bench bench-save bench-compare bench-e2e bench-budget bench-against build up down logs ps images
+.PHONY: dev backend-dev frontend-dev check bench bench-save bench-compare bench-e2e bench-budget bench-pg bench-against build up down logs ps images
 
 backend-dev:
 	cd backend && cargo run -- serve
@@ -67,6 +68,9 @@ bench-e2e:
 # serve ready, idle RSS, memory growth with input size (backend/AGENTS.md).
 bench-budget:
 	cd backend && cargo build --release --locked -p smeltd && BENCH_TMPDIR=$(BENCH_TMPDIR) benches/e2e/budget.sh
+
+bench-pg:
+	cd backend && cargo build --release --locked -p smeltd && BENCH_TMPDIR=$(BENCH_TMPDIR) ENGINE=$(ENGINE) benches/e2e/pg.sh
 
 # Benchmarks the working tree against BASE (default main) back to back on
 # this machine; fails when anything is more than 5% slower. CI runs the same.

@@ -1,0 +1,7 @@
+type: postgres
+host: ${PG_HOST}
+port: ${PG_PORT}
+database: bench
+user: bench
+password: ${secret:BENCH_PG}
+sslmode: disable

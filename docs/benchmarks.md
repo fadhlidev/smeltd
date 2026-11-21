@@ -10,6 +10,7 @@ Budgets are in `backend/AGENTS.md` → Performance.
 | `make bench` | Per-node throughput (`nodes`), executor (`engine`), database nodes (`database`, `dialects`, need a container engine) | criterion, `bench` profile |
 | `make bench-save` / `make bench-compare` | Save a baseline on one commit, fail when another is > 5% slower | criterion |
 | `make bench-e2e` | Release binary on real pipelines in `backend/benches/e2e/`: startup, validate, pass-through, CSV → filter → CSV, plus a hand-written `csv` crate program doing the same CSV job (`benches/e2e/ratio.sh` fails below 80% of its speed) | hyperfine (wall clock, peak RSS) |
+| `make bench-pg` | Release binary: CSV (10 M records) → filter → PostgreSQL in a throwaway container (`benches/e2e/pg.sh`), next to psql's own `\copy` of the kept records; fails when the table doesn't hold exactly the records the filter keeps | hyperfine, podman/docker, psql |
 | `make bench-budget` | Release binary against the resource budgets: `--version` cold start, `serve` until `/healthz` answers, idle server RSS, peak RSS of CSV → filter → CSV on 10 M vs 1 M records (must not grow with input). CI runs it after `bench-against` | hyperfine, curl, `/proc` |
 | `make bench-against BASE=main` | Everything, working tree vs `BASE`, back to back on one machine; fails on > 5% slower. CI (`.github/workflows/bench.yml`) runs this on every pull request | both |
 
@@ -217,3 +218,22 @@ The copy variant is the floor for any CSV filter and is shown for
 reference only: the pipeline holds typed values, so it formats them again
 on write. Parsing is not the gap: the Arrow CSV decoder with types reads
 the file as fast as the `csv` crate (about 210 ms against 200–234 ms).
+
+## CSV → filter → PostgreSQL (2026-11-21)
+
+`make bench-pg` on the dev laptop (load average around 5), release binary
+(thin LTO), PostgreSQL 17 in a local Podman container (durability off:
+`fsync`, `synchronous_commit`, `full_page_writes`), 3 runs each. Input:
+10 M records (238 MB) from `make_csv.pipeline.yaml`; the filter keeps
+4,444,444 of them.
+
+| Bench | Median | Peak RSS | Throughput |
+|---|---|---|---|
+| `csv_filter_pg`: read, type, filter, `COPY` into `orders` | 5.96 s (5.83–6.22) | 35 MB | 1.68 M rec/s read, 0.75 M rec/s written |
+| `psql_copy`: psql `\copy` of the kept records from a ready CSV file | 6.99 s (6.44–18.4) | 10 MB | 0.64 M rec/s loaded |
+
+The pipeline loads the table as fast as psql loads an already-filtered
+file: writing goes through the binary `COPY` protocol, while reading,
+typing and filtering run in parallel with it. The server is the limit.
+The script checks the table afterwards (record count, no dropped or
+changed value), so a fast but lossy run fails instead of counting.

@@ -1,0 +1,34 @@
+apiVersion: smeltd/v1
+kind: Pipeline
+name: csv_filter_pg
+description: Reads a CSV file, keeps records with qty above 4 and copies them into a PostgreSQL table
+tags: [bench]
+params:
+  IN: { type: string, default: input.csv }
+  PG_HOST: { type: string, default: 127.0.0.1 }
+  PG_PORT: { type: integer, default: 5432 }
+nodes:
+  - id: read
+    type: csv_file_input
+    file: ${IN}
+    header: true
+    fields:
+      - { name: name }
+      - { name: price, type: number }
+      - { name: id, type: integer }
+      - { name: qty, type: integer }
+  - id: keep
+    type: filter_records
+    condition: { field: qty, op: gt, value: 4 }
+  - id: save
+    type: table_output
+    connection: bench
+    table: orders
+    truncate: true
+links:
+  - { from: read, to: keep }
+  - { from: keep, to: save, port: "true" }
+layout:
+  read: [80, 120]
+  keep: [300, 120]
+  save: [520, 120]
