@@ -24,9 +24,9 @@ mod history;
 mod path;
 mod store;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use axum::Json;
 use axum::Router;
@@ -52,8 +52,10 @@ use crate::error::ApiError;
 pub struct Files {
     /// Sandboxed project folder.
     store: Store,
-    /// Held for every change; reads don't take it (writes are atomic renames).
-    lock: Mutex<()>,
+    /// Held for every change; reads don't take it (writes are atomic
+    /// renames). Async so git operations that rewrite the working tree
+    /// (pull, switch) can hold it across a child process.
+    lock: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Files {
@@ -64,7 +66,7 @@ impl Files {
     pub fn open(dir: &std::path::Path) -> std::io::Result<Self> {
         Ok(Self {
             store: Store::open(dir)?,
-            lock: Mutex::new(()),
+            lock: Arc::default(),
         })
     }
 
@@ -76,8 +78,12 @@ impl Files {
         f: impl FnOnce(&Store) -> Result<T, FileError> + Send + 'static,
     ) -> Result<T, ApiError> {
         let me = Arc::clone(self);
+        let guard = match change {
+            true => Some(Arc::clone(&self.lock).lock_owned().await),
+            false => None,
+        };
         let job = tokio::task::spawn_blocking(move || {
-            let _guard = change.then(|| me.lock.lock().unwrap_or_else(|p| p.into_inner()));
+            let _guard = guard;
             f(&me.store)
         });
         match job.await {
@@ -85,6 +91,32 @@ impl Files {
             Err(e) => Err(FileError::Io(std::io::Error::other(e)).into()),
         }
     }
+}
+
+impl Files {
+    /// Holds the change lock until the guard drops, so no file API change
+    /// interleaves with a git operation that rewrites the working tree.
+    pub(crate) async fn exclusive(&self) -> tokio::sync::OwnedMutexGuard<()> {
+        Arc::clone(&self.lock).lock_owned().await
+    }
+
+    /// Current content of the project file `raw`, `None` when it doesn't
+    /// exist. Same path rules and sandbox as `GET /files/{path}`.
+    pub(crate) async fn read_opt(self: &Arc<Self>, raw: &str) -> Result<Option<Vec<u8>>, ApiError> {
+        let path = RelPath::parse(raw)?;
+        self.run(false, move |s| s.read_opt(&path)).await
+    }
+}
+
+/// Unified diff of `old` to `new` for the project file `path`, the format
+/// the revision diff uses (shared with the git feature).
+pub(crate) fn unified_diff(path: &str, old: &[u8], new: &[u8]) -> Result<String, ApiError> {
+    Ok(history::diff(&RelPath::parse(path)?, old, new))
+}
+
+/// Checks a project-relative path by the file API rules (400 when broken).
+pub(crate) fn check_path(raw: &str) -> Result<(), ApiError> {
+    RelPath::parse(raw).map(|_| ()).map_err(ApiError::from)
 }
 
 /// Reads `If-Match` and `If-None-Match`. Malformed entries in the lists

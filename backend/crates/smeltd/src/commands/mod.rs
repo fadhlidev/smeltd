@@ -81,12 +81,13 @@ pub async fn dispatch(
         } => steps::describe(&type_id, kind.map(Into::into), json, out),
         Command::Completion { shell } => completion(shell, out),
         Command::Schema => validate::schema(out),
-        Command::Serve { bind, project } => {
+        Command::Serve { bind, project, git } => {
             let secrets = store.clone();
             let cfg = smeltd_server::ServerConfig {
                 bind,
                 secrets,
                 project: project.clone(),
+                git,
             };
             match smeltd_server::serve(cfg).await {
                 Err(Error::InvalidDefinition(ds)) => {
@@ -238,6 +239,7 @@ mod tests {
         let serve = |project: PathBuf| Command::Serve {
             bind: "127.0.0.1:0".parse().expect("addr"),
             project,
+            git: "git".into(),
         };
         let (r, _, err) = capture(serve(dir.clone())).await;
         let e = r.expect_err("bad project file");

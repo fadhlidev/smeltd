@@ -12,9 +12,12 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     && cp target/release/smeltd /usr/local/bin/smeltd
 
 FROM docker.io/library/debian:bookworm-slim AS runtime
+# git: Studio's commit/pull/push/switch run it. The mounted project is owned
+# by the host user, not `smeltd`, so git's ownership check is relaxed here.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl \
+    && apt-get install -y --no-install-recommends ca-certificates curl git \
     && rm -rf /var/lib/apt/lists/* \
+    && git config --system --add safe.directory '*' \
     && useradd --system --uid 10001 --home /work smeltd \
     && mkdir -p /work && chown smeltd /work
 COPY --from=builder /usr/local/bin/smeltd /usr/local/bin/smeltd

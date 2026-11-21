@@ -13,28 +13,28 @@ use tower::ServiceExt;
 use crate::test_util::{app_in, temp_dir};
 
 /// One response: status, headers and raw body.
-pub(super) struct Res {
+pub(crate) struct Res {
     /// HTTP status.
-    pub(super) status: StatusCode,
+    pub(crate) status: StatusCode,
     /// `ETag` header, if any.
-    pub(super) etag: Option<String>,
+    pub(crate) etag: Option<String>,
     /// Raw body.
-    pub(super) body: Vec<u8>,
+    pub(crate) body: Vec<u8>,
 }
 
 impl Res {
     /// Body parsed as JSON (`null` when it isn't).
-    pub(super) fn json(&self) -> Value {
+    pub(crate) fn json(&self) -> Value {
         serde_json::from_slice(&self.body).unwrap_or(Value::Null)
     }
 
     /// Body as text.
-    pub(super) fn text(&self) -> String {
+    pub(crate) fn text(&self) -> String {
         String::from_utf8_lossy(&self.body).into_owned()
     }
 
     /// Error `code` of an error body.
-    pub(super) fn code(&self) -> String {
+    pub(crate) fn code(&self) -> String {
         self.json()["error"]["code"]
             .as_str()
             .unwrap_or("")
@@ -43,7 +43,7 @@ impl Res {
 }
 
 /// Sends a request to the project in `dir` with optional headers and body.
-pub(super) async fn send(
+pub(crate) async fn send(
     dir: &std::path::Path,
     method: Method,
     uri: &str,
@@ -74,12 +74,12 @@ pub(super) async fn send(
 }
 
 /// Shorthand for a GET.
-pub(super) async fn get(dir: &std::path::Path, uri: &str) -> Res {
+pub(crate) async fn get(dir: &std::path::Path, uri: &str) -> Res {
     send(dir, Method::GET, uri, &[], Body::empty()).await
 }
 
 /// Creates a file over the API and returns its ETag.
-pub(super) async fn create(dir: &std::path::Path, path: &str, body: &str) -> String {
+pub(crate) async fn create(dir: &std::path::Path, path: &str, body: &str) -> String {
     let r = send(
         dir,
         Method::PUT,

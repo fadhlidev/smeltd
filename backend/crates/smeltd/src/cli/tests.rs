@@ -166,6 +166,10 @@ fn maps_step_kinds() {
 fn parses_serve() {
     let cli = parse(&["serve", "--bind", "0.0.0.0:9000"]).expect("parse");
     assert!(matches!(cli.command, Command::Serve { bind, .. } if bind.port() == 9000));
+    let cli = parse(&["serve", "--git", "/opt/git"]).expect("parse");
+    assert!(
+        matches!(cli.command, Command::Serve { git, .. } if git == std::path::Path::new("/opt/git"))
+    );
     let cli = parse(&["serve", "--project", "/srv/p"]).expect("parse");
     assert!(
         matches!(cli.command, Command::Serve { project, .. } if project == std::path::Path::new("/srv/p"))

@@ -137,6 +137,10 @@ cap-std = "4.0.3"
 cap-tempfile = "4.0.3"
 # Typed `ETag` / `If-Match` / `If-None-Match` headers (hyper project).
 headers = "0.4.2"
+# Git reads for the project (status, branches, log, file at HEAD). Pure Rust,
+# MIT/Apache-2.0. Writes (commit, pull, push, switch) go through the `git`
+# binary: gix has no push/checkout yet and git2 links GPL libgit2.
+gix = { version = "0.90.0", default-features = false, features = ["status", "revision", "sha1"] }
 # Content hash behind file ETags.
 sha2 = "0.11.1"
 # Line diffs between file revisions (unified format).

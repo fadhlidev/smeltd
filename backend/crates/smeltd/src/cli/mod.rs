@@ -286,6 +286,10 @@ pub enum Command {
         /// `workflows/`, `connections/`, `env/`).
         #[arg(long, env = "SMELTD_PROJECT", default_value = ".")]
         project: PathBuf,
+        /// Git binary for commit, pull, push and branch switching from
+        /// Studio. Without it those answer 501; reads still work.
+        #[arg(long, env = "SMELTD_GIT", default_value = "git")]
+        git: PathBuf,
     },
 }
 

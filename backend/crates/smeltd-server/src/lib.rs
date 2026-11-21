@@ -6,12 +6,14 @@
 //! - [`runs`]: `POST /api/v1/runs` (body = YAML definition, run by the shared engine)
 //! - [`project`]: `GET /api/v1/project` (the project folder being served)
 //! - [`files`]: `/api/v1/files`, `/history`, `/diff`, `/restore` (project files and revisions)
+//! - [`git`]: status, branches, log, diff, commit, pull, push and switch under `/api/v1/git`
 //!
 //! Errors from every route go through [`error::ApiError`].
 
 pub mod definitions;
 pub mod error;
 pub mod files;
+pub mod git;
 pub mod project;
 pub mod runs;
 pub mod shutdown;
@@ -40,18 +42,31 @@ pub struct ServerConfig {
     /// Project folder served (env `SMELTD_PROJECT`): definitions, `env/`
     /// and `connections/` are read from it.
     pub project: PathBuf,
+    /// Git binary for commit, pull, push and switch (env `SMELTD_GIT`).
+    pub git: PathBuf,
 }
 
 /// Builds the full application router. It is kept separate from [`serve`] so
 /// tests can drive it in-process without opening a socket. Runs read
 /// `${secret:NAME}` from the store at `secrets` and work in `project`;
-/// `files` serves that project's files.
-pub fn router(secrets: StoreLocation, project: Arc<Project>, files: Arc<files::Files>) -> Router {
+/// `files` serves that project's files and `git_bin` runs git writes.
+pub fn router(
+    secrets: StoreLocation,
+    project: Arc<Project>,
+    files: Arc<files::Files>,
+    git_bin: PathBuf,
+) -> Router {
+    let git = git::GitState {
+        dir: project.dir.clone(),
+        bin: git_bin,
+        files: Arc::clone(&files),
+    };
     let api = Router::new()
         .merge(system::api_routes())
         .merge(definitions::routes())
         .merge(project::routes(Arc::clone(&project)))
         .merge(files::routes(Arc::clone(&files)))
+        .merge(git::routes(git))
         .merge(runs::routes(runs::RunsState { secrets, project }));
 
     Router::new()
@@ -73,7 +88,7 @@ pub async fn serve(cfg: ServerConfig) -> smeltd_core::Result<()> {
     let files = Arc::new(files::Files::open(&project.dir)?);
     let listener = tokio::net::TcpListener::bind(cfg.bind).await?;
     tracing::info!(addr = %cfg.bind, project = %project.dir.display(), "smeltd API listening");
-    axum::serve(listener, router(cfg.secrets, project, files))
+    axum::serve(listener, router(cfg.secrets, project, files, cfg.git))
         .with_graceful_shutdown(shutdown::signal())
         .await?;
     Ok(())
@@ -115,12 +130,22 @@ pub(crate) mod test_util {
         store: smeltd_engine::secrets::StoreLocation,
         dir: &std::path::Path,
     ) -> axum::Router {
+        app_git(store, dir, "git")
+    }
+
+    /// [`app_with`] with `git` as the binary for git writes.
+    pub fn app_git(
+        store: smeltd_engine::secrets::StoreLocation,
+        dir: &std::path::Path,
+        git: &str,
+    ) -> axum::Router {
         let project = crate::Project::open(dir).expect("project");
         let files = crate::files::Files::open(&project.dir).expect("files");
         crate::router(
             store,
             std::sync::Arc::new(project),
             std::sync::Arc::new(files),
+            git.into(),
         )
     }
 
@@ -193,6 +218,7 @@ mod tests {
             bind: "127.0.0.1:0".parse().expect("addr"),
             secrets: crate::test_util::empty_store(),
             project: crate::test_util::temp_dir("serve").join("missing"),
+            git: "git".into(),
         };
         let e = crate::serve(cfg).await.expect_err("missing project");
         assert!(e.to_string().contains("can't be opened"), "{e}");
