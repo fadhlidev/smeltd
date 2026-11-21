@@ -31,8 +31,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: backend
-      - name: compare.sh and budget.sh self-tests
-        run: backend/benches/e2e/compare_test.sh && backend/benches/e2e/budget_test.sh
+      - name: compare.sh, budget.sh and ratio.sh self-tests
+        run: backend/benches/e2e/compare_test.sh && backend/benches/e2e/budget_test.sh && backend/benches/e2e/ratio_test.sh
       - name: Benchmarks against ${{ github.base_ref || 'main' }}
         working-directory: backend
         run: benches/against.sh "origin/${{ github.base_ref || 'main' }}"

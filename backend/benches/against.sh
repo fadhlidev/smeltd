@@ -51,6 +51,9 @@ echo "== criterion: head"
 (cd "$backend" && cargo bench -p smeltd-engine "${benches[@]}" -- \
   --noise-threshold 0.05 --baseline-lenient against "${filter[@]}") > "$results/criterion-head.log" 2>&1
 cargo build -q --release --locked -p smeltd --manifest-path "$backend/Cargo.toml"
+# One csv baseline for both sides, so the share is measured against the same program.
+cargo build -q --release --locked -p smeltd-engine --example csv_baseline --manifest-path "$backend/Cargo.toml"
+export CSV_BASELINE="$CARGO_TARGET_DIR/release/examples/csv_baseline"
 
 echo "== end-to-end"
 SMELTD_BIN="$results/smeltd-base" E2E_OUT="$results/e2e-base" "$backend/benches/e2e/run.sh" > "$results/e2e-base.log" 2>&1
@@ -65,4 +68,6 @@ if grep -q 'regressed' "$results/criterion-head.log"; then
 fi
 echo "== end-to-end (head vs base)"
 "$backend/benches/e2e/compare.sh" "$results/e2e-base" "$results/e2e-head" || status=1
+echo "== csv_filter_csv against the hand-written csv baseline (head)"
+"$backend/benches/e2e/ratio.sh" "$results/e2e-head" || status=1
 exit $status

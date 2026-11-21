@@ -118,6 +118,11 @@ pgpq = "0.12.0"
 bytes = "1.12"
 # `try_next` over the row stream sqlx returns.
 futures-util = { version = "0.3.34", default-features = false }
+# Baseline for the CSV end-to-end bench only (`examples/csv_baseline.rs`);
+# arrow-csv already builds on these.
+csv = "1.4"
+itoa = "1"
+ryu = "1"
 # SMTP client for the `mail` task (rustls with ring, Mozilla roots).
 lettre = { version = "0.11.24", default-features = false, features = ["builder", "hostname", "smtp-transport", "tokio1-rustls", "ring", "webpki-roots"] }
 # Child processes in their own group, killed with the group, for `shell`.

@@ -9,7 +9,7 @@ Budgets are in `backend/AGENTS.md` → Performance.
 |---|---|---|
 | `make bench` | Per-node throughput (`nodes`), executor (`engine`), database nodes (`database`, `dialects`, need a container engine) | criterion, `bench` profile |
 | `make bench-save` / `make bench-compare` | Save a baseline on one commit, fail when another is > 5% slower | criterion |
-| `make bench-e2e` | Release binary on real pipelines in `backend/benches/e2e/`: startup, validate, pass-through, CSV → filter → CSV | hyperfine (wall clock, peak RSS) |
+| `make bench-e2e` | Release binary on real pipelines in `backend/benches/e2e/`: startup, validate, pass-through, CSV → filter → CSV, plus a hand-written `csv` crate program doing the same CSV job (`benches/e2e/ratio.sh` fails below 80% of its speed) | hyperfine (wall clock, peak RSS) |
 | `make bench-budget` | Release binary against the resource budgets: `--version` cold start, `serve` until `/healthz` answers, idle server RSS, peak RSS of CSV → filter → CSV on 10 M vs 1 M records (must not grow with input). CI runs it after `bench-against` | hyperfine, curl, `/proc` |
 | `make bench-against BASE=main` | Everything, working tree vs `BASE`, back to back on one machine; fails on > 5% slower. CI (`.github/workflows/bench.yml`) runs this on every pull request | both |
 
@@ -190,3 +190,30 @@ v3 ran at the same speed with three times the peak RSS (CSV → filter → CSV
 21 → 72 MB, startup 10 → 18 MB); v2 was slower and larger still. The engine
 reuses batch buffers instead of allocating per record, so the allocator is
 not a bottleneck; the system allocator stays.
+
+## Throughput targets (2026-11-21)
+
+Two interleaved rounds of `make bench-e2e` on the dev laptop (load average
+around 8), release binary (thin LTO), 1 M records.
+
+| Target | Result |
+|---|---|
+| Pass-through (`generate_records` → `dummy`) ≥ 5 M rec/s | 70–117 M rec/s |
+| CSV → filter → CSV ≥ 80% of the hand-written `csv` crate program | 90.1% / 94.4% |
+
+The hand-written program (`crates/smeltd-engine/examples/csv_baseline.rs`,
+`csv` 1.4) does the pipeline's work: reads `name,price,id,qty`, parses the
+numbers, keeps `qty > 4` and writes the parsed values back (`ryu` floats,
+`itoa` integers). `run.sh` checks its output is byte for byte the
+pipeline's, so neither side skips work.
+
+| Bench | Median | Peak RSS |
+|---|---|---|
+| `csv_filter_csv` (pipeline) | 457–469 ms | 20 MB |
+| `csv_baseline_typed` (same work) | 412–443 ms | 3.4 MB |
+| `csv_baseline_copy` (writes the original bytes, no re-formatting) | 270–293 ms | 3.4 MB |
+
+The copy variant is the floor for any CSV filter and is shown for
+reference only: the pipeline holds typed values, so it formats them again
+on write. Parsing is not the gap: the Arrow CSV decoder with types reads
+the file as fast as the `csv` crate (about 210 ms against 200–234 ms).

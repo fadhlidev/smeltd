@@ -32,22 +32,22 @@ summary() {
 if [ "${1:-}" = "--show" ]; then
   [ -d "${2:-}" ] || { echo "usage: $0 --show DIR" >&2; exit 2; }
   summary "$2" | awk -F'\t' '
-    BEGIN { printf "%-16s %12s %10s %14s\n", "BENCH", "MEDIAN", "PEAK RSS", "RECORDS/S" }
+    BEGIN { printf "%-20s %12s %10s %14s\n", "BENCH", "MEDIAN", "PEAK RSS", "RECORDS/S" }
     { rate = ($5 > 0) ? sprintf("%.0f", $5 / $2) : "-"
-      printf "%-16s %10.2fms %8.1fMB %14s\n", $1, $2 * 1000, $4 / 1048576, rate }'
+      printf "%-20s %10.2fms %8.1fMB %14s\n", $1, $2 * 1000, $4 / 1048576, rate }'
   exit 0
 fi
 
 [ -d "${1:-}" ] && [ -d "${2:-}" ] || { echo "usage: $0 BASE HEAD | --show DIR" >&2; exit 2; }
 
 join -t $'\t' -a 1 -a 2 -e NA -o 0,1.2,1.3,2.2,2.3 <(summary "$1") <(summary "$2") | awk -F'\t' -v max="$max" '
-  BEGIN { printf "%-16s %12s %12s %9s  %s\n", "BENCH", "BASE", "HEAD", "CHANGE", "VERDICT"; bad = 0 }
-  $2 == "NA" { printf "%-16s %12s %10.2fms %9s  new\n", $1, "-", $4 * 1000, "-"; next }
-  $4 == "NA" { printf "%-16s %10.2fms %12s %9s  missing\n", $1, $2 * 1000, "-", "-"; next }
+  BEGIN { printf "%-20s %12s %12s %9s  %s\n", "BENCH", "BASE", "HEAD", "CHANGE", "VERDICT"; bad = 0 }
+  $2 == "NA" { printf "%-20s %12s %10.2fms %9s  new\n", $1, "-", $4 * 1000, "-"; next }
+  $4 == "NA" { printf "%-20s %10.2fms %12s %9s  missing\n", $1, $2 * 1000, "-", "-"; next }
   { change = ($4 - $2) / $2 * 100
     slower = change > max && ($4 - $2) > ($3 + $5)
     faster = change < -max && ($2 - $4) > ($3 + $5)
     verdict = slower ? "REGRESSED" : (faster ? "improved" : "same")
     if (slower) bad = 1
-    printf "%-16s %10.2fms %10.2fms %+8.1f%%  %s\n", $1, $2 * 1000, $4 * 1000, change, verdict }
+    printf "%-20s %10.2fms %10.2fms %+8.1f%%  %s\n", $1, $2 * 1000, $4 * 1000, change, verdict }
   END { exit bad }'

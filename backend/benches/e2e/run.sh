@@ -10,6 +10,9 @@
 #   E2E_RUNS      timed runs per bench      (default 10)
 #   E2E_OUT       result folder             (default target/e2e)
 #   E2E_FILTER    only benches whose name matches this regex
+#   CSV_BASELINE  hand-written csv crate program timed next to csv_filter_csv
+#                 (default target/release/examples/csv_baseline; skipped when
+#                 missing). `ratio.sh` turns both into a speed share.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -20,6 +23,7 @@ rows="${E2E_ROWS:-1000000}"
 runs="${E2E_RUNS:-10}"
 out="${E2E_OUT:-$backend/target/e2e}"
 filter="${E2E_FILTER:-.}"
+baseline="${CSV_BASELINE:-$backend/target/release/examples/csv_baseline}"
 
 command -v hyperfine >/dev/null || { echo "hyperfine not found (cargo install hyperfine --locked)" >&2; exit 2; }
 [ -x "$bin" ] || { echo "no binary at $bin (cargo build --release -p smeltd)" >&2; exit 2; }
@@ -48,5 +52,17 @@ bench validate 0 "$bin" validate "$backend/examples/hello.pipeline.yaml"
 bench passthrough "$rows" "${run[@]}" "$here/passthrough.pipeline.yaml" -p "ROWS=$rows"
 bench csv_filter_csv "$rows" "${run[@]}" "$here/csv_filter_csv.pipeline.yaml" \
   -p "IN=$work/input.csv" -p "OUT=$work/output.csv"
+if [ -x "$baseline" ]; then
+  bench csv_baseline_typed "$rows" "$baseline" typed "$work/input.csv" "$work/baseline.csv"
+  # Same work, so the same bytes: a different file means an unfair baseline.
+  if [ -e "$work/output.csv" ] && ! cmp -s "$work/output.csv" "$work/baseline.csv"; then
+    echo "csv_baseline typed output differs from csv_filter_csv" >&2
+    exit 1
+  fi
+  bench csv_baseline_copy "$rows" "$baseline" copy "$work/input.csv" "$work/baseline.csv"
+else
+  echo "no csv baseline at $baseline (cargo build --release -p smeltd-engine --example csv_baseline)" >&2
+fi
 
 "$here/compare.sh" --show "$out"
+"$here/ratio.sh" "$out"

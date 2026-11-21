@@ -32,7 +32,7 @@ dev:
 
 check:
 	cd backend && cargo fmt --all --check && cargo clippy --all-targets -- -D warnings && cargo deny check && cargo llvm-cov --workspace --fail-under-lines 80 --summary-only
-	cd backend && benches/e2e/compare_test.sh && benches/e2e/budget_test.sh
+	cd backend && benches/e2e/compare_test.sh && benches/e2e/budget_test.sh && benches/e2e/ratio_test.sh
 	cd frontend && bun run lint && bun run typecheck && bun run test
 
 # Per-node benches. A change counts as regressed only when the whole
@@ -61,7 +61,7 @@ bench-compare:
 # End-to-end: the release binary on real pipelines (startup, validate,
 # pass-through, CSV -> filter -> CSV), timed by hyperfine.
 bench-e2e:
-	cd backend && cargo build --release --locked -p smeltd && BENCH_TMPDIR=$(BENCH_TMPDIR) benches/e2e/run.sh
+	cd backend && cargo build --release --locked -p smeltd && cargo build --release --locked -p smeltd-engine --example csv_baseline && BENCH_TMPDIR=$(BENCH_TMPDIR) benches/e2e/run.sh
 
 # Fails when the release binary is over a resource budget: cold start,
 # serve ready, idle RSS, memory growth with input size (backend/AGENTS.md).
