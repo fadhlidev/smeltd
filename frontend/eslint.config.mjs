@@ -9,7 +9,7 @@ const eslintConfig = defineConfig([
   // Every function, component and hook needs a TSDoc comment (frontend/AGENTS.md).
   {
     files: ["src/**/*.{ts,tsx}"],
-    ignores: ["src/**/*.test.{ts,tsx}", "src/components/ui/**"],
+    ignores: ["src/**/*.test.{ts,tsx}", "src/components/ui/**", "src/hooks/use-mobile.ts"],
     plugins: { jsdoc },
     rules: {
       "jsdoc/require-jsdoc": [
@@ -31,6 +31,11 @@ const eslintConfig = defineConfig([
       ],
       "jsdoc/no-blank-blocks": "error",
     },
+  },
+  // shadcn-generated hook, kept as shipped so `shadcn add` can update it.
+  {
+    files: ["src/hooks/use-mobile.ts"],
+    rules: { "react-hooks/set-state-in-effect": "off" },
   },
   // Override default ignores of eslint-config-next:
   globalIgnores([".next/**", "out/**", "build/**", "coverage/**", "next-env.d.ts"]),

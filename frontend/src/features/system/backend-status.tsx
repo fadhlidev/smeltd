@@ -13,7 +13,7 @@ export function BackendStatusBadge() {
   const { data } = useQuery(backendStatusQuery);
   if (!data) {
     return (
-      <span role="status" className="text-sm text-zinc-500">
+      <span role="status" className="text-sm text-muted-foreground">
         Connecting…
       </span>
     );

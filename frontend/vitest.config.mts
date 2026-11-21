@@ -21,7 +21,15 @@ export default defineConfig({
     coverage: {
       provider: "v8",
       include: ["src/**/*.{ts,tsx}"],
-      exclude: ["src/**/*.test.{ts,tsx}", "src/test/**", "src/app/layout.tsx"],
+      // shadcn-generated code (components/ui, hooks) is vendored, not ours to test.
+      exclude: [
+        "src/**/*.test.{ts,tsx}",
+        "src/**/test-utils.tsx",
+        "src/test/**",
+        "src/app/layout.tsx",
+        "src/components/ui/**",
+        "src/hooks/use-mobile.ts",
+      ],
       thresholds: { lines: 80, branches: 80, functions: 80, statements: 80 },
     },
   },

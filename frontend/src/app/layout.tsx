@@ -5,7 +5,7 @@ import "./globals.css";
 import { Providers } from "./providers";
 
 const geistSans = Geist({
-  variable: "--font-geist-sans",
+  variable: "--font-sans",
   subsets: ["latin"],
 });
 
@@ -19,14 +19,19 @@ export const metadata: Metadata = {
   description: "Design, run, and monitor smeltd pipelines and workflows",
 };
 
-/** Root HTML shell: fonts, base classes and page body for every route. */
+/**
+ * Root HTML shell: fonts, providers and page body for every route.
+ * `suppressHydrationWarning` is for next-themes, which sets the theme class on
+ * `<html>` before React hydrates.
+ */
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
+      suppressHydrationWarning
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col">
+      <body className="min-h-full">
         <Providers>{children}</Providers>
       </body>
     </html>
