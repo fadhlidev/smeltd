@@ -10,6 +10,7 @@ use testcontainers::{GenericImage, ImageExt as _, ReuseDirective};
 
 use super::*;
 use crate::RunStatus;
+use crate::nodes::testservers::{external, wait_listening};
 use crate::tasks::testing::{error, problem, project, run};
 
 /// A `mail` config sending to `to` through `server`.
@@ -90,10 +91,19 @@ fn build_errors() {
 }
 
 /// The Mailpit test server: SMTP and API ports on the host. Any login is
-/// accepted, without TLS.
+/// accepted, without TLS. `SMELTD_TEST_MAILPIT_SMTP` and
+/// `SMELTD_TEST_MAILPIT_API` (`host:port`, both set) point at a running one
+/// instead.
 fn mailpit() -> &'static (String, u16, u16) {
     static S: OnceLock<(String, u16, u16)> = OnceLock::new();
     S.get_or_init(|| {
+        if let (Some((host, smtp)), Some((_, api))) =
+            (external("MAILPIT_SMTP"), external("MAILPIT_API"))
+        {
+            wait_listening(&host, smtp);
+            wait_listening(&host, api);
+            return (host, smtp, api);
+        }
         std::thread::spawn(|| {
             let c = GenericImage::new("docker.io/axllent/mailpit", "v1.29")
                 .with_exposed_port(1025.tcp())
@@ -110,6 +120,10 @@ fn mailpit() -> &'static (String, u16, u16) {
             let api = c.get_host_port_ipv4(8025).expect("api port");
             // Reused: leave it running for the next test run.
             std::mem::forget(c);
+            // A stopped reused container is started again without waiting
+            // for its log line.
+            wait_listening(&host, smtp);
+            wait_listening(&host, api);
             (host, smtp, api)
         })
         .join()

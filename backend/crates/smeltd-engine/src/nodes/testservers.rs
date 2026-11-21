@@ -4,6 +4,10 @@
 //!
 //! Tests make their own tables under names no other test uses (`e2e_*`)
 //! and drop them before they are made.
+//!
+//! When `SMELTD_TEST_<SERVER>` holds `host:port`, the tests use the server
+//! there instead of starting a container (CI starts them all from
+//! `compose.test.yaml`, see `make test-db`). It must take the same logins.
 
 use std::sync::OnceLock;
 
@@ -22,6 +26,51 @@ use crate::connections::{Database, Pool};
 pub(crate) struct Server {
     /// The connection keys a node is given.
     pub connection: Value,
+}
+
+/// Where `SMELTD_TEST_<server>` says an already running test server
+/// listens, when it is set.
+///
+/// # Panics
+/// The value isn't `host:port`.
+pub(crate) fn external(server: &str) -> Option<(String, u16)> {
+    let var = format!("SMELTD_TEST_{server}");
+    std::env::var(&var)
+        .ok()
+        .map(|v| parse_address(&v).unwrap_or_else(|| panic!("{var} must be host:port, got {v:?}")))
+}
+
+/// `host:port` split in two; `None` when it isn't that shape.
+fn parse_address(v: &str) -> Option<(String, u16)> {
+    let (host, port) = v.trim().rsplit_once(':')?;
+    let port = port.parse().ok()?;
+    (!host.is_empty()).then(|| (host.to_owned(), port))
+}
+
+/// Waits on a thread of its own until something accepts TCP connections
+/// on `host:port`, for servers started outside the tests that may still be
+/// coming up.
+///
+/// # Panics
+/// Nothing listens within [`READY_WITHIN`].
+pub(crate) fn wait_listening(host: &str, port: u16) {
+    let started = std::time::Instant::now();
+    while std::net::TcpStream::connect((host, port)).is_err() {
+        assert!(
+            started.elapsed() < READY_WITHIN,
+            "nothing listens on {host}:{port}"
+        );
+        std::thread::sleep(std::time::Duration::from_secs(1));
+    }
+}
+
+/// [`start`], unless `SMELTD_TEST_<server>` points at a running server.
+fn start_or_use<I: Image + Send + 'static>(
+    server: &str,
+    image: impl FnOnce() -> testcontainers::ContainerRequest<I> + Send + 'static,
+    port: u16,
+) -> (String, u16) {
+    external(server).unwrap_or_else(|| start(image, port))
 }
 
 /// Starts `image` as the reusable container `name` on a thread of its own
@@ -111,7 +160,8 @@ async fn ping(server: &Server) -> Result<(), String> {
 pub(crate) fn mysql() -> &'static Server {
     static S: OnceLock<Server> = OnceLock::new();
     S.get_or_init(|| {
-        let (host, port) = start(
+        let (host, port) = start_or_use(
+            "MYSQL",
             || {
                 Mysql::default()
                     .with_name("docker.io/library/mysql")
@@ -131,7 +181,8 @@ pub(crate) fn mysql() -> &'static Server {
 pub(crate) fn mariadb() -> &'static Server {
     static S: OnceLock<Server> = OnceLock::new();
     S.get_or_init(|| {
-        let (host, port) = start(
+        let (host, port) = start_or_use(
+            "MARIADB",
             || {
                 Mariadb::default()
                     .with_name("docker.io/library/mariadb")
@@ -152,7 +203,8 @@ pub(crate) fn mariadb() -> &'static Server {
 pub(crate) fn sqlserver() -> &'static Server {
     static S: OnceLock<Server> = OnceLock::new();
     S.get_or_init(|| {
-        let (host, port) = start(
+        let (host, port) = start_or_use(
+            "MSSQL",
             || {
                 MssqlServer::default()
                     .with_accept_eula()
@@ -266,5 +318,18 @@ impl Drop for LiteFile {
     /// Deletes the folder.
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// `SMELTD_TEST_*` addresses: `host:port` or nothing.
+#[test]
+fn addresses_parse_as_host_and_port() {
+    assert_eq!(
+        parse_address("127.0.0.1:55432"),
+        Some(("127.0.0.1".to_owned(), 55432))
+    );
+    assert_eq!(parse_address(" db:1 "), Some(("db".to_owned(), 1)));
+    for bad in ["", "db", ":5432", "db:", "db:x", "db:70000"] {
+        assert_eq!(parse_address(bad), None, "{bad}");
     }
 }

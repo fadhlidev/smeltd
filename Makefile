@@ -2,6 +2,7 @@
 #   make dev       native, hot reload (cargo + next dev)
 #   make up        container compose (podman by default, docker also works)
 #   make check     lint + typecheck + dependency audit (cargo-deny) + tests + coverage gate (>= 80%) for both apps
+#   make test-db   backend tests against servers from compose.test.yaml (CI way; locally tests start their own containers)
 #   make test-release  backend tests built optimised (release-test profile), property tests with more cases
 #   make bench     per-node throughput; bench-save / bench-compare guard the 5% rule
 #   make bench-e2e end-to-end runs of the release binary (hyperfine)
@@ -21,7 +22,7 @@ ifeq ($(notdir $(ENGINE)),podman)
 export DOCKER_HOST ?= unix://$(XDG_RUNTIME_DIR)/podman/podman.sock
 endif
 
-.PHONY: dev backend-dev frontend-dev check test-release bench bench-save bench-compare bench-e2e bench-budget bench-pg bench-against build up down logs ps images
+.PHONY: dev backend-dev frontend-dev check test-db test-release bench bench-save bench-compare bench-e2e bench-budget bench-pg bench-against build up down logs ps images
 
 backend-dev:
 	cd backend && cargo run -- serve
@@ -36,6 +37,19 @@ check:
 	cd backend && cargo fmt --all --check && cargo clippy --all-targets -- -D warnings && cargo deny check && cargo llvm-cov --workspace --fail-under-lines 80 --summary-only
 	cd backend && benches/e2e/compare_test.sh && benches/e2e/budget_test.sh && benches/e2e/ratio_test.sh
 	cd frontend && bun run lint && bun run typecheck && bun run test
+
+# The backend tests against database and mail servers started once from
+# compose.test.yaml instead of by each test binary (what CI does; locally
+# `make check` lets the tests start reusable containers themselves). The
+# servers are taken down after, pass or fail.
+TEST_COMPOSE := $(COMPOSE) -f compose.test.yaml
+TEST_SERVERS := SMELTD_TEST_POSTGRES=127.0.0.1:55432 SMELTD_TEST_MYSQL=127.0.0.1:53306 \
+	SMELTD_TEST_MARIADB=127.0.0.1:53307 SMELTD_TEST_MSSQL=127.0.0.1:51433 \
+	SMELTD_TEST_MAILPIT_SMTP=127.0.0.1:51025 SMELTD_TEST_MAILPIT_API=127.0.0.1:58025
+test-db:
+	$(TEST_COMPOSE) up -d
+	cd backend && $(TEST_SERVERS) cargo test --workspace --locked; status=$$?; \
+		cd .. && $(TEST_COMPOSE) down -v; exit $$status
 
 # The backend test suite built like release (optimised, no debug assertions
 # or overflow checks), and the record-conservation property tests run with

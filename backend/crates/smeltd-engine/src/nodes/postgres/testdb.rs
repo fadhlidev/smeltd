@@ -15,6 +15,8 @@ use testcontainers_modules::postgres::Postgres;
 use testcontainers_modules::testcontainers::runners::SyncRunner as _;
 use testcontainers_modules::testcontainers::{Container, ImageExt as _};
 
+use crate::nodes::testservers::{external, wait_listening};
+
 /// Throwaway login of the test server.
 const USER: &str = "smeltd";
 /// Password of [`USER`]; a test value, never a real one.
@@ -24,8 +26,9 @@ const DATABASE: &str = "smeltd";
 
 /// The running server and where to reach it.
 struct Server {
-    /// Kept so the container lives as long as the test binary.
-    _container: Container<Postgres>,
+    /// Kept so the container lives as long as the test binary; `None` for
+    /// a server given by `SMELTD_TEST_POSTGRES`.
+    _container: Option<Container<Postgres>>,
     /// Host to connect to.
     host: String,
     /// Port mapped to the server's 5432.
@@ -36,12 +39,23 @@ struct Server {
 static SERVER: OnceLock<Server> = OnceLock::new();
 
 /// The shared server. Starts it the first time, on a thread of its own: the
-/// blocking runner can't start inside the async test runtime.
+/// blocking runner can't start inside the async test runtime. With
+/// `SMELTD_TEST_POSTGRES=host:port` it uses the server there (same login)
+/// once it accepts connections.
 ///
 /// # Panics
 /// No container engine, or the container doesn't start.
 fn server() -> &'static Server {
     SERVER.get_or_init(|| {
+        if let Some((host, port)) = external("POSTGRES") {
+            wait_listening(&host, port);
+            wait_login(&host, port);
+            return Server {
+                _container: None,
+                host,
+                port,
+            };
+        }
         std::thread::spawn(|| {
             let container = Postgres::default()
                 .with_user(USER)
@@ -55,8 +69,11 @@ fn server() -> &'static Server {
                 .expect("start the PostgreSQL container (is DOCKER_HOST set?)");
             let host = container.get_host().expect("container host").to_string();
             let port = container.get_host_port_ipv4(5432).expect("container port");
+            // A reused container that was stopped is started again without
+            // waiting for the server inside.
+            wait_login(&host, port);
             Server {
-                _container: container,
+                _container: Some(container),
                 host,
                 port,
             }
@@ -64,6 +81,41 @@ fn server() -> &'static Server {
         .join()
         .expect("container start-up thread")
     })
+}
+
+/// Waits until the server at `host:port` takes the test login: a fresh
+/// PostgreSQL container listens before its first-start set-up is done.
+///
+/// # Panics
+/// No login within three minutes.
+fn wait_login(host: &str, port: u16) {
+    let (host, started) = (host.to_owned(), std::time::Instant::now());
+    std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("runtime");
+        loop {
+            let opts = options(&host, port);
+            match rt.block_on(opts.connect()) {
+                Ok(_) => return,
+                Err(e) if started.elapsed().as_secs() > 180 => panic!("test server login: {e}"),
+                Err(_) => std::thread::sleep(std::time::Duration::from_secs(1)),
+            }
+        }
+    })
+    .join()
+    .expect("login wait thread");
+}
+
+/// Connect options for the test login on `host:port`.
+fn options(host: &str, port: u16) -> PgConnectOptions {
+    PgConnectOptions::new_without_pgpass()
+        .host(host)
+        .port(port)
+        .username(USER)
+        .password(PASSWORD)
+        .database(DATABASE)
 }
 
 /// The login keys of a config for the test server.
@@ -140,12 +192,7 @@ pub(crate) fn target(table: &str, extra: Value) -> Value {
 /// The server can't be reached.
 async fn connect() -> PgConnection {
     let s = server();
-    PgConnectOptions::new_without_pgpass()
-        .host(&s.host)
-        .port(s.port)
-        .username(USER)
-        .password(PASSWORD)
-        .database(DATABASE)
+    options(&s.host, s.port)
         .connect()
         .await
         .expect("connect to the test server")
