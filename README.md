@@ -34,4 +34,8 @@ make up ENGINE=docker         # force Docker
 - `backend/`: Cargo workspace (`smeltd-core`, `smeltd-spec`, `smeltd-engine`, `smeltd-server`, bin `smeltd`)
 - `frontend/`: Smeltd Studio (Next.js 16)
 
-Conventions for contributors and AI agents are in [AGENTS.md](AGENTS.md).
+Conventions for contributors and AI agents are in [AGENTS.md](AGENTS.md); start with [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+[Apache License 2.0](LICENSE).
