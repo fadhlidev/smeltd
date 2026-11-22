@@ -1,0 +1,30 @@
+name: smeltd-e2e
+
+# Overlay on compose.yaml for Studio's end-to-end tests (`make e2e`): the
+# same Dockerfiles as `make up`, with a project of its own. The backend
+# creates a fresh project with `smeltd init` inside the container, so every
+# run starts from the same files and the tests never touch a folder on the
+# host. Its own compose project name, image tags and ports
+# (SMELTD_API_PORT / SMELTD_STUDIO_PORT, from E2E_*_PORT in the Makefile) let it run
+# beside a `make up` stack. Works with `podman compose` and `docker compose`.
+
+services:
+  backend:
+    build:
+      context: ./backend
+      args:
+        # Thin LTO links on a laptop; the shipped image keeps fat LTO.
+        LTO: ${SMELTD_E2E_LTO:-thin}
+    image: localhost/smeltd/backend:e2e
+    entrypoint: ["sh", "-c"]
+    command: ["[ -e /work/e2e ] || smeltd init /work/e2e >/dev/null && exec smeltd serve"]
+    environment:
+      SMELTD_PROJECT: /work/e2e
+
+    # Ready sooner than the 15 s default, so the Studio starts sooner too.
+    healthcheck:
+      interval: 2s
+      start_period: 30s
+
+  frontend:
+    image: localhost/smeltd/studio:e2e

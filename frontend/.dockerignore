@@ -9,3 +9,7 @@ Dockerfile
 .dockerignore
 npm-debug.log*
 *.tsbuildinfo
+coverage
+test-results
+playwright-report
+blob-report

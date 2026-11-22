@@ -15,6 +15,7 @@ agents alike.
 ```bash
 make dev      # API on :8080, Studio on :3000, hot reload
 make check    # everything CI checks; must be green before a commit
+make e2e      # Studio in a real browser (Playwright) against both images; run for UI changes
 ```
 
 ## How a change lands

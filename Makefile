@@ -2,6 +2,7 @@
 #   make dev       native, hot reload (cargo + next dev)
 #   make up        container compose (podman by default, docker also works)
 #   make check     lint + typecheck + dependency audit (cargo-deny) + tests + coverage gate (>= 80%) for both apps
+#   make e2e       Studio end-to-end tests (Playwright) against both images in compose, fresh project
 #   make test-db   backend tests against servers from compose.test.yaml (CI way; locally tests start their own containers)
 #   make test-release  backend tests built optimised (release-test profile), property tests with more cases
 #   make bench     per-node throughput; bench-save / bench-compare guard the 5% rule
@@ -24,7 +25,7 @@ ifeq ($(notdir $(ENGINE)),podman)
 export DOCKER_HOST ?= unix://$(XDG_RUNTIME_DIR)/podman/podman.sock
 endif
 
-.PHONY: dev backend-dev frontend-dev check test-db test-release bench bench-save bench-compare bench-e2e bench-budget bench-pg bench-against build up down logs ps images images-multiarch dist
+.PHONY: dev backend-dev frontend-dev check e2e test-db test-release bench bench-save bench-compare bench-e2e bench-budget bench-pg bench-against build up down logs ps images images-multiarch dist
 
 backend-dev:
 	cd backend && cargo run -- serve
@@ -39,6 +40,24 @@ check:
 	cd backend && cargo fmt --all --check && cargo clippy --all-targets -- -D warnings && cargo deny check && cargo llvm-cov --workspace --fail-under-lines 80 --summary-only
 	cd backend && benches/e2e/compare_test.sh && benches/e2e/budget_test.sh && benches/e2e/ratio_test.sh
 	cd frontend && bun run check:api && bun run lint && bun run typecheck && bun run test
+
+# Studio end-to-end: builds both images (backend with thin LTO), starts them
+# from compose.yaml + compose.e2e.yaml on their own ports with a fresh
+# project, runs the Playwright tests in frontend/e2e/ and takes the stack
+# down after, pass or fail. Runs beside `make up`.
+E2E_API_PORT ?= 18080
+E2E_STUDIO_PORT ?= 13000
+E2E_COMPOSE := SMELTD_API_PORT=$(E2E_API_PORT) SMELTD_STUDIO_PORT=$(E2E_STUDIO_PORT) \
+	$(COMPOSE) -f compose.yaml -f compose.e2e.yaml
+e2e:
+	cd frontend && bunx playwright install chromium
+	$(E2E_COMPOSE) up -d --build
+	for url in http://127.0.0.1:$(E2E_API_PORT)/healthz http://127.0.0.1:$(E2E_STUDIO_PORT)/healthz; do \
+	  timeout 120 sh -c "until curl -fsS $$url >/dev/null 2>&1; do sleep 1; done" \
+	    || { echo "$$url not ready"; $(E2E_COMPOSE) logs; $(E2E_COMPOSE) down; exit 1; }; \
+	done
+	cd frontend && STUDIO_URL=http://localhost:$(E2E_STUDIO_PORT) bun run test:e2e; status=$$?; \
+		cd .. && $(E2E_COMPOSE) down; exit $$status
 
 # The backend tests against database and mail servers started once from
 # compose.test.yaml instead of by each test binary (what CI does; locally

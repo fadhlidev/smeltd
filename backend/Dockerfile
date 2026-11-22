@@ -4,6 +4,10 @@
 FROM docker.io/library/rust:1-slim-bookworm AS builder
 WORKDIR /app
 ENV RUSTUP_TOOLCHAIN=stable
+# Release builds use fat LTO; `--build-arg LTO=thin` fits a laptop's RAM
+# (`make e2e` builds that way).
+ARG LTO=fat
+ENV CARGO_PROFILE_RELEASE_LTO=$LTO
 COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
 COPY crates ./crates
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
