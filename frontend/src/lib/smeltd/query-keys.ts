@@ -6,4 +6,7 @@ export const smeltdKeys = {
   all: ["smeltd"] as const,
   system: () => [...smeltdKeys.all, "system"] as const,
   version: () => [...smeltdKeys.system(), "version"] as const,
+  files: () => [...smeltdKeys.all, "files"] as const,
+  fileTree: () => [...smeltdKeys.files(), "tree"] as const,
+  file: (path: string) => [...smeltdKeys.files(), "content", path] as const,
 };

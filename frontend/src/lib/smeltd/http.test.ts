@@ -23,6 +23,10 @@ describe("errorMessage", () => {
     expect(errorMessage(err)).toBe("bad pipeline");
   });
 
+  it("reads the envelope from a body that arrived as text", () => {
+    expect(errorMessage(responseError(404, '{"error":{"code":"not_found","message":"gone"}}'))).toBe("gone");
+  });
+
   it("falls back to the HTTP status when the body has no message", () => {
     expect(errorMessage(responseError(503, "down"))).toBe("HTTP 503");
     expect(errorMessage(responseError(500, { error: { message: "" } }))).toBe("HTTP 500");

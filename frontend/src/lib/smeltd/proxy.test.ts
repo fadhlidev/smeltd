@@ -4,6 +4,7 @@ import {
   buildTargetUrl,
   hasDotSegment,
   pickForwardHeaders,
+  pickRelayHeaders,
   proxyToBackend,
   unreachableResponse,
 } from "@/lib/smeltd/proxy";
@@ -43,6 +44,22 @@ describe("pickForwardHeaders", () => {
 
   it("returns empty headers when none match", () => {
     expect([...pickForwardHeaders(new Headers({ cookie: "a" }))]).toEqual([]);
+  });
+
+  it("passes the conditional headers a file change is based on", () => {
+    const out = pickForwardHeaders(new Headers({ "if-match": '"a"', "if-none-match": "*" }));
+    expect(Object.fromEntries(out)).toEqual({ "if-match": '"a"', "if-none-match": "*" });
+  });
+});
+
+describe("pickRelayHeaders", () => {
+  it("keeps content-type and the ETag, drops the rest", () => {
+    const out = pickRelayHeaders(new Headers({ "content-type": "text/plain", etag: '"e"', "set-cookie": "s=1" }));
+    expect(Object.fromEntries(out)).toEqual({ "content-type": "text/plain", etag: '"e"' });
+  });
+
+  it("defaults content-type to JSON and adds no ETag the backend didn't send", () => {
+    expect(Object.fromEntries(pickRelayHeaders(new Headers()))).toEqual({ "content-type": "application/json" });
   });
 });
 

@@ -15,6 +15,8 @@
     "check:api": "openapi-typescript ../backend/crates/smeltd-server/openapi.json -o src/lib/smeltd/api-types.ts --check"
   },
   "dependencies": {
+    "@headless-tree/core": "1.8.0",
+    "@headless-tree/react": "1.8.0",
     "@tanstack/react-query": "^5.108.2",
     "axios": "^1.21.1",
     "class-variance-authority": "^0.7.1",
@@ -39,6 +41,7 @@
     "@testing-library/dom": "^10.4.2",
     "@testing-library/jest-dom": "^7.0.1",
     "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.13",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
@@ -48,6 +51,7 @@
     "eslint-config-next": "16.4.6",
     "eslint-plugin-jsdoc": "^65.4.7",
     "jsdom": "^31.0.1",
+    "msw": "^2.15.0",
     "openapi-typescript": "7.13.0",
     "tailwindcss": "4.3.3",
     "typescript": "^5",

@@ -7,7 +7,9 @@ vi.mock("@/features/shell", () => ({
       {href}:{empty}
     </p>
   ),
+  PageHeader: ({ title }: { title: string }) => <h1>{title}</h1>,
 }));
+vi.mock("@/features/explorer", () => ({ ProjectWorkspace: () => <p>workspace</p> }));
 
 import ConnectionsPage from "@/app/(studio)/connections/page";
 import ProjectsPage from "@/app/(studio)/projects/page";
@@ -17,7 +19,6 @@ import SettingsPage from "@/app/(studio)/settings/page";
 
 describe("Studio area pages", () => {
   it.each([
-    [ProjectsPage, "/projects:No projects"],
     [RunsPage, "/runs:No runs"],
     [SchedulesPage, "/schedules:No schedules"],
     [ConnectionsPage, "/connections:No connections"],
@@ -25,5 +26,14 @@ describe("Studio area pages", () => {
   ])("renders its section", (Page, text) => {
     render(<Page />);
     expect(screen.getByText(text)).toBeInTheDocument();
+  });
+});
+
+
+describe("Projects page", () => {
+  it("shows the project workspace under its title", () => {
+    render(<ProjectsPage />);
+    expect(screen.getByRole("heading", { name: "Projects" })).toBeInTheDocument();
+    expect(screen.getByText("workspace")).toBeInTheDocument();
   });
 });

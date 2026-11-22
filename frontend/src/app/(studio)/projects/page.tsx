@@ -1,6 +1,12 @@
-import { SectionPage } from "@/features/shell";
+import { ProjectWorkspace } from "@/features/explorer";
+import { PageHeader } from "@/features/shell";
 
-/** Project list (filled in Phase 2). */
+/** The project: its files in the explorer and the open ones as tabs. */
 export default function ProjectsPage() {
-  return <SectionPage href="/projects" empty="No projects" />;
+  return (
+    <>
+      <PageHeader title="Projects" />
+      <ProjectWorkspace />
+    </>
+  );
 }

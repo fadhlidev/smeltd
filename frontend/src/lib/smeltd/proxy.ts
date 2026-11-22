@@ -2,8 +2,21 @@ import "server-only";
 
 import { smeltdApiUrl } from "@/lib/env";
 
-/** Request headers passed through to the backend. Others (cookies, host) stay in Studio. */
-export const FORWARDED_HEADERS = ["content-type", "accept", "authorization"] as const;
+/**
+ * Request headers passed through to the backend. Others (cookies, host) stay in Studio.
+ * The conditional ones carry the ETag a file change is based on, so edits made
+ * by someone else in between fail instead of being overwritten.
+ */
+export const FORWARDED_HEADERS = [
+  "content-type",
+  "accept",
+  "authorization",
+  "if-match",
+  "if-none-match",
+] as const;
+
+/** Response headers relayed back to the browser besides `content-type`: the file ETag. */
+export const RELAYED_HEADERS = ["etag"] as const;
 
 /** Upper bound for one proxied request; long runs report progress via WebSocket instead. */
 const PROXY_TIMEOUT_MS = 30_000;
@@ -27,6 +40,19 @@ export function buildTargetUrl(base: string, path: readonly string[], search: st
 export function pickForwardHeaders(source: Headers): Headers {
   const headers = new Headers();
   for (const name of FORWARDED_HEADERS) {
+    const value = source.get(name);
+    if (value) headers.set(name, value);
+  }
+  return headers;
+}
+
+/**
+ * Response headers for the browser: the backend's `content-type` (JSON when it
+ * sent none) plus the {@link RELAYED_HEADERS} it did send.
+ */
+export function pickRelayHeaders(source: Headers): Headers {
+  const headers = new Headers({ "content-type": source.get("content-type") ?? "application/json" });
+  for (const name of RELAYED_HEADERS) {
     const value = source.get(name);
     if (value) headers.set(name, value);
   }
@@ -61,10 +87,7 @@ export async function proxyToBackend(req: Request, path: readonly string[]): Pro
       body: hasBody ? await req.arrayBuffer() : undefined,
       signal: AbortSignal.timeout(PROXY_TIMEOUT_MS),
     });
-    return new Response(res.body, {
-      status: res.status,
-      headers: { "content-type": res.headers.get("content-type") ?? "application/json" },
-    });
+    return new Response(res.body, { status: res.status, headers: pickRelayHeaders(res.headers) });
   } catch {
     return unreachableResponse();
   }
