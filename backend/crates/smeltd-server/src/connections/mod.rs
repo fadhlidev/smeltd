@@ -36,10 +36,11 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use smeltd_core::Diagnostics;
 use smeltd_engine::connections::check_written;
-use smeltd_spec::connection::{DIR, is_connection_name, parse_connection_file};
+use smeltd_spec::connection::{DIR, parse_connection_file};
 
 use crate::error::ApiError;
 use crate::files::{Precondition, precondition};
+use crate::names::yaml_files;
 use crate::runs::RunsState;
 
 /// The project file of connection `name`.
@@ -49,17 +50,7 @@ fn file_of(name: &str) -> String {
 
 /// `name` when it can name a connection file, else 400 `invalid_name`.
 fn checked(name: &str) -> Result<&str, ApiError> {
-    if is_connection_name(name) {
-        return Ok(name);
-    }
-    Err(ApiError {
-        status: StatusCode::BAD_REQUEST,
-        code: "invalid_name",
-        message: format!(
-            "\"{name}\" can't name a connection. Use letters, digits, \"_\" and \"-\", not starting with \"-\"."
-        ),
-        issues: None,
-    })
+    crate::names::checked("connection", name)
 }
 
 /// 422 `invalid_connection` listing `ds`, summed up by the first error.
@@ -89,18 +80,9 @@ fn keys_of(bytes: &[u8]) -> Result<BTreeMap<String, Value>, Diagnostics> {
 /// by name, with its `type` (when readable) and whether it has no
 /// problems.
 async fn list(State(st): State<RunsState>) -> Result<Json<Value>, ApiError> {
-    let prefix = format!("{DIR}/");
     let mut out = Vec::new();
-    for e in st.files.entries().await? {
-        let Some(name) = e
-            .path
-            .strip_prefix(&prefix)
-            .and_then(|f| f.strip_suffix(".yaml"))
-            .filter(|n| e.kind == "file" && is_connection_name(n))
-        else {
-            continue;
-        };
-        let (bytes, _) = st.files.read_tagged(&e.path).await?;
+    for name in yaml_files(&st.files, DIR).await? {
+        let (bytes, _) = st.files.read_tagged(&file_of(&name)).await?;
         let (kind, ok) = match keys_of(&bytes) {
             Ok(keys) => (keys.get("type").cloned(), check_written(&keys).is_empty()),
             Err(_) => (None, false),

@@ -13,11 +13,14 @@
 pub mod catalog;
 pub mod connections;
 pub mod definitions;
+pub mod environments;
 pub mod error;
 pub mod files;
 pub mod git;
+pub mod names;
 pub mod project;
 pub mod runs;
+pub mod secrets;
 pub mod shutdown;
 pub mod system;
 
@@ -78,6 +81,8 @@ pub fn router(
         .merge(project::routes(Arc::clone(&project)))
         .merge(files::routes(Arc::clone(&files)))
         .merge(git::routes(git))
+        .merge(environments::routes(Arc::clone(&files)))
+        .merge(secrets::routes(secrets.clone()))
         .merge({
             let state = runs::RunsState {
                 secrets,
@@ -118,6 +123,9 @@ pub async fn serve(cfg: ServerConfig) -> smeltd_core::Result<()> {
     runs.stop_all().await;
     Ok(served?)
 }
+
+#[cfg(test)]
+mod test_server;
 
 /// In-process request helpers shared by the route modules' tests.
 #[cfg(test)]
