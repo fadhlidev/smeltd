@@ -164,6 +164,12 @@ impl Runs {
         started
     }
 
+    /// A token cancelled on shutdown, for work that isn't a run (e.g. a
+    /// preview) but must stop with the server too.
+    pub fn shutdown_token(&self) -> CancellationToken {
+        self.shutdown.child_token()
+    }
+
     /// Every run, newest first.
     pub fn list(&self) -> Vec<Arc<Run>> {
         let mut all: Vec<_> = self.lock().values().cloned().collect();

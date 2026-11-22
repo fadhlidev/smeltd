@@ -6010,6 +6010,8 @@ dependencies = [
 name = "smeltd-server"
 version = "0.1.0"
 dependencies = [
+ "arrow-array",
+ "arrow-json",
  "axum",
  "cap-std",
  "cap-tempfile",

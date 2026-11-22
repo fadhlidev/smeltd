@@ -4,6 +4,7 @@
 mod events;
 mod live;
 mod manage;
+mod preview;
 mod start;
 
 use std::path::{Path, PathBuf};

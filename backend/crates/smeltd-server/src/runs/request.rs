@@ -9,6 +9,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use smeltd_engine::secrets::{Secrets, StoreLocation};
 use smeltd_engine::{Ready, Registry, RunContext};
+use smeltd_spec::Definition;
 
 use crate::error::ApiError;
 use crate::files::Files;
@@ -43,6 +44,18 @@ pub struct Prepared {
     pub registry: Registry,
 }
 
+/// A request's definition, parsed but not yet checked, with its values.
+pub struct Loaded {
+    /// The parsed definition.
+    pub def: Definition,
+    /// The values it runs with.
+    pub ctx: RunContext,
+    /// Step types to check and run it with.
+    pub registry: Registry,
+    /// Its YAML, to give problems a line.
+    pub src: String,
+}
+
 /// Builds an [`ApiError`] without definition issues.
 pub(super) fn api_error(status: StatusCode, code: &'static str, message: String) -> ApiError {
     ApiError {
@@ -67,7 +80,7 @@ async fn read_text(files: &Arc<Files>, path: &str) -> Result<String, ApiError> {
 }
 
 /// Adds line and column to definition problems, from the YAML `src`.
-fn with_lines(e: smeltd_core::Error, src: &str) -> ApiError {
+pub(super) fn with_lines(e: smeltd_core::Error, src: &str) -> ApiError {
     match e {
         smeltd_core::Error::InvalidDefinition(mut ds) => {
             smeltd_spec::source::fill_locations(src, &mut ds);
@@ -131,19 +144,19 @@ async fn context(
     Ok(ctx)
 }
 
-/// Loads and checks what `req` asks to run, like `smeltd run` does before
-/// starting.
+/// Reads and parses the definition `req` names, with its values; the
+/// definition isn't checked yet.
 ///
 /// # Errors
 /// 400 for a malformed request, 404 for a missing file or environment, 422
-/// with every issue (and its line) when the definition, a parameter or the
-/// environment file is wrong, 500 when the secret store can't be opened.
-pub async fn prepare(
+/// when the YAML or the environment file is broken, 500 when the secret
+/// store can't be opened.
+pub async fn load(
     req: &RunRequest,
     files: &Arc<Files>,
     secrets: &StoreLocation,
     project: &Path,
-) -> Result<Prepared, ApiError> {
+) -> Result<Loaded, ApiError> {
     let (src, dir) = source(req, files, project).await?;
     let mut ctx = context(req, files, secrets, project).await?;
     if let Some(dir) = dir {
@@ -151,6 +164,32 @@ pub async fn prepare(
     }
     let registry = Registry::builtin();
     let def = registry.load(&src)?;
+    Ok(Loaded {
+        def,
+        ctx,
+        registry,
+        src,
+    })
+}
+
+/// Loads and checks what `req` asks to run, like `smeltd run` does before
+/// starting.
+///
+/// # Errors
+/// Those of [`load`], plus 422 with every issue (and its line) when the
+/// definition or a parameter is wrong.
+pub async fn prepare(
+    req: &RunRequest,
+    files: &Arc<Files>,
+    secrets: &StoreLocation,
+    project: &Path,
+) -> Result<Prepared, ApiError> {
+    let Loaded {
+        def,
+        ctx,
+        registry,
+        src,
+    } = load(req, files, secrets, project).await?;
     let ready = Ready::new(&registry, &def, &ctx).map_err(|e| with_lines(e, &src))?;
     Ok(Prepared {
         ready,

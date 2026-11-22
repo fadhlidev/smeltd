@@ -11,12 +11,16 @@
 //! - `GET /api/v1/runs/{id}`: one run with what every step did
 //! - `POST /api/v1/runs/{id}/cancel`: stops a running run (202, status
 //!   `cancelling` until its steps ended); 409 when it already finished
+//! - `POST /api/v1/preview` `{ "path" | "definition", "node", "port"?,
+//!   "errors"?, "limit"?, "params"?, "env"? }`: the first records a
+//!   node sends, running only it and what feeds it (see [`preview`])
 //! - `WS /api/v1/runs/{id}/events`: the run's steps, record counters, log
 //!   lines and end as they happen (see [`events`])
 
 mod events;
 mod live;
 mod logs;
+mod preview;
 mod registry;
 mod request;
 #[cfg(test)]
@@ -37,6 +41,7 @@ use crate::files::Files;
 use crate::project::Project;
 pub use live::{Event, LogLine, NodeMetrics};
 pub use logs::{RunLogs, layer as log_layer};
+pub use preview::{Column, PreviewAnswer, PreviewBody};
 pub use registry::{Outcome, Run, RunState, Runs, Started};
 pub use request::RunRequest;
 pub use view::{Detail, Summary};
@@ -138,6 +143,7 @@ pub fn routes(state: RunsState) -> Router {
         .route("/runs", post(create_run).get(list_runs))
         .route("/runs/{id}", get(get_run))
         .route("/runs/{id}/cancel", post(cancel_run))
+        .route("/preview", post(preview::preview))
         .route("/runs/{id}/events", get(events::events))
         .with_state(state)
 }
