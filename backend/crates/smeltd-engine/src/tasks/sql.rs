@@ -29,7 +29,7 @@ use smeltd_core::{Diagnostic, KeyPath};
 use super::database::{check_connection, not_blank, open};
 use crate::connections::ConnectionRef;
 use crate::nodes::file_read;
-use crate::registry::TaskSpec;
+use crate::registry::{Category, TaskSpec};
 use crate::workflow::{Task, TaskContext, TaskFuture};
 
 /// `sql`: runs a SQL script on a connection.
@@ -80,6 +80,8 @@ struct Running {
 
 impl TaskSpec for Sql {
     const TYPE: &'static str = "sql";
+    const CATEGORY: Category = Category::Scripting;
+    const ICON: &'static str = "database";
     type Config = SqlConfig;
     const DESCRIPTION: &'static str = "Runs SQL on a database connection.";
     const EXAMPLE: &'static str = r#"- id: archive

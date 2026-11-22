@@ -7,7 +7,7 @@ use serde::Deserialize;
 use smeltd_core::Diagnostic;
 
 use crate::pipeline::{Node, NodeFuture, NodeIo};
-use crate::registry::NodeSpec;
+use crate::registry::{Category, NodeSpec};
 
 /// Node type marker.
 pub struct AbortPipeline;
@@ -26,6 +26,8 @@ pub struct AbortPipelineConfig {
 
 impl NodeSpec for AbortPipeline {
     const TYPE: &'static str = "abort_pipeline";
+    const CATEGORY: Category = Category::Flow;
+    const ICON: &'static str = "octagon-x";
     type Config = AbortPipelineConfig;
     const DESCRIPTION: &'static str = "Fails the run once more than `threshold` records reach it. Put it behind a check (a filter port, an error link) to stop a run that saw data it must not go on with. Records up to the threshold pass on.";
     const EXAMPLE: &'static str = r#"- id: stop

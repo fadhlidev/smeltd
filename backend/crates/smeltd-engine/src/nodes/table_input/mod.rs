@@ -62,7 +62,7 @@ pub use super::postgres::SslMode;
 use super::postgres::not_blank;
 use crate::connections::ConnectionRef;
 use crate::pipeline::Node;
-use crate::registry::NodeSpec;
+use crate::registry::{Category, NodeSpec};
 use read::Reader;
 
 pub(crate) use batch::Sink;
@@ -122,6 +122,8 @@ impl std::fmt::Debug for TableInputConfig {
 
 impl NodeSpec for TableInput {
     const TYPE: &'static str = "table_input";
+    const CATEGORY: Category = Category::Input;
+    const ICON: &'static str = "database";
     type Config = TableInputConfig;
     const DESCRIPTION: &'static str = "Reads the records a SQL query returns from a database: PostgreSQL, MySQL, MariaDB, SQLite or SQL Server.";
     const EXAMPLE: &'static str = r#"- id: orders

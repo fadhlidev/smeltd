@@ -35,7 +35,7 @@ use smeltd_core::{Diagnostic, KeyPath, ValueType};
 use super::append::{Appender, NewField};
 use super::keys::{KeyRows, check_names};
 use crate::pipeline::{Node, NodeFuture, NodeIo};
-use crate::registry::NodeSpec;
+use crate::registry::{Category, NodeSpec};
 use crate::types;
 
 /// Rejection code of a duplicate sent to the error link.
@@ -62,6 +62,8 @@ pub struct UniqueRowsSortedConfig {
 
 impl NodeSpec for UniqueRowsSorted {
     const TYPE: &'static str = "unique_rows_sorted";
+    const CATEGORY: Category = Category::Transform;
+    const ICON: &'static str = "copy-minus";
     type Config = UniqueRowsSortedConfig;
     const DESCRIPTION: &'static str = "Drops records whose key fields repeat the record before them, so input must be sorted (or grouped) on the keys. Holds one key whatever the input size and can count the duplicates.";
     const EXAMPLE: &'static str = r#"- id: one_per_customer
@@ -102,6 +104,8 @@ pub struct UniqueRowsHashConfig {
 
 impl NodeSpec for UniqueRowsHash {
     const TYPE: &'static str = "unique_rows_hash";
+    const CATEGORY: Category = Category::Transform;
+    const ICON: &'static str = "copy-minus";
     type Config = UniqueRowsHashConfig;
     const DESCRIPTION: &'static str = "Drops records whose key fields repeat any earlier record's, in any order, keeping the first one. Holds every distinct key in memory.";
     const EXAMPLE: &'static str = r#"- id: first_order

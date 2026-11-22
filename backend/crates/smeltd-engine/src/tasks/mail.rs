@@ -32,7 +32,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use smeltd_core::{Diagnostic, KeyPath};
 
-use crate::registry::TaskSpec;
+use crate::registry::{Category, TaskSpec};
 use crate::workflow::{Task, TaskContext, TaskFuture};
 
 mod send;
@@ -128,6 +128,8 @@ pub enum Security {
 
 impl TaskSpec for Mail {
     const TYPE: &'static str = "mail";
+    const CATEGORY: Category = Category::Mail;
+    const ICON: &'static str = "mail";
     type Config = MailConfig;
     const DESCRIPTION: &'static str = "Sends an email through an SMTP server.";
     const EXAMPLE: &'static str = r#"- id: notify

@@ -21,7 +21,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use smeltd_core::{Diagnostic, KeyPath};
 
-use crate::registry::TaskSpec;
+use crate::registry::{Category, TaskSpec};
 use crate::vars::check_settable;
 use crate::workflow::{Task, TaskContext, TaskFuture};
 
@@ -51,6 +51,8 @@ struct Setting(Vec<(String, Value)>);
 
 impl TaskSpec for SetVariables {
     const TYPE: &'static str = "set_variables";
+    const CATEGORY: Category = Category::General;
+    const ICON: &'static str = "variable";
     type Config = SetVariablesConfig;
     const DESCRIPTION: &'static str = "Sets run variables to fixed values.";
     const EXAMPLE: &'static str = r#"- id: setup

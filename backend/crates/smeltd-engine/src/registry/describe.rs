@@ -9,7 +9,7 @@ use schemars::JsonSchema;
 use schemars::generate::SchemaSettings;
 use serde::Serialize;
 
-use super::{Entry, Registry};
+use super::{Category, Entry, Registry};
 
 /// Which namespace a step type lives in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -39,6 +39,10 @@ pub struct StepInfo {
     /// Registry id, the `type:` value.
     #[serde(rename = "type")]
     pub type_id: &'static str,
+    /// Palette group.
+    pub category: Category,
+    /// Lucide icon name in kebab-case.
+    pub icon: &'static str,
     /// One-paragraph summary.
     pub description: &'static str,
     /// Named info inputs (nodes only).
@@ -90,6 +94,8 @@ fn info(kind: StepKind, id: &'static str, entry: &Entry) -> StepInfo {
     StepInfo {
         kind,
         type_id: id,
+        category: entry.category,
+        icon: entry.icon,
         description: entry.description,
         inputs: entry.inputs,
         outputs: entry.static_outputs,
@@ -154,6 +160,13 @@ mod tests {
     fn check_example(r: &Registry, step: &StepInfo) -> Result<(), String> {
         if !step.summary().ends_with('.') {
             return Err(format!("summary {:?}", step.summary()));
+        }
+        let kebab = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
+        if step.icon.is_empty() || !step.icon.chars().all(kebab) {
+            return Err(format!(
+                "icon {:?} is not a kebab-case icon name",
+                step.icon
+            ));
         }
         let options = serde_saphyr::options! { strict_booleans: true };
         let entries: Vec<serde_json::Value> =

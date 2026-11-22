@@ -35,7 +35,7 @@ use smeltd_core::{Diagnostic, KeyPath};
 use super::text_rewrite::{self, Plan, Rewrite};
 use crate::nodes::plan_cache::PlanCache;
 use crate::pipeline::{Node, NodeFuture, NodeIo};
-use crate::registry::NodeSpec;
+use crate::registry::{Category, NodeSpec};
 
 /// Node type marker.
 pub struct ReplaceInString;
@@ -83,6 +83,8 @@ pub struct Rule {
 
 impl NodeSpec for ReplaceInString {
     const TYPE: &'static str = "replace_in_string";
+    const CATEGORY: Category = Category::Transform;
+    const ICON: &'static str = "replace";
     type Config = ReplaceInStringConfig;
     const DESCRIPTION: &'static str = "Replaces text inside text fields, as plain text or by regular expression, in place or into new fields.";
     const EXAMPLE: &'static str = r#"- id: clean

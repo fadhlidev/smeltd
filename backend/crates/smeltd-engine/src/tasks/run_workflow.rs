@@ -23,7 +23,7 @@ use smeltd_core::{Diagnostic, Error};
 use smeltd_spec::Definition;
 
 use super::run_pipeline::{first_problem, input};
-use crate::registry::TaskSpec;
+use crate::registry::{Category, TaskSpec};
 use crate::report::{RunStatus, StepReport};
 use crate::workflow::{Task, TaskContext, TaskFuture, TaskResult};
 
@@ -46,6 +46,8 @@ struct Running {
 
 impl TaskSpec for RunWorkflow {
     const TYPE: &'static str = "run_workflow";
+    const CATEGORY: Category = Category::General;
+    const ICON: &'static str = "workflow";
     type Config = RunWorkflowConfig;
     const DESCRIPTION: &'static str = "Runs a workflow file as one task of this workflow.";
     const EXAMPLE: &'static str = r#"- id: nightly

@@ -19,7 +19,7 @@ use smeltd_core::{Diagnostic, KeyPath};
 use super::route::{Bound, is_end, send_rows};
 use crate::condition::Condition;
 use crate::pipeline::{Node, NodeFuture, NodeIo};
-use crate::registry::NodeSpec;
+use crate::registry::{Category, NodeSpec};
 
 /// Port of records where the condition holds.
 pub const TRUE: &str = "true";
@@ -39,6 +39,8 @@ pub struct FilterRecordsConfig {
 
 impl NodeSpec for FilterRecords {
     const TYPE: &'static str = "filter_records";
+    const CATEGORY: Category = Category::Flow;
+    const ICON: &'static str = "funnel";
     const OUTPUTS: &'static [&'static str] = &[TRUE, FALSE];
     type Config = FilterRecordsConfig;
     const DESCRIPTION: &'static str = "Sends each record to port `true` when the condition holds and to port `false` otherwise. A comparison with an empty field is not true, so such records go to `false` (test them with `is_null`).";

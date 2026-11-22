@@ -38,7 +38,7 @@ use smeltd_core::{Diagnostic, KeyPath};
 use super::database_lookup::Missing;
 use super::keys::check_names;
 use crate::pipeline::{Node, NodeFuture, NodeIo};
-use crate::registry::NodeSpec;
+use crate::registry::{Category, NodeSpec};
 use table::Table;
 
 /// Input name of the lookup stream.
@@ -84,6 +84,8 @@ pub struct StreamLookupConfig {
 
 impl NodeSpec for StreamLookup {
     const TYPE: &'static str = "stream_lookup";
+    const CATEGORY: Category = Category::Lookup;
+    const ICON: &'static str = "search";
     type Config = StreamLookupConfig;
     const DESCRIPTION: &'static str = "Adds to each record the values of the record of another stream (the `lookup` input) whose key fields match.";
     const EXAMPLE: &'static str = r#"- id: customer

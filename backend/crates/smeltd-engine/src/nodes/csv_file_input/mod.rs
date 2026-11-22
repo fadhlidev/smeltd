@@ -36,7 +36,7 @@ use smeltd_core::{Diagnostic, KeyPath};
 
 use super::file_read::{self, TextField};
 use crate::pipeline::Node;
-use crate::registry::NodeSpec;
+use crate::registry::{Category, NodeSpec};
 use read::Reader;
 
 /// Node type marker.
@@ -81,6 +81,8 @@ fn double_quote() -> String {
 
 impl NodeSpec for CsvFileInput {
     const TYPE: &'static str = "csv_file_input";
+    const CATEGORY: Category = Category::Input;
+    const ICON: &'static str = "file-text";
     type Config = CsvFileInputConfig;
     const DESCRIPTION: &'static str = "Reads records from a CSV file.";
     const EXAMPLE: &'static str = r#"- id: customers

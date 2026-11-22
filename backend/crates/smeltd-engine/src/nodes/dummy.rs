@@ -7,7 +7,7 @@ use serde::Deserialize;
 use smeltd_core::Diagnostic;
 
 use crate::pipeline::{Node, NodeFuture, NodeIo};
-use crate::registry::NodeSpec;
+use crate::registry::{Category, NodeSpec};
 
 /// Node type marker.
 pub struct Dummy;
@@ -19,6 +19,8 @@ pub struct DummyConfig {}
 
 impl NodeSpec for Dummy {
     const TYPE: &'static str = "dummy";
+    const CATEGORY: Category = Category::Flow;
+    const ICON: &'static str = "circle-dashed";
     type Config = DummyConfig;
     const DESCRIPTION: &'static str = "Does nothing to the records, it only passes them on. Useful as a placeholder while building a pipeline, or as a joint where several links meet before going on.";
     const EXAMPLE: &'static str = r#"- id: join

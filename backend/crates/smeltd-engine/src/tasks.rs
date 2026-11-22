@@ -31,7 +31,7 @@ pub use simple_evaluation::{SimpleEvaluation, SimpleEvaluationConfig};
 pub use sql::{Sql, SqlConfig};
 pub use wait_for::{WaitFor, WaitForConfig};
 
-use crate::registry::{Registry, TaskSpec};
+use crate::registry::{Category, Registry, TaskSpec};
 use crate::workflow::{Task, TaskContext, TaskFuture, TaskResult};
 
 /// `start`: where a workflow begins. Hands on what the workflow was given
@@ -49,6 +49,8 @@ pub struct NoConfig {}
 
 impl TaskSpec for Start {
     const TYPE: &'static str = "start";
+    const CATEGORY: Category = Category::General;
+    const ICON: &'static str = "play";
     type Config = NoConfig;
     const DESCRIPTION: &'static str = "Where a workflow begins. Hands on what the workflow was given (a workflow run by `run_workflow` gets the caller's previous result).";
     const EXAMPLE: &'static str = r#"- id: start
@@ -63,6 +65,8 @@ impl TaskSpec for Start {
 
 impl TaskSpec for Success {
     const TYPE: &'static str = "success";
+    const CATEGORY: Category = Category::General;
+    const ICON: &'static str = "circle-check";
     type Config = NoConfig;
     const DESCRIPTION: &'static str = "Marks a branch as finished well. Hands the previous result on, so a child workflow ending here still returns its records.";
     const EXAMPLE: &'static str = r#"- id: done
@@ -92,6 +96,8 @@ impl Task for PassOn {
 
 impl TaskSpec for Dummy {
     const TYPE: &'static str = "dummy";
+    const CATEGORY: Category = Category::General;
+    const ICON: &'static str = "circle-dashed";
     type Config = NoConfig;
     const DESCRIPTION: &'static str = "Does nothing and hands the previous result on, e.g. to join branches or hold a place while designing.";
     const EXAMPLE: &'static str = r#"- id: join
@@ -166,6 +172,8 @@ impl Task for Aborting {
 
 impl TaskSpec for Abort {
     const TYPE: &'static str = "abort";
+    const CATEGORY: Category = Category::General;
+    const ICON: &'static str = "octagon-x";
     type Config = AbortConfig;
     const DESCRIPTION: &'static str = "Stops the whole workflow as failed.";
     const EXAMPLE: &'static str = r#"- id: stop

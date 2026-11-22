@@ -8,7 +8,7 @@ use serde::Deserialize;
 use smeltd_core::{Diagnostic, Error};
 use smeltd_spec::Definition;
 
-use crate::registry::TaskSpec;
+use crate::registry::{Category, TaskSpec};
 use crate::report::{StepReport, StepStatus};
 use crate::result::ResultIo;
 use crate::workflow::{Task, TaskContext, TaskFuture, TaskResult};
@@ -32,6 +32,8 @@ struct Running {
 
 impl TaskSpec for RunPipeline {
     const TYPE: &'static str = "run_pipeline";
+    const CATEGORY: Category = Category::General;
+    const ICON: &'static str = "route";
     type Config = RunPipelineConfig;
     const DESCRIPTION: &'static str = "Runs a pipeline file with the same engine as `smeltd run`.";
     const EXAMPLE: &'static str = r#"- id: load

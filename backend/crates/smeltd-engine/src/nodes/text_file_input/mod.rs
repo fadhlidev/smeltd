@@ -44,7 +44,7 @@ use smeltd_core::{Diagnostic, KeyPath};
 
 use super::file_read::{self, TextField};
 use crate::pipeline::Node;
-use crate::registry::NodeSpec;
+use crate::registry::{Category, NodeSpec};
 use read::Reader;
 
 /// Node type marker.
@@ -119,6 +119,8 @@ fn utf8() -> String {
 
 impl NodeSpec for TextFileInput {
     const TYPE: &'static str = "text_file_input";
+    const CATEGORY: Category = Category::Input;
+    const ICON: &'static str = "file-input";
     type Config = TextFileInputConfig;
     const DESCRIPTION: &'static str = "Reads records from text files, delimited or fixed width, in any common character set, optionally gzip-compressed.";
     const EXAMPLE: &'static str = r#"- id: orders

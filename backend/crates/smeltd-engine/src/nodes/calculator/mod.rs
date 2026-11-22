@@ -30,7 +30,7 @@ use smeltd_core::{Diagnostic, KeyPath};
 
 use crate::nodes::plan_cache::PlanCache;
 use crate::pipeline::{Node, NodeFuture, NodeIo};
-use crate::registry::NodeSpec;
+use crate::registry::{Category, NodeSpec};
 pub use op::Op;
 use plan::Plan;
 
@@ -74,6 +74,8 @@ const MAX_DIGITS: i8 = 15;
 
 impl NodeSpec for Calculator {
     const TYPE: &'static str = "calculator";
+    const CATEGORY: Category = Category::Transform;
+    const ICON: &'static str = "calculator";
     type Config = CalculatorConfig;
     const DESCRIPTION: &'static str = "Appends fields computed from other fields with a fixed set of operations (arithmetic, rounding, date parts, text joining).";
     const EXAMPLE: &'static str = r#"- id: totals

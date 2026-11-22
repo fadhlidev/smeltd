@@ -11,6 +11,7 @@
 //! Sub-modules: [`spec`] has the traits, [`schema`] composes the JSON Schema,
 //! [`check`] validates a whole definition against the registry.
 
+mod category;
 mod check;
 mod describe;
 mod schema;
@@ -23,6 +24,7 @@ use serde::de::DeserializeOwned;
 use smeltd_core::{Diagnostic, KeyPath};
 use smeltd_spec::{shape, suggest};
 
+pub use category::Category;
 pub use describe::{StepInfo, StepKind};
 pub use spec::{NodeSpec, TaskSpec};
 
@@ -65,6 +67,10 @@ struct Entry {
     /// Ports declared up front (see [`NodeSpec::OUTPUTS`]); config-dependent
     /// ports come from `outputs` instead.
     static_outputs: &'static [&'static str],
+    /// Palette group (see [`NodeSpec::CATEGORY`]).
+    category: Category,
+    /// Lucide icon name (see [`NodeSpec::ICON`]).
+    icon: &'static str,
     /// One-paragraph summary (see [`NodeSpec::DESCRIPTION`]).
     description: &'static str,
     /// YAML snippet of one step entry (see [`NodeSpec::EXAMPLE`]).
@@ -89,6 +95,8 @@ impl Entry {
             inputs: N::INPUTS,
             single_copy: N::SINGLE_COPY,
             static_outputs: N::OUTPUTS,
+            category: N::CATEGORY,
+            icon: N::ICON,
             description: N::DESCRIPTION,
             example: N::EXAMPLE,
             config_schema: describe::config_schema::<N::Config>,
@@ -106,6 +114,8 @@ impl Entry {
             inputs: &[],
             single_copy: false,
             static_outputs: &[],
+            category: T::CATEGORY,
+            icon: T::ICON,
             description: T::DESCRIPTION,
             example: T::EXAMPLE,
             config_schema: describe::config_schema::<T::Config>,

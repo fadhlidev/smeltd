@@ -26,7 +26,7 @@ use smeltd_core::{Diagnostic, KeyPath};
 
 use crate::condition::{Condition, Rule};
 use crate::nodes::get_variables::{VariableField, check_field, read};
-use crate::registry::TaskSpec;
+use crate::registry::{Category, TaskSpec};
 use crate::workflow::{Task, TaskContext, TaskFuture};
 
 /// `simple_evaluation`: succeeds only when a condition holds.
@@ -53,6 +53,8 @@ struct Evaluation {
 
 impl TaskSpec for SimpleEvaluation {
     const TYPE: &'static str = "simple_evaluation";
+    const CATEGORY: Category = Category::Conditions;
+    const ICON: &'static str = "scale";
     type Config = SimpleEvaluationConfig;
     const DESCRIPTION: &'static str = "Checks a condition on variables or a record.";
     const EXAMPLE: &'static str = r#"- id: any_rows

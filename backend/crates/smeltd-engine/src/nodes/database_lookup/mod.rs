@@ -55,7 +55,7 @@ use super::postgres::fields::{FieldColumn, check_fields};
 use super::postgres::{SslMode, TableRef};
 use crate::connections::ConnectionRef;
 use crate::pipeline::Node;
-use crate::registry::NodeSpec;
+use crate::registry::{Category, NodeSpec};
 use lookup::Lookup;
 
 /// Node type marker.
@@ -171,6 +171,8 @@ impl std::fmt::Debug for DatabaseLookupConfig {
 
 impl NodeSpec for DatabaseLookup {
     const TYPE: &'static str = "database_lookup";
+    const CATEGORY: Category = Category::Lookup;
+    const ICON: &'static str = "database-zap";
     type Config = DatabaseLookupConfig;
     const DESCRIPTION: &'static str = "Adds to each record the values of the table row its key fields match, in a database table.";
     const EXAMPLE: &'static str = r#"- id: customer

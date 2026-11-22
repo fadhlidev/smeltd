@@ -50,7 +50,7 @@ use super::postgres::fields::FieldColumn;
 use super::postgres::keyed::{Action, Keyed, KeyedWriter};
 use crate::connections::ConnectionRef;
 use crate::pipeline::Node;
-use crate::registry::NodeSpec;
+use crate::registry::{Category, NodeSpec};
 
 /// Default for `update`.
 fn yes() -> bool {
@@ -127,6 +127,8 @@ impl std::fmt::Debug for UpsertConfig {
 
 impl NodeSpec for Upsert {
     const TYPE: &'static str = "upsert";
+    const CATEGORY: Category = Category::Output;
+    const ICON: &'static str = "database-backup";
     type Config = UpsertConfig;
     const DESCRIPTION: &'static str = "Inserts the incoming records into a database table, or updates the rows their keys already match.";
     const EXAMPLE: &'static str = r#"- id: upsert

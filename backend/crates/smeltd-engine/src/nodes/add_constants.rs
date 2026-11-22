@@ -21,7 +21,7 @@ use smeltd_core::{Diagnostic, KeyPath};
 use super::append::{Appender, NewField};
 use super::constant::ConstantField;
 use crate::pipeline::{BATCH_ROWS, Node, NodeFuture, NodeIo};
-use crate::registry::NodeSpec;
+use crate::registry::{Category, NodeSpec};
 
 /// Node type marker.
 pub struct AddConstants;
@@ -36,6 +36,8 @@ pub struct AddConstantsConfig {
 
 impl NodeSpec for AddConstants {
     const TYPE: &'static str = "add_constants";
+    const CATEGORY: Category = Category::Transform;
+    const ICON: &'static str = "plus";
     type Config = AddConstantsConfig;
     const DESCRIPTION: &'static str = "Appends fields holding the same value in every record.";
     const EXAMPLE: &'static str = r#"- id: tag

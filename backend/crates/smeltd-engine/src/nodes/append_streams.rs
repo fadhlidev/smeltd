@@ -13,7 +13,7 @@ use serde::Deserialize;
 use smeltd_core::Diagnostic;
 
 use crate::pipeline::{Input, Node, NodeFuture, NodeIo};
-use crate::registry::NodeSpec;
+use crate::registry::{Category, NodeSpec};
 
 /// Node type marker.
 pub struct AppendStreams;
@@ -30,6 +30,8 @@ const TAIL: &str = "tail";
 
 impl NodeSpec for AppendStreams {
     const TYPE: &'static str = "append_streams";
+    const CATEGORY: Category = Category::Flow;
+    const ICON: &'static str = "merge";
     type Config = AppendStreamsConfig;
     const DESCRIPTION: &'static str = "Sends every record of the `head` input, then every record of the `tail` input, so the order is fixed no matter which side is faster.";
     const EXAMPLE: &'static str = r#"- id: all

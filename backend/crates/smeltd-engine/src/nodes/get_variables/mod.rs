@@ -35,7 +35,7 @@ use super::append::NewField;
 use super::constant::ConstantField;
 use super::stamp::Stamp;
 use crate::pipeline::{Node, NodeFuture, NodeIo};
-use crate::registry::NodeSpec;
+use crate::registry::{Category, NodeSpec};
 use crate::types::{BadValueOr, Converter, Format};
 use crate::vars::RunVars;
 
@@ -73,6 +73,8 @@ fn string_type() -> ValueType {
 
 impl NodeSpec for GetVariables {
     const TYPE: &'static str = "get_variables";
+    const CATEGORY: Category = Category::Workflow;
+    const ICON: &'static str = "variable";
     type Config = GetVariablesConfig;
     const DESCRIPTION: &'static str = "Fields holding the values of run variables.";
     const EXAMPLE: &'static str = r#"- id: vars

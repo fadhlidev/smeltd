@@ -30,7 +30,7 @@ use serde_json::Value;
 use smeltd_core::{Diagnostic, KeyPath};
 
 use crate::pipeline::{Node, NodeFuture, NodeIo};
-use crate::registry::NodeSpec;
+use crate::registry::{Category, NodeSpec};
 
 /// Node type marker.
 pub struct SetVariables;
@@ -55,6 +55,8 @@ pub struct SetVariable {
 
 impl NodeSpec for SetVariables {
     const TYPE: &'static str = "set_variables";
+    const CATEGORY: Category = Category::Workflow;
+    const ICON: &'static str = "variable";
     type Config = SetVariablesConfig;
     const DESCRIPTION: &'static str = "Sets run variables from the fields of one record.";
     const EXAMPLE: &'static str = r#"- id: remember

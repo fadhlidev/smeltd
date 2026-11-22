@@ -25,7 +25,7 @@ use smeltd_core::Diagnostic;
 use super::field_value::{self, FieldValue, Plan};
 use crate::nodes::plan_cache::PlanCache;
 use crate::pipeline::{Node, NodeFuture, NodeIo};
-use crate::registry::NodeSpec;
+use crate::registry::{Category, NodeSpec};
 
 /// Node type marker.
 pub struct IfNull;
@@ -40,6 +40,8 @@ pub struct IfNullConfig {
 
 impl NodeSpec for IfNull {
     const TYPE: &'static str = "if_null";
+    const CATEGORY: Category = Category::Utility;
+    const ICON: &'static str = "shield-question";
     type Config = IfNullConfig;
     const DESCRIPTION: &'static str = "Fills nulls in some fields with a constant.";
     const EXAMPLE: &'static str = r#"- id: fill

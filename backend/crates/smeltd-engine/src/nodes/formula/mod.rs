@@ -33,7 +33,7 @@ use smeltd_core::{Diagnostic, KeyPath, ValueType};
 
 use crate::nodes::plan_cache::PlanCache;
 use crate::pipeline::{Node, NodeFuture, NodeIo};
-use crate::registry::NodeSpec;
+use crate::registry::{Category, NodeSpec};
 use crate::types;
 use plan::Plan;
 
@@ -72,6 +72,8 @@ const IDENT_NORMALIZATION: &str = "datafusion.sql_parser.enable_ident_normalizat
 
 impl NodeSpec for Formula {
     const TYPE: &'static str = "formula";
+    const CATEGORY: Category = Category::Scripting;
+    const ICON: &'static str = "sigma";
     type Config = FormulaConfig;
     const DESCRIPTION: &'static str = "Appends fields computed from SQL expressions over the record's fields, e.g. `price * qty`, `upper(name) || '-' || code`, `CASE WHEN total > 100 THEN 'big' ELSE 'small' END`.";
     const EXAMPLE: &'static str = r#"- id: score

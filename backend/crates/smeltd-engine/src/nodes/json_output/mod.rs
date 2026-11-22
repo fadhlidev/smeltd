@@ -41,7 +41,7 @@ use smeltd_core::{Diagnostic, KeyPath};
 
 use super::file_write::{Charset, Pick};
 use crate::pipeline::Node;
-use crate::registry::NodeSpec;
+use crate::registry::{Category, NodeSpec};
 use crate::types::Format;
 use write::Writer;
 
@@ -130,6 +130,8 @@ fn utf8() -> String {
 
 impl NodeSpec for JsonOutput {
     const TYPE: &'static str = "json_output";
+    const CATEGORY: Category = Category::Output;
+    const ICON: &'static str = "file-json";
     type Config = JsonOutputConfig;
     const DESCRIPTION: &'static str = "Writes incoming records as JSON, to a file, into a new field of every record, or both, and passes the records on.";
     const EXAMPLE: &'static str = r#"- id: save

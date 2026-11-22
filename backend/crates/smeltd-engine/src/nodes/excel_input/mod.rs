@@ -43,7 +43,7 @@ use smeltd_core::{Diagnostic, KeyPath, ValueType};
 
 use super::file_read::{self, TextField, Typing};
 use crate::pipeline::Node;
-use crate::registry::NodeSpec;
+use crate::registry::{Category, NodeSpec};
 use crate::types::Format;
 use read::Reader;
 
@@ -85,6 +85,8 @@ fn yes() -> bool {
 
 impl NodeSpec for ExcelInput {
     const TYPE: &'static str = "excel_input";
+    const CATEGORY: Category = Category::Input;
+    const ICON: &'static str = "sheet";
     type Config = ExcelInputConfig;
     const DESCRIPTION: &'static str =
         "Reads records from spreadsheet workbooks (xlsx, xlsm, xlsb, xls and ods).";

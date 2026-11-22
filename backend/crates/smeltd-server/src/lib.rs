@@ -10,6 +10,7 @@
 //!
 //! Errors from every route go through [`error::ApiError`].
 
+pub mod catalog;
 pub mod definitions;
 pub mod error;
 pub mod files;
@@ -71,6 +72,7 @@ pub fn router(
     };
     let api = Router::new()
         .merge(system::api_routes())
+        .merge(catalog::routes())
         .merge(definitions::routes())
         .merge(project::routes(Arc::clone(&project)))
         .merge(files::routes(Arc::clone(&files)))

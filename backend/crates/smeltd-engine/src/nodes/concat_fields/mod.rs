@@ -33,7 +33,7 @@ use super::append::{Appender, NewField};
 use super::text_rewrite;
 use crate::nodes::plan_cache::PlanCache;
 use crate::pipeline::{Node, NodeFuture, NodeIo};
-use crate::registry::NodeSpec;
+use crate::registry::{Category, NodeSpec};
 use crate::types;
 
 /// Node type marker.
@@ -54,6 +54,8 @@ pub struct ConcatFieldsConfig {
 
 impl NodeSpec for ConcatFields {
     const TYPE: &'static str = "concat_fields";
+    const CATEGORY: Category = Category::Transform;
+    const ICON: &'static str = "text-cursor-input";
     type Config = ConcatFieldsConfig;
     const DESCRIPTION: &'static str = "Joins several fields into one new text field.";
     const EXAMPLE: &'static str = r#"- id: name

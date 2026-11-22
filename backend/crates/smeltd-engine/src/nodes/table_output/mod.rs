@@ -63,7 +63,7 @@ pub use super::postgres::fields::FieldColumn;
 use super::postgres::fields::check_fields;
 use crate::connections::ConnectionRef;
 use crate::pipeline::Node;
-use crate::registry::NodeSpec;
+use crate::registry::{Category, NodeSpec};
 use write::Writer;
 
 /// Node type marker.
@@ -132,6 +132,8 @@ impl std::fmt::Debug for TableOutputConfig {
 
 impl NodeSpec for TableOutput {
     const TYPE: &'static str = "table_output";
+    const CATEGORY: Category = Category::Output;
+    const ICON: &'static str = "table";
     type Config = TableOutputConfig;
     const DESCRIPTION: &'static str = "Writes the incoming records into a database table: PostgreSQL, MySQL, MariaDB, SQLite or SQL Server.";
     const EXAMPLE: &'static str = r#"- id: save

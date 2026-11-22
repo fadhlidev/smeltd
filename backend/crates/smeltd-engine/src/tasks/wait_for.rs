@@ -15,7 +15,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use smeltd_core::{Diagnostic, KeyPath};
 
-use crate::registry::TaskSpec;
+use crate::registry::{Category, TaskSpec};
 use crate::workflow::{Task, TaskContext, TaskFuture};
 
 /// Longest wait: a week. Longer is almost surely a typo (milliseconds as
@@ -38,6 +38,8 @@ struct Waiting(Duration);
 
 impl TaskSpec for WaitFor {
     const TYPE: &'static str = "wait_for";
+    const CATEGORY: Category = Category::Conditions;
+    const ICON: &'static str = "timer";
     type Config = WaitForConfig;
     const DESCRIPTION: &'static str = "Waits a while before the next task.";
     const EXAMPLE: &'static str = r#"- id: pause

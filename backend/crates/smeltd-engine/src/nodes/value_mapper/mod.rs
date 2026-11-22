@@ -31,7 +31,7 @@ use smeltd_core::{Diagnostic, KeyPath};
 use super::text_rewrite::{self, Plan, Rewrite};
 use crate::nodes::plan_cache::PlanCache;
 use crate::pipeline::{Node, NodeFuture, NodeIo};
-use crate::registry::NodeSpec;
+use crate::registry::{Category, NodeSpec};
 
 /// Node type marker.
 pub struct ValueMapper;
@@ -67,6 +67,8 @@ pub struct Pair {
 
 impl NodeSpec for ValueMapper {
     const TYPE: &'static str = "value_mapper";
+    const CATEGORY: Category = Category::Transform;
+    const ICON: &'static str = "arrow-right-left";
     type Config = ValueMapperConfig;
     const DESCRIPTION: &'static str =
         "Maps values of one text field to other values, through a fixed list of pairs.";

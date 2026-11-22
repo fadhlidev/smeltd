@@ -13,7 +13,7 @@ use serde::Deserialize;
 use smeltd_core::{Diagnostic, KeyPath, ValueType};
 
 use crate::pipeline::{BATCH_ROWS, Node, NodeFuture, NodeIo};
-use crate::registry::NodeSpec;
+use crate::registry::{Category, NodeSpec};
 use crate::types::{self, BadValueOr, Converter, Format};
 
 /// Node type marker.
@@ -51,6 +51,8 @@ fn string_type() -> ValueType {
 
 impl NodeSpec for DataGrid {
     const TYPE: &'static str = "data_grid";
+    const CATEGORY: Category = Category::Input;
+    const ICON: &'static str = "table-2";
     type Config = DataGridConfig;
     const DESCRIPTION: &'static str = "Emits a fixed set of records written out in the definition, row by row. Handy for tests, demos and small reference tables.";
     const EXAMPLE: &'static str = r#"- id: countries

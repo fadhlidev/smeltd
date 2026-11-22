@@ -39,7 +39,7 @@ use smeltd_core::{Diagnostic, KeyPath};
 use super::feed;
 use super::keys::check_names;
 use crate::pipeline::{Node, NodeFuture, NodeIo};
-use crate::registry::NodeSpec;
+use crate::registry::{Category, NodeSpec};
 
 /// Memory the join may hold before it spills, when the config doesn't say.
 const DEFAULT_MEMORY_MB: u32 = 256;
@@ -97,6 +97,8 @@ fn default_memory_mb() -> u32 {
 
 impl NodeSpec for MergeJoin {
     const TYPE: &'static str = "merge_join";
+    const CATEGORY: Category = Category::Join;
+    const ICON: &'static str = "combine";
     type Config = MergeJoinConfig;
     const DESCRIPTION: &'static str = "Joins two inputs sorted on their key fields, record by record, like a zipper. Memory holds only the records of the current key (spilling above `memory_mb`), so inputs of any size join.";
     const EXAMPLE: &'static str = r#"- id: orders_customers

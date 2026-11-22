@@ -29,7 +29,7 @@ use smeltd_core::{Diagnostic, KeyPath, ValueType};
 
 use crate::nodes::plan_cache::PlanCache;
 use crate::pipeline::{Node, NodeFuture, NodeIo};
-use crate::registry::NodeSpec;
+use crate::registry::{Category, NodeSpec};
 use crate::types::{self, Format};
 use plan::Plan;
 
@@ -81,6 +81,8 @@ impl Pick {
 
 impl NodeSpec for SelectValues {
     const TYPE: &'static str = "select_values";
+    const CATEGORY: Category = Category::Transform;
+    const ICON: &'static str = "columns-3";
     type Config = SelectValuesConfig;
     const DESCRIPTION: &'static str = "Picks, orders, renames and drops fields, and changes their type. Records whose value doesn't fit a new type go down the error link (code `bad_value`); without one the node fails.";
     const EXAMPLE: &'static str = r#"- id: tidy

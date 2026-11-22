@@ -24,7 +24,7 @@ use smeltd_core::{Diagnostic, KeyPath, ValueType};
 
 use crate::nodes::keys::find;
 use crate::pipeline::{Node, NodeFuture, NodeIo};
-use crate::registry::NodeSpec;
+use crate::registry::{Category, NodeSpec};
 use crate::types::{type_name, value_type};
 
 /// Node type marker.
@@ -52,6 +52,8 @@ pub struct ResultField {
 
 impl NodeSpec for FromResult {
     const TYPE: &'static str = "from_result";
+    const CATEGORY: Category = Category::Workflow;
+    const ICON: &'static str = "package-open";
     type Config = FromResultConfig;
     const DESCRIPTION: &'static str = "Sends the records the previous workflow task handed on (see `to_result`), as a source at the start of a pipeline.";
     const EXAMPLE: &'static str = r#"- id: previous

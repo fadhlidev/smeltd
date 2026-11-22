@@ -16,7 +16,7 @@ use serde::Deserialize;
 use smeltd_core::Diagnostic;
 
 use crate::pipeline::{Node, NodeFuture, NodeIo};
-use crate::registry::NodeSpec;
+use crate::registry::{Category, NodeSpec};
 
 /// Node type marker.
 pub struct ToResult;
@@ -28,6 +28,8 @@ pub struct ToResultConfig {}
 
 impl NodeSpec for ToResult {
     const TYPE: &'static str = "to_result";
+    const CATEGORY: Category = Category::Workflow;
+    const ICON: &'static str = "package-plus";
     type Config = ToResultConfig;
     const DESCRIPTION: &'static str = "Hands the records it receives to the workflow task that ran this pipeline. They become the task's result, which the next task reads (with `from_result`, or `for_each_record` to run once per record).";
     const EXAMPLE: &'static str = r#"- id: keep

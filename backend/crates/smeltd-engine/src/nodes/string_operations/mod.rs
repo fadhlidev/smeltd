@@ -28,7 +28,7 @@ use smeltd_core::{Diagnostic, KeyPath};
 use super::text_rewrite::{self, Plan, Rewrite};
 use crate::nodes::plan_cache::PlanCache;
 use crate::pipeline::{Node, NodeFuture, NodeIo};
-use crate::registry::NodeSpec;
+use crate::registry::{Category, NodeSpec};
 
 /// Node type marker.
 pub struct StringOperations;
@@ -130,6 +130,8 @@ fn space() -> String {
 
 impl NodeSpec for StringOperations {
     const TYPE: &'static str = "string_operations";
+    const CATEGORY: Category = Category::Transform;
+    const ICON: &'static str = "type";
     type Config = StringOperationsConfig;
     const DESCRIPTION: &'static str = "Trims, changes case, keeps or drops digits and pads text fields, in place or into new fields.";
     const EXAMPLE: &'static str = r#"- id: tidy

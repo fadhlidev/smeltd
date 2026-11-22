@@ -31,7 +31,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use smeltd_core::{Diagnostic, KeyPath};
 
-use crate::registry::TaskSpec;
+use crate::registry::{Category, TaskSpec};
 use crate::workflow::{Task, TaskContext, TaskFuture};
 
 mod process;
@@ -86,6 +86,8 @@ struct Running {
 
 impl TaskSpec for Shell {
     const TYPE: &'static str = "shell";
+    const CATEGORY: Category = Category::Scripting;
+    const ICON: &'static str = "square-terminal";
     type Config = ShellConfig;
     const DESCRIPTION: &'static str = "Runs a shell script or a program.";
     const EXAMPLE: &'static str = r#"- id: export

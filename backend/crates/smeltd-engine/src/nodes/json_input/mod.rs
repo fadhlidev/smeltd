@@ -56,7 +56,7 @@ use smeltd_core::{Diagnostic, KeyPath, ValueType};
 
 use super::file_read::{self, TextField, Typing};
 use crate::pipeline::Node;
-use crate::registry::NodeSpec;
+use crate::registry::{Category, NodeSpec};
 use crate::types::Format;
 
 /// Node type marker.
@@ -132,6 +132,8 @@ struct Prepared {
 
 impl NodeSpec for JsonInput {
     const TYPE: &'static str = "json_input";
+    const CATEGORY: Category = Category::Input;
+    const ICON: &'static str = "braces";
     type Config = JsonInputConfig;
     const DESCRIPTION: &'static str = "Pulls records out of JSON documents, read from files or from a text field of incoming records, with JSONPath queries.";
     const EXAMPLE: &'static str = r#"- id: orders

@@ -44,7 +44,7 @@ use super::postgres::fields::FieldColumn;
 use super::postgres::keyed::{Action, Keyed, KeyedWriter, Missing};
 use crate::connections::ConnectionRef;
 use crate::pipeline::Node;
-use crate::registry::NodeSpec;
+use crate::registry::{Category, NodeSpec};
 
 /// Node type marker.
 pub struct Delete;
@@ -110,6 +110,8 @@ impl std::fmt::Debug for DeleteConfig {
 
 impl NodeSpec for Delete {
     const TYPE: &'static str = "delete";
+    const CATEGORY: Category = Category::Output;
+    const ICON: &'static str = "trash-2";
     type Config = DeleteConfig;
     const DESCRIPTION: &'static str =
         "Deletes the rows of a database table matched by the keys of the incoming records.";

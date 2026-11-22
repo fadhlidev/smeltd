@@ -29,7 +29,7 @@ use super::append::NewField;
 use super::constant::ConstantField;
 use super::stamp::Stamp;
 use crate::pipeline::{Node, NodeFuture, NodeIo};
-use crate::registry::NodeSpec;
+use crate::registry::{Category, NodeSpec};
 pub use info::SystemInfo;
 
 /// Node type marker.
@@ -55,6 +55,8 @@ pub struct InfoField {
 
 impl NodeSpec for GetSystemInfo {
     const TYPE: &'static str = "get_system_info";
+    const CATEGORY: Category = Category::Input;
+    const ICON: &'static str = "cpu";
     type Config = GetSystemInfoConfig;
     const DESCRIPTION: &'static str =
         "Fields holding facts about the machine and the moment the node started.";

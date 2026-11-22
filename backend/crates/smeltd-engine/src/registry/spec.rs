@@ -8,6 +8,7 @@ use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
 use smeltd_core::Diagnostic;
 
+use super::Category;
 use crate::pipeline::Node;
 use crate::workflow::Task;
 
@@ -34,6 +35,11 @@ pub trait NodeSpec {
     /// order or reads whole info streams that copies would each repeat.
     /// `copies` above 1 is then a definition error.
     const SINGLE_COPY: bool = false;
+    /// Palette group the node is listed under.
+    const CATEGORY: Category = Category::Utility;
+    /// Icon Studio draws for the node: a Lucide icon name in kebab-case
+    /// (`file-text`). Tests check that every built-in type sets one.
+    const ICON: &'static str = "";
     /// One-paragraph summary shown by `smeltd describe` and Studio's palette.
     /// Plain text, no Markdown beyond `code` spans.
     const DESCRIPTION: &'static str = "";
@@ -65,6 +71,10 @@ pub trait TaskSpec {
     const TYPE: &'static str;
     /// Typed task config: every YAML key of the task except `id` and `type`.
     type Config: DeserializeOwned + JsonSchema;
+    /// Palette group the task is listed under.
+    const CATEGORY: Category = Category::Utility;
+    /// Icon Studio draws for the task (see [`NodeSpec::ICON`]).
+    const ICON: &'static str = "";
     /// One-paragraph summary shown by `smeltd describe` and Studio's palette.
     /// Plain text, no Markdown beyond `code` spans.
     const DESCRIPTION: &'static str = "";

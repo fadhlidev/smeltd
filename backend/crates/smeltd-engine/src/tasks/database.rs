@@ -32,7 +32,7 @@ use smeltd_spec::connection::is_connection_name;
 
 use crate::condition::{Condition, Op, Rule};
 use crate::connections::{ConnectionRef, Database};
-use crate::registry::TaskSpec;
+use crate::registry::{Category, TaskSpec};
 use crate::workflow::{Task, TaskContext, TaskFuture};
 
 /// Name of the one field the row-count condition sees.
@@ -105,6 +105,8 @@ pub struct TableExistsConfig {
 
 impl TaskSpec for TableExists {
     const TYPE: &'static str = "table_exists";
+    const CATEGORY: Category = Category::Conditions;
+    const ICON: &'static str = "table-properties";
     type Config = TableExistsConfig;
     const DESCRIPTION: &'static str = "Succeeds only when a table or view is there.";
     const EXAMPLE: &'static str = r#"- id: has_orders
@@ -189,6 +191,8 @@ struct Counting {
 
 impl TaskSpec for EvaluateRecordsNumber {
     const TYPE: &'static str = "evaluate_records_number_in_a_table";
+    const CATEGORY: Category = Category::Conditions;
+    const ICON: &'static str = "rows-3";
     type Config = EvaluateRecordsNumberConfig;
     const DESCRIPTION: &'static str =
         "Succeeds only when the row count of a table or query meets a condition.";
@@ -321,6 +325,8 @@ pub struct CheckConnectionsConfig {
 
 impl TaskSpec for CheckConnections {
     const TYPE: &'static str = "check_connections";
+    const CATEGORY: Category = Category::Conditions;
+    const ICON: &'static str = "plug-zap";
     type Config = CheckConnectionsConfig;
     const DESCRIPTION: &'static str = "Succeeds only when every listed connection answers.";
     const EXAMPLE: &'static str = r#"- id: reachable

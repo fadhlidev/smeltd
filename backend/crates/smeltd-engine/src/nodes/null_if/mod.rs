@@ -26,7 +26,7 @@ use smeltd_core::Diagnostic;
 use super::field_value::{self, FieldValue, Plan};
 use crate::nodes::plan_cache::PlanCache;
 use crate::pipeline::{Node, NodeFuture, NodeIo};
-use crate::registry::NodeSpec;
+use crate::registry::{Category, NodeSpec};
 
 /// Node type marker.
 pub struct NullIf;
@@ -41,6 +41,8 @@ pub struct NullIfConfig {
 
 impl NodeSpec for NullIf {
     const TYPE: &'static str = "null_if";
+    const CATEGORY: Category = Category::Utility;
+    const ICON: &'static str = "eraser";
     type Config = NullIfConfig;
     const DESCRIPTION: &'static str = "Turns a field's value into null when it equals a constant.";
     const EXAMPLE: &'static str = r#"- id: blanks

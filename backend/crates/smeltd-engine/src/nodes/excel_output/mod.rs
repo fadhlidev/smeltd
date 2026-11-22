@@ -55,7 +55,7 @@ use smeltd_core::{Diagnostic, KeyPath};
 
 use super::file_write::{self, Pick};
 use crate::pipeline::Node;
-use crate::registry::NodeSpec;
+use crate::registry::{Category, NodeSpec};
 use crate::types::Format;
 use write::Writer;
 
@@ -141,6 +141,8 @@ fn timestamp_format() -> String {
 
 impl NodeSpec for ExcelOutput {
     const TYPE: &'static str = "excel_output";
+    const CATEGORY: Category = Category::Output;
+    const ICON: &'static str = "file-spreadsheet";
     type Config = ExcelOutputConfig;
     const DESCRIPTION: &'static str =
         "Writes incoming records to a sheet of an xlsx workbook and passes the records on.";

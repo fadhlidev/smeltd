@@ -22,7 +22,7 @@ use serde::Deserialize;
 use smeltd_core::{Diagnostic, KeyPath};
 
 use crate::nodes::file_read::{check_is_file, check_pattern, find};
-use crate::registry::TaskSpec;
+use crate::registry::{Category, TaskSpec};
 use crate::workflow::{Task, TaskContext, TaskFuture};
 
 /// `file_exists`: succeeds only when a file is there.
@@ -52,6 +52,8 @@ struct Check(Vec<String>);
 
 impl TaskSpec for FileExists {
     const TYPE: &'static str = "file_exists";
+    const CATEGORY: Category = Category::Conditions;
+    const ICON: &'static str = "file-check";
     type Config = FileExistsConfig;
     const DESCRIPTION: &'static str = "Check that files are there.";
     const EXAMPLE: &'static str = r#"- id: got_input
@@ -68,6 +70,8 @@ impl TaskSpec for FileExists {
 
 impl TaskSpec for FilesExist {
     const TYPE: &'static str = "files_exist";
+    const CATEGORY: Category = Category::Conditions;
+    const ICON: &'static str = "files";
     type Config = FilesExistConfig;
     const DESCRIPTION: &'static str = "Succeeds only when every file is there.";
     const EXAMPLE: &'static str = r#"- id: got_all

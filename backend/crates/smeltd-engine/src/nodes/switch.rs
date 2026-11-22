@@ -24,7 +24,7 @@ use smeltd_core::{Diagnostic, KeyPath, PathSegment};
 use super::route::{Bound, is_end, send_rows};
 use crate::condition::{Condition, Op};
 use crate::pipeline::{Node, NodeFuture, NodeIo};
-use crate::registry::NodeSpec;
+use crate::registry::{Category, NodeSpec};
 use crate::types::Format;
 
 /// Port of records no case matched.
@@ -58,6 +58,8 @@ pub struct Case {
 
 impl NodeSpec for Switch {
     const TYPE: &'static str = "switch";
+    const CATEGORY: Category = Category::Flow;
+    const ICON: &'static str = "split";
     type Config = SwitchConfig;
     const DESCRIPTION: &'static str = "Sends each record to the port of the first case whose values include the record's `field`, and to port `default` when none does (an empty field never matches). Values are read in the field's type, like condition values.";
     const EXAMPLE: &'static str = r#"- id: by_country

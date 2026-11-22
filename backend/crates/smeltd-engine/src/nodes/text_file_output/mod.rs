@@ -44,7 +44,7 @@ use smeltd_core::{Diagnostic, KeyPath};
 use super::file_read;
 use super::file_write::{self, Charset, Pick};
 use crate::pipeline::Node;
-use crate::registry::NodeSpec;
+use crate::registry::{Category, NodeSpec};
 use crate::types::Format;
 use write::Writer;
 
@@ -136,6 +136,8 @@ fn utf8() -> String {
 
 impl NodeSpec for TextFileOutput {
     const TYPE: &'static str = "text_file_output";
+    const CATEGORY: Category = Category::Output;
+    const ICON: &'static str = "file-output";
     type Config = TextFileOutputConfig;
     const DESCRIPTION: &'static str = "Writes incoming records to a delimited text file, in any common character set, optionally gzip-compressed, and passes the records on unchanged.";
     const EXAMPLE: &'static str = r##"- id: save

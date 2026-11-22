@@ -11,7 +11,7 @@ use smeltd_core::{Diagnostic, KeyPath};
 
 pub use super::constant::ConstantField;
 use crate::pipeline::{BATCH_ROWS, Node, NodeFuture, NodeIo};
-use crate::registry::NodeSpec;
+use crate::registry::{Category, NodeSpec};
 
 /// Node type marker.
 pub struct GenerateRecords;
@@ -29,6 +29,8 @@ pub struct GenerateRecordsConfig {
 
 impl NodeSpec for GenerateRecords {
     const TYPE: &'static str = "generate_records";
+    const CATEGORY: Category = Category::Input;
+    const ICON: &'static str = "list-ordered";
     type Config = GenerateRecordsConfig;
     const DESCRIPTION: &'static str = "Emits `limit` records, each with the same field values. Handy for tests, demos and as a trigger for a single run of downstream nodes.";
     const EXAMPLE: &'static str = r#"- id: gen

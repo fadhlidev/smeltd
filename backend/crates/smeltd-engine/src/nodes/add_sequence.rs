@@ -22,7 +22,7 @@ use std::sync::Arc;
 
 use super::append::{Appender, NewField};
 use crate::pipeline::{Node, NodeFuture, NodeIo};
-use crate::registry::NodeSpec;
+use crate::registry::{Category, NodeSpec};
 use crate::types;
 
 /// Node type marker.
@@ -53,6 +53,8 @@ fn one() -> i64 {
 
 impl NodeSpec for AddSequence {
     const TYPE: &'static str = "add_sequence";
+    const CATEGORY: Category = Category::Transform;
+    const ICON: &'static str = "list-plus";
     type Config = AddSequenceConfig;
     const DESCRIPTION: &'static str =
         "Appends a counter field, numbering records in the order they arrive.";

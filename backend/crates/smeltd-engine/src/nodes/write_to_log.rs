@@ -8,7 +8,7 @@ use serde::Deserialize;
 use smeltd_core::Diagnostic;
 
 use crate::pipeline::{Node, NodeFuture, NodeIo};
-use crate::registry::NodeSpec;
+use crate::registry::{Category, NodeSpec};
 
 /// Node type marker.
 pub struct WriteToLog;
@@ -39,6 +39,8 @@ pub enum LogLevel {
 
 impl NodeSpec for WriteToLog {
     const TYPE: &'static str = "write_to_log";
+    const CATEGORY: Category = Category::Utility;
+    const ICON: &'static str = "scroll-text";
     type Config = WriteToLogConfig;
     const DESCRIPTION: &'static str = "Writes every record to the run log, one line per record (`name=value` pairs), and passes the records on unchanged.";
     const EXAMPLE: &'static str = r#"- id: log

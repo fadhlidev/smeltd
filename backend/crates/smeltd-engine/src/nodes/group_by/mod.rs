@@ -37,7 +37,7 @@ use smeltd_core::{Diagnostic, KeyPath};
 use super::feed;
 use super::keys::check_names;
 use crate::pipeline::{Node, NodeFuture, NodeIo};
-use crate::registry::NodeSpec;
+use crate::registry::{Category, NodeSpec};
 
 /// Memory a grouping may hold before it spills, when the config doesn't say.
 const DEFAULT_MEMORY_MB: u32 = 256;
@@ -122,6 +122,8 @@ fn default_memory_mb() -> u32 {
 
 impl NodeSpec for GroupBy {
     const TYPE: &'static str = "group_by";
+    const CATEGORY: Category = Category::Statistics;
+    const ICON: &'static str = "group";
     type Config = GroupConfig;
     const DESCRIPTION: &'static str = "One record per group of records with equal group fields, with aggregates (sum, average, count, ...) over each group. Expects input sorted (or grouped) on the group fields, so memory stays small whatever the input size.";
     const EXAMPLE: &'static str = r#"- id: per_customer
@@ -142,6 +144,8 @@ impl NodeSpec for GroupBy {
 
 impl NodeSpec for MemoryGroupBy {
     const TYPE: &'static str = "memory_group_by";
+    const CATEGORY: Category = Category::Statistics;
+    const ICON: &'static str = "group";
     type Config = GroupConfig;
     const DESCRIPTION: &'static str = "One record per group of records with equal group fields, with aggregates (sum, average, count, ...) over each group. Takes input in any order and holds every group until the input ends, spilling to temporary files above `memory_mb`.";
     const EXAMPLE: &'static str = r#"- id: per_customer

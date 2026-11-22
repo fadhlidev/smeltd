@@ -29,7 +29,7 @@ use smeltd_core::{Diagnostic, KeyPath, ValueType};
 
 use crate::nodes::plan_cache::PlanCache;
 use crate::pipeline::{Node, NodeFuture, NodeIo};
-use crate::registry::NodeSpec;
+use crate::registry::{Category, NodeSpec};
 use crate::types::Format;
 use plan::Plan;
 
@@ -67,6 +67,8 @@ pub struct SplitPart {
 
 impl NodeSpec for SplitFields {
     const TYPE: &'static str = "split_fields";
+    const CATEGORY: Category = Category::Transform;
+    const ICON: &'static str = "scissors";
     type Config = SplitFieldsConfig;
     const DESCRIPTION: &'static str = "Splits one text field into several new fields.";
     const EXAMPLE: &'static str = r#"- id: parts

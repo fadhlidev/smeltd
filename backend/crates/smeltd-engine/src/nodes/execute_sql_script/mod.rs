@@ -90,7 +90,7 @@ pub use super::postgres::SslMode;
 use super::postgres::not_blank;
 use crate::connections::ConnectionRef;
 use crate::pipeline::Node;
-use crate::registry::NodeSpec;
+use crate::registry::{Category, NodeSpec};
 use run::Script;
 
 /// Node type marker.
@@ -171,6 +171,8 @@ impl std::fmt::Debug for ExecuteSqlScriptConfig {
 
 impl NodeSpec for ExecuteSqlScript {
     const TYPE: &'static str = "execute_sql_script";
+    const CATEGORY: Category = Category::Scripting;
+    const ICON: &'static str = "code-xml";
     type Config = ExecuteSqlScriptConfig;
     const DESCRIPTION: &'static str = "Runs SQL statements on a database, once per run or once per record with values taken from the record.";
     const EXAMPLE: &'static str = r#"- id: archive

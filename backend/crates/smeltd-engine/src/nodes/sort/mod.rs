@@ -19,7 +19,7 @@ use smeltd_core::{Diagnostic, KeyPath};
 
 use crate::nodes::feed;
 use crate::pipeline::{Node, NodeFuture, NodeIo};
-use crate::registry::NodeSpec;
+use crate::registry::{Category, NodeSpec};
 
 /// Memory a sort may hold before it spills, when the config doesn't say.
 const DEFAULT_MEMORY_MB: u32 = 256;
@@ -85,6 +85,8 @@ fn default_memory_mb() -> u32 {
 
 impl NodeSpec for Sort {
     const TYPE: &'static str = "sort";
+    const CATEGORY: Category = Category::Transform;
+    const ICON: &'static str = "arrow-down-up";
     type Config = SortConfig;
     const DESCRIPTION: &'static str = "Orders all records by one or more fields, ascending or descending. Records with equal keys keep their arrival order, so a run gives the same output every time.";
     const EXAMPLE: &'static str = r#"- id: biggest_first

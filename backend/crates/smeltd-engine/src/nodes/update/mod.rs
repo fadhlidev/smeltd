@@ -47,7 +47,7 @@ use super::postgres::fields::FieldColumn;
 use super::postgres::keyed::{Action, Keyed, KeyedWriter, Missing};
 use crate::connections::ConnectionRef;
 use crate::pipeline::Node;
-use crate::registry::NodeSpec;
+use crate::registry::{Category, NodeSpec};
 
 /// Node type marker.
 pub struct Update;
@@ -118,6 +118,8 @@ impl std::fmt::Debug for UpdateConfig {
 
 impl NodeSpec for Update {
     const TYPE: &'static str = "update";
+    const CATEGORY: Category = Category::Output;
+    const ICON: &'static str = "pencil";
     type Config = UpdateConfig;
     const DESCRIPTION: &'static str =
         "Updates the rows of a database table matched by the keys of the incoming records.";
