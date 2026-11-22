@@ -3,12 +3,14 @@
 use serde::{Deserialize, Serialize};
 use smeltd_engine::{RunReport, StepReport};
 
+use utoipa::ToSchema;
+
 use super::registry::{Run, RunState};
 use super::request::RunMeta;
 
 /// A run as listed: where it is and how long it took. Also read back from
 /// the run history.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct Summary {
     /// Run id.
     pub run_id: String,
@@ -36,7 +38,7 @@ pub struct Summary {
 }
 
 /// A run with what every step did.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ToSchema)]
 pub struct Detail {
     /// Same fields as in the list.
     #[serde(flatten)]

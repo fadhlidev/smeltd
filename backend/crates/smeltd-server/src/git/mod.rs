@@ -23,20 +23,23 @@ mod cli;
 mod read;
 #[cfg(test)]
 mod tests;
+mod types;
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use axum::routing::{get, post};
-use axum::{Json, Router};
-use serde::Deserialize;
-use serde_json::{Value, json};
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
 
 use crate::error::ApiError;
-use crate::files::{self, Files};
-use read::Repo;
+use crate::files::{self, FileDiff, Files};
+use read::{Repo, Status};
+pub use types::{
+    Author, BranchList, CommitBody, CommitLog, Committed, LogQuery, NewBranch, Switch,
+};
 
 /// Default number of commits in `GET /git/log`.
 const LOG_DEFAULT: usize = 50;
@@ -86,39 +89,41 @@ async fn git(st: &GitState, args: &[&str], env: &[(&str, &str)]) -> Result<Strin
 }
 
 /// `GET /git/status`.
-async fn status(State(st): State<GitState>) -> Result<Json<read::Status>, ApiError> {
+#[utoipa::path(get, path = "/git/status", tag = "git", operation_id = "git_status",
+    responses((status = 200, body = Status)))]
+async fn status(State(st): State<GitState>) -> Result<Json<Status>, ApiError> {
     Ok(Json(with_repo(&st, |r| r.status()).await?))
 }
 
 /// `GET /git/branches`.
-async fn branches(State(st): State<GitState>) -> Result<Json<Value>, ApiError> {
-    let list = with_repo(&st, |r| r.branches()).await?;
-    Ok(Json(json!({ "branches": list })))
-}
-
-/// Query of `GET /git/log`.
-#[derive(Debug, Deserialize)]
-struct LogQuery {
-    /// How many commits, newest first.
-    limit: Option<usize>,
+#[utoipa::path(get, path = "/git/branches", tag = "git", operation_id = "list_branches",
+    responses((status = 200, body = BranchList)))]
+async fn branches(State(st): State<GitState>) -> Result<Json<BranchList>, ApiError> {
+    let branches = with_repo(&st, |r| r.branches()).await?;
+    Ok(Json(BranchList { branches }))
 }
 
 /// `GET /git/log`.
+#[utoipa::path(get, path = "/git/log", tag = "git", operation_id = "git_log",
+    params(LogQuery), responses((status = 200, body = CommitLog)))]
 async fn log(
     State(st): State<GitState>,
     Query(q): Query<LogQuery>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Json<CommitLog>, ApiError> {
     let limit = q.limit.unwrap_or(LOG_DEFAULT).clamp(1, LOG_MAX);
     let commits = with_repo(&st, move |r| r.log(limit)).await?;
-    Ok(Json(json!({ "commits": commits })))
+    Ok(Json(CommitLog { commits }))
 }
 
 /// `GET /git/diff/{path}`: `HEAD` to working file; an added or deleted file
 /// diffs against empty.
+#[utoipa::path(get, path = "/git/diff/{*path}", tag = "git", operation_id = "git_diff",
+    params(("path" = String, Path, description = "Project-relative path.")),
+    responses((status = 200, body = FileDiff)))]
 async fn diff(
     State(st): State<GitState>,
     Path(raw): Path<String>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Json<FileDiff>, ApiError> {
     files::check_path(&raw)?;
     let p = raw.clone();
     let old = with_repo(&st, move |r| r.at_head(&p)).await?;
@@ -130,38 +135,18 @@ async fn diff(
             format!("\"{raw}\" is neither in HEAD nor on disk."),
         ));
     }
-    let text = files::unified_diff(&raw, &old.unwrap_or_default(), &new.unwrap_or_default())?;
-    Ok(Json(json!({ "path": raw, "diff": text })))
-}
-
-/// Commit author given in `POST /git/commit`.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Author {
-    /// Name.
-    name: String,
-    /// Email.
-    email: String,
-}
-
-/// Body of `POST /git/commit`.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct CommitBody {
-    /// Commit message.
-    message: String,
-    /// Project-relative paths to commit; every changed path when absent.
-    paths: Option<Vec<String>>,
-    /// Author and committer; the repository's git config when absent.
-    author: Option<Author>,
+    let diff = files::unified_diff(&raw, &old.unwrap_or_default(), &new.unwrap_or_default())?;
+    Ok(Json(FileDiff { path: raw, diff }))
 }
 
 /// `POST /git/commit`: stages the paths (adds, edits and deletions) and
 /// commits only them; 201 with the new commit id.
+#[utoipa::path(post, path = "/git/commit", tag = "git", operation_id = "git_commit",
+    request_body = CommitBody, responses((status = 201, body = Committed)))]
 async fn commit(
     State(st): State<GitState>,
     Json(body): Json<CommitBody>,
-) -> Result<(StatusCode, Json<Value>), ApiError> {
+) -> Result<(StatusCode, Json<Committed>), ApiError> {
     if body.message.trim().is_empty() {
         return Err(bad_request("The commit message is empty.".into()));
     }
@@ -207,19 +192,26 @@ async fn commit(
     let id = git(&st, &["rev-parse", "HEAD"], &[]).await?;
     Ok((
         StatusCode::CREATED,
-        Json(json!({ "commit": id.trim(), "paths": paths })),
+        Json(Committed {
+            commit: id.trim().to_owned(),
+            paths,
+        }),
     ))
 }
 
 /// `POST /git/pull`: fast-forward from the upstream; the new status.
-async fn pull(State(st): State<GitState>) -> Result<Json<read::Status>, ApiError> {
+#[utoipa::path(post, path = "/git/pull", tag = "git", operation_id = "git_pull",
+    responses((status = 200, body = Status)))]
+async fn pull(State(st): State<GitState>) -> Result<Json<Status>, ApiError> {
     let _guard = st.files.exclusive().await;
     git(&st, &["pull", "--ff-only", "--no-rebase"], &[]).await?;
     Ok(Json(with_repo(&st, |r| r.status()).await?))
 }
 
 /// `POST /git/push`: the current branch to its upstream; the new status.
-async fn push(State(st): State<GitState>) -> Result<Json<read::Status>, ApiError> {
+#[utoipa::path(post, path = "/git/push", tag = "git", operation_id = "git_push",
+    responses((status = 200, body = Status)))]
+async fn push(State(st): State<GitState>) -> Result<Json<Status>, ApiError> {
     git(&st, &["push"], &[]).await?;
     Ok(Json(with_repo(&st, |r| r.status()).await?))
 }
@@ -237,24 +229,13 @@ fn check_branch(name: &str) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// Body of `POST /git/branches`.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct NewBranch {
-    /// Branch name.
-    name: String,
-    /// Branch or commit to start from; `HEAD` when absent.
-    from: Option<String>,
-    /// Switch to it afterwards.
-    #[serde(default)]
-    switch: bool,
-}
-
 /// `POST /git/branches`: 201 with the branch list.
+#[utoipa::path(post, path = "/git/branches", tag = "git", operation_id = "create_branch",
+    request_body = NewBranch, responses((status = 201, body = BranchList)))]
 async fn create_branch(
     State(st): State<GitState>,
     Json(b): Json<NewBranch>,
-) -> Result<(StatusCode, Json<Value>), ApiError> {
+) -> Result<(StatusCode, Json<BranchList>), ApiError> {
     check_branch(&b.name)?;
     let mut args = vec!["branch", "--no-track", b.name.as_str()];
     if let Some(from) = &b.from {
@@ -266,24 +247,18 @@ async fn create_branch(
         let _guard = st.files.exclusive().await;
         git(&st, &["switch", b.name.as_str()], &[]).await?;
     }
-    let list = with_repo(&st, |r| r.branches()).await?;
-    Ok((StatusCode::CREATED, Json(json!({ "branches": list }))))
-}
-
-/// Body of `POST /git/switch`.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Switch {
-    /// Local branch to check out.
-    branch: String,
+    let branches = with_repo(&st, |r| r.branches()).await?;
+    Ok((StatusCode::CREATED, Json(BranchList { branches })))
 }
 
 /// `POST /git/switch`: git refuses when local changes would be lost (409);
 /// the new status.
+#[utoipa::path(post, path = "/git/switch", tag = "git", operation_id = "git_switch",
+    request_body = Switch, responses((status = 200, body = Status)))]
 async fn switch(
     State(st): State<GitState>,
     Json(s): Json<Switch>,
-) -> Result<Json<read::Status>, ApiError> {
+) -> Result<Json<Status>, ApiError> {
     check_branch(&s.branch)?;
     let _guard = st.files.exclusive().await;
     git(&st, &["switch", "--no-guess", s.branch.as_str()], &[]).await?;
@@ -291,15 +266,15 @@ async fn switch(
 }
 
 /// Routes mounted under `/api/v1`.
-pub fn routes(state: GitState) -> Router {
-    Router::new()
-        .route("/git/status", get(status))
-        .route("/git/branches", get(branches).post(create_branch))
-        .route("/git/log", get(log))
-        .route("/git/diff/{*path}", get(diff))
-        .route("/git/commit", post(commit))
-        .route("/git/pull", post(pull))
-        .route("/git/push", post(push))
-        .route("/git/switch", post(switch))
+pub fn routes(state: GitState) -> OpenApiRouter {
+    OpenApiRouter::new()
+        .routes(routes!(status))
+        .routes(routes!(branches, create_branch))
+        .routes(routes!(log))
+        .routes(routes!(diff))
+        .routes(routes!(commit))
+        .routes(routes!(pull))
+        .routes(routes!(push))
+        .routes(routes!(switch))
         .with_state(state)
 }

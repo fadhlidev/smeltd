@@ -8,9 +8,10 @@
 use std::fmt;
 
 use serde::Serialize;
+use utoipa::ToSchema;
 
 /// How bad a problem is. Errors block a run, warnings never do.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Severity {
     /// The definition can't run until this is fixed.
@@ -128,13 +129,14 @@ fn is_plain_key(k: &str) -> bool {
 }
 
 /// Where a problem is. Every part is optional: fill in what is known.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, ToSchema)]
 pub struct Location {
     /// Id of the node or task involved, so Studio can badge it on the canvas.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub step: Option<String>,
     /// Key path inside the file, e.g. `links[2].port`.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<String>)]
     pub path: Option<KeyPath>,
     /// 1-based line in the source file.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -152,7 +154,7 @@ impl Location {
 }
 
 /// One problem: severity, plain summary, optional technical detail, location.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct Diagnostic {
     /// Whether this blocks a run.
     pub severity: Severity,
@@ -239,7 +241,7 @@ impl fmt::Display for Diagnostic {
 }
 
 /// Every problem found in one definition, in the order they were found.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(transparent)]
 pub struct Diagnostics(Vec<Diagnostic>);
 

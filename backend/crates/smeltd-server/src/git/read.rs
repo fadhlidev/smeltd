@@ -24,7 +24,7 @@ pub struct Repo {
 }
 
 /// One changed path, as `git status` shows it.
-#[derive(Debug, Serialize, PartialEq, Eq)]
+#[derive(Debug, Serialize, utoipa::ToSchema, PartialEq, Eq)]
 pub struct Change {
     /// Project-relative path.
     pub path: String,
@@ -37,7 +37,7 @@ pub struct Change {
 }
 
 /// Branch, position against upstream, and changed paths.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct Status {
     /// Current branch; `None` when `HEAD` is detached.
     pub branch: Option<String>,
@@ -55,7 +55,7 @@ pub struct Status {
 }
 
 /// One local branch.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct Branch {
     /// Short name (`main`).
     pub name: String,
@@ -69,7 +69,7 @@ pub struct Branch {
 }
 
 /// One commit of the log.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct Commit {
     /// Full commit id.
     pub id: String,

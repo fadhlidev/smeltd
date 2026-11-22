@@ -16,13 +16,15 @@ use serde_json::Value;
 use smeltd_core::Diagnostic;
 use smeltd_engine::StepReport;
 
+use utoipa::ToSchema;
+
 use super::RunsState;
 use super::preview::{Column, PreviewBody, preview};
 use crate::error::ApiError;
 
 /// Body of `POST /fields`: what to load, like `POST /preview`, without a
 /// record limit.
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FieldsBody {
     /// Project-relative pipeline file.
@@ -33,6 +35,7 @@ pub struct FieldsBody {
     pub definition: Option<String>,
     /// Values for `${NAME}`.
     #[serde(default)]
+    #[schema(value_type = Object)]
     pub params: BTreeMap<String, Value>,
     /// Environment (`env/<NAME>.yaml`).
     #[serde(default)]
@@ -48,7 +51,7 @@ pub struct FieldsBody {
 }
 
 /// Answer of `POST /fields`. A node failing is still a 200 with `error`.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ToSchema)]
 pub struct FieldsAnswer {
     /// The node asked about.
     pub node: String,
@@ -68,6 +71,8 @@ pub struct FieldsAnswer {
 ///
 /// # Errors
 /// Those of `POST /preview` (400/404/422/500).
+#[utoipa::path(post, path = "/fields", tag = "runs", operation_id = "node_fields",
+    request_body = FieldsBody, responses((status = 200, body = FieldsAnswer)))]
 pub async fn fields(
     st: State<RunsState>,
     Json(body): Json<FieldsBody>,

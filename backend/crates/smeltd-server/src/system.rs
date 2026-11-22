@@ -3,7 +3,9 @@
 use axum::routing::get;
 use axum::{Json, Router};
 use serde::Serialize;
-use serde_json::json;
+use utoipa::ToSchema;
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
 
 /// Body of `GET /healthz`.
 #[derive(Serialize)]
@@ -18,9 +20,23 @@ async fn healthz() -> Json<Health> {
     Json(Health { status: "ok" })
 }
 
+/// Body of `GET /version`.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct Version {
+    /// Always `"smeltd"`.
+    pub name: &'static str,
+    /// Version of the running binary.
+    pub version: &'static str,
+}
+
 /// Reports the product name and binary version (Studio shows it in the status badge).
-async fn version() -> Json<serde_json::Value> {
-    Json(json!({ "name": "smeltd", "version": smeltd_core::VERSION }))
+#[utoipa::path(get, path = "/version", tag = "system", operation_id = "get_version",
+    responses((status = 200, body = Version)))]
+async fn version() -> Json<Version> {
+    Json(Version {
+        name: "smeltd",
+        version: smeltd_core::VERSION,
+    })
 }
 
 /// Routes mounted at the root (outside `/api/v1`).
@@ -29,8 +45,8 @@ pub fn root_routes() -> Router {
 }
 
 /// Routes mounted under `/api/v1`.
-pub fn api_routes() -> Router {
-    Router::new().route("/version", get(version))
+pub fn api_routes() -> OpenApiRouter {
+    OpenApiRouter::new().routes(routes!(version))
 }
 
 #[cfg(test)]

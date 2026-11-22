@@ -42,6 +42,12 @@ pretty_yaml = "0.6"
 # String similarity for "did you mean ...?" hints.
 strsim = "0.11"
 schemars = "1.2"
+# OpenAPI document of the HTTP API, derived from handler and type annotations.
+utoipa = { version = "6.0", features = ["axum_extras", "preserve_order", "preserve_path_order"] }
+# Builds the axum router and the OpenAPI paths from the same annotations.
+utoipa-axum = "0.3"
+# Swagger UI at /api/docs; `vendored` ships its assets so builds stay offline.
+utoipa-swagger-ui = { version = "10.0", default-features = false, features = ["axum", "vendored"] }
 # Lengths of time in definition files (`10s`, `5m`, `1h 30m`).
 humantime = "2.4"
 petgraph = { version = "0.8", default-features = false, features = ["std", "graphmap"] }

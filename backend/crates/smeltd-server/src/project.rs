@@ -8,15 +8,17 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use axum::Json;
 use axum::extract::State;
-use axum::routing::get;
-use axum::{Json, Router};
 use serde::Serialize;
 use smeltd_core::Error;
 use smeltd_spec::project::{FILE, parse_project_file};
+use utoipa::ToSchema;
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
 
 /// An opened project folder.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct Project {
     /// Project name: `name` in `smeltd.yaml`, else the folder name.
     pub name: String,
@@ -24,6 +26,7 @@ pub struct Project {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     /// Absolute path of the project folder.
+    #[schema(value_type = String)]
     pub dir: PathBuf,
 }
 
@@ -73,14 +76,16 @@ fn folder_name(dir: &Path) -> String {
 }
 
 /// Describes the open project; Studio shows it in its header.
+#[utoipa::path(get, path = "/project", tag = "project", operation_id = "get_project",
+    responses((status = 200, body = Project)))]
 async fn show(State(project): State<Arc<Project>>) -> Json<Arc<Project>> {
     Json(project)
 }
 
 /// Routes mounted under `/api/v1`.
-pub fn routes(project: Arc<Project>) -> Router {
-    Router::new()
-        .route("/project", get(show))
+pub fn routes(project: Arc<Project>) -> OpenApiRouter {
+    OpenApiRouter::new()
+        .routes(routes!(show))
         .with_state(project)
 }
 

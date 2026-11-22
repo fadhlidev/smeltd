@@ -62,7 +62,7 @@ impl Event<'_> {
 }
 
 /// Live counters of one pipeline node.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, utoipa::ToSchema)]
 pub struct NodeMetrics {
     /// Node id.
     pub id: String,
@@ -77,7 +77,7 @@ pub struct NodeMetrics {
 }
 
 /// One log line of a run.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct LogLine {
     /// When it was written, RFC 3339 UTC.
     pub time: String,
@@ -90,6 +90,7 @@ pub struct LogLine {
     pub message: String,
     /// Other fields of the line.
     #[serde(skip_serializing_if = "serde_json::Map::is_empty")]
+    #[schema(value_type = Object)]
     pub fields: serde_json::Map<String, serde_json::Value>,
 }
 

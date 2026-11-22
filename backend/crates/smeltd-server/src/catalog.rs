@@ -10,19 +10,21 @@
 
 use std::sync::LazyLock;
 
+use axum::Json;
 use axum::extract::Path;
 use axum::http::StatusCode;
-use axum::routing::get;
-use axum::{Json, Router};
 use serde::Serialize;
 use smeltd_engine::Registry;
 use smeltd_engine::registry::{StepInfo, StepKind};
+use utoipa::ToSchema;
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
 
 use crate::error::ApiError;
 
 /// One catalog entry: the registry's description of a type plus its
 /// one-line summary and category title.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct CatalogEntry {
     /// Everything the registry knows about the type.
     #[serde(flatten)]
@@ -68,21 +70,31 @@ fn entries(kind: StepKind) -> &'static [CatalogEntry] {
 }
 
 /// `GET /nodes`.
+#[utoipa::path(get, path = "/nodes", tag = "catalog", operation_id = "list_nodes",
+    responses((status = 200, body = [CatalogEntry])))]
 async fn list_nodes() -> Json<&'static [CatalogEntry]> {
     Json(entries(StepKind::Node))
 }
 
 /// `GET /tasks`.
+#[utoipa::path(get, path = "/tasks", tag = "catalog", operation_id = "list_tasks",
+    responses((status = 200, body = [CatalogEntry])))]
 async fn list_tasks() -> Json<&'static [CatalogEntry]> {
     Json(entries(StepKind::Task))
 }
 
 /// `GET /nodes/{type}`.
+#[utoipa::path(get, path = "/nodes/{type}", tag = "catalog", operation_id = "get_node",
+    params(("type" = String, Path, description = "Node type id.")),
+    responses((status = 200, body = CatalogEntry)))]
 async fn get_node(Path(type_id): Path<String>) -> Result<Json<&'static CatalogEntry>, ApiError> {
     find(StepKind::Node, &type_id).map(Json)
 }
 
 /// `GET /tasks/{type}`.
+#[utoipa::path(get, path = "/tasks/{type}", tag = "catalog", operation_id = "get_task",
+    params(("type" = String, Path, description = "Task type id.")),
+    responses((status = 200, body = CatalogEntry)))]
 async fn get_task(Path(type_id): Path<String>) -> Result<Json<&'static CatalogEntry>, ApiError> {
     find(StepKind::Task, &type_id).map(Json)
 }
@@ -106,12 +118,12 @@ fn find(kind: StepKind, type_id: &str) -> Result<&'static CatalogEntry, ApiError
 }
 
 /// Routes mounted under `/api/v1`.
-pub fn routes() -> Router {
-    Router::new()
-        .route("/nodes", get(list_nodes))
-        .route("/nodes/{type}", get(get_node))
-        .route("/tasks", get(list_tasks))
-        .route("/tasks/{type}", get(get_task))
+pub fn routes() -> OpenApiRouter {
+    OpenApiRouter::new()
+        .routes(routes!(list_nodes))
+        .routes(routes!(get_node))
+        .routes(routes!(list_tasks))
+        .routes(routes!(get_task))
 }
 
 #[cfg(test)]

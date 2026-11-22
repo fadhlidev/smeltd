@@ -1,34 +1,53 @@
 //! Definition checks without running anything. Studio calls these while editing.
 
-use axum::routing::{get, post};
-use axum::{Json, Router};
-use serde_json::json;
+use axum::Json;
+use serde::Serialize;
+use smeltd_core::Diagnostics;
 use smeltd_engine::Registry;
-use smeltd_spec::Definition;
+use utoipa::ToSchema;
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
+
+/// Answer of `POST /validate`.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct Validation {
+    /// No errors: the definition can run (warnings don't block).
+    pub valid: bool,
+    /// The definition's name, when it parses that far.
+    pub name: Option<String>,
+    /// Every problem, each with summary, detail and location.
+    pub issues: Diagnostics,
+}
 
 /// Checks the YAML body (structure, graph, node types and configs) and lists
 /// every problem, each with summary, detail and location. Always 200: a broken
 /// file is the expected input here, and `valid` says whether it can run
 /// (warnings don't block).
-async fn validate(body: String) -> Json<serde_json::Value> {
+#[utoipa::path(post, path = "/validate", tag = "definitions", operation_id = "validate",
+    request_body(content = String, content_type = "application/yaml",
+        description = "A pipeline or workflow definition."),
+    responses((status = 200, body = Validation)))]
+async fn validate(body: String) -> Json<Validation> {
     let (def, issues) = Registry::builtin().check_source(&body);
-    Json(json!({
-        "valid": !issues.has_errors(),
-        "name": def.as_ref().map(Definition::name),
-        "issues": issues,
-    }))
+    Json(Validation {
+        valid: !issues.has_errors(),
+        name: def.as_ref().map(|d| d.name().to_owned()),
+        issues,
+    })
 }
 
 /// Returns the JSON Schema of the file format. Studio builds node config forms from it.
+#[utoipa::path(get, path = "/schema", tag = "definitions", operation_id = "get_definition_schema",
+    responses((status = 200, body = Object, description = "JSON Schema (draft 2020-12).")))]
 async fn schema() -> Json<serde_json::Value> {
     Json(Registry::builtin().json_schema())
 }
 
 /// Routes mounted under `/api/v1`.
-pub fn routes() -> Router {
-    Router::new()
-        .route("/validate", post(validate))
-        .route("/schema", get(schema))
+pub fn routes() -> OpenApiRouter {
+    OpenApiRouter::new()
+        .routes(routes!(validate))
+        .routes(routes!(schema))
 }
 
 #[cfg(test)]

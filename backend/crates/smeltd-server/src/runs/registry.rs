@@ -174,7 +174,7 @@ pub struct Runs {
 }
 
 /// Short JSON form of a run, the answer to `POST /runs`.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct Started {
     /// Run id.
     pub run_id: String,

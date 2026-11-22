@@ -12,11 +12,13 @@ use smeltd_engine::{Ready, Registry, RunContext};
 use smeltd_spec::Definition;
 use smeltd_spec::timing::Span;
 
+use utoipa::ToSchema;
+
 use crate::error::ApiError;
 use crate::files::Files;
 
 /// What to run and with which values.
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RunRequest {
     /// Project-relative definition file to run (e.g. `flows/a.pipeline.yaml`).
@@ -29,6 +31,7 @@ pub struct RunRequest {
     /// Values for `${NAME}`, like `smeltd run --param`; converted to each
     /// parameter's declared type.
     #[serde(default)]
+    #[schema(value_type = Object)]
     pub params: BTreeMap<String, Value>,
     /// Environment to use: reads `env/<NAME>.yaml` of the project.
     #[serde(default)]
@@ -36,12 +39,13 @@ pub struct RunRequest {
     /// Longest the run may take (`"30m"`, `"1h 30m"` or seconds), like
     /// `smeltd run --timeout`; wins over the definition's `timeout:`.
     #[serde(default)]
+    #[schema(value_type = Option<String>, example = "5m")]
     pub timeout: Option<Span>,
 }
 
 /// What a run was asked with, kept in its history so it can be read
 /// back and started again. The definition text is kept apart.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct RunMeta {
     /// Project file it ran, absent for an inline definition.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -51,9 +55,11 @@ pub struct RunMeta {
     pub env: Option<String>,
     /// Values given for `${NAME}`, as sent.
     #[serde(default)]
+    #[schema(value_type = Object)]
     pub params: BTreeMap<String, Value>,
     /// Run-wide timeout it was given.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<String>, example = "5m")]
     pub timeout: Option<Span>,
 }
 

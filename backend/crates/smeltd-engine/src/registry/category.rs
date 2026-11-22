@@ -5,9 +5,10 @@
 //! the variants is the order Studio lists the groups in.
 
 use serde::Serialize;
+use utoipa::ToSchema;
 
 /// Palette group of a node or task type.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Category {
     /// Nodes that bring records in (files, tables, generators).

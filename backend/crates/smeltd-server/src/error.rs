@@ -9,8 +9,9 @@
 use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use serde_json::json;
+use serde::Serialize;
 use smeltd_core::Diagnostics;
+use utoipa::ToSchema;
 
 /// An error ready to send over HTTP: status, stable machine `code`, human message.
 #[derive(Debug)]
@@ -25,14 +26,36 @@ pub struct ApiError {
     pub issues: Option<Diagnostics>,
 }
 
+/// Body of every error answer.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ErrorBody {
+    /// What went wrong.
+    pub error: ErrorDetail,
+}
+
+/// The error inside [`ErrorBody`].
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ErrorDetail {
+    /// Stable snake_case code that clients branch on.
+    pub code: &'static str,
+    /// One plain sentence a person can act on.
+    pub message: String,
+    /// Every problem found in a definition, when that is what failed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub issues: Option<Diagnostics>,
+}
+
 impl IntoResponse for ApiError {
     /// Renders the error as JSON with its status code.
     fn into_response(self) -> Response {
-        let mut error = json!({ "code": self.code, "message": self.message });
-        if let Some(issues) = self.issues {
-            error["issues"] = json!(issues);
-        }
-        (self.status, Json(json!({ "error": error }))).into_response()
+        let body = ErrorBody {
+            error: ErrorDetail {
+                code: self.code,
+                message: self.message,
+                issues: self.issues,
+            },
+        };
+        (self.status, Json(body)).into_response()
     }
 }
 
@@ -63,6 +86,7 @@ impl From<smeltd_core::Error> for ApiError {
 #[cfg(test)]
 mod tests {
     use http_body_util::BodyExt;
+    use serde_json::json;
     use smeltd_core::{Diagnostic, KeyPath};
 
     use super::*;

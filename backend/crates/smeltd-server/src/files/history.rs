@@ -23,7 +23,7 @@ pub const DIR: &str = ".smeltd/history";
 pub const KEEP: usize = 100;
 
 /// One stored revision.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 pub struct Revision {
     /// Revision id (UUID v7).
     pub id: String,

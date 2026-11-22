@@ -7,6 +7,7 @@
 //! - [`project`]: `GET /api/v1/project` (the project folder being served)
 //! - [`files`]: `/api/v1/files`, `/history`, `/diff`, `/restore` (project files and revisions)
 //! - [`git`]: status, branches, log, diff, commit, pull, push and switch under `/api/v1/git`
+//! - [`openapi`]: `GET /api/v1/openapi.json` (this API, described) and `GET /api/docs`
 //!
 //! Errors from every route go through [`error::ApiError`].
 
@@ -18,6 +19,7 @@ pub mod error;
 pub mod files;
 pub mod git;
 pub mod names;
+pub mod openapi;
 pub mod project;
 pub mod runs;
 pub mod secrets;
@@ -32,6 +34,7 @@ use axum::Router;
 use smeltd_engine::secrets::StoreLocation;
 use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
+use utoipa_axum::router::OpenApiRouter;
 
 pub use error::ApiError;
 pub use project::Project;
@@ -74,7 +77,25 @@ pub fn router(
         bin: git_bin,
         files: Arc::clone(&files),
     };
-    let api = Router::new()
+    let (app, doc) = api(secrets, project, files, git, runs).split_for_parts();
+    Router::new()
+        .merge(system::root_routes())
+        .merge(app)
+        .merge(openapi::routes(doc))
+        // Studio is a separate origin in dev. Tighten via config before Phase 2 auth lands.
+        .layer(CorsLayer::permissive())
+        .layer(TraceLayer::new_for_http())
+}
+
+/// Every `/api/v1` route together with its description.
+fn api(
+    secrets: StoreLocation,
+    project: Arc<Project>,
+    files: Arc<files::Files>,
+    git: git::GitState,
+    runs: Arc<runs::Runs>,
+) -> OpenApiRouter {
+    let api = OpenApiRouter::new()
         .merge(system::api_routes())
         .merge(catalog::routes())
         .merge(definitions::routes())
@@ -92,13 +113,7 @@ pub fn router(
             };
             connections::routes(state.clone()).merge(runs::routes(state))
         });
-
-    Router::new()
-        .merge(system::root_routes())
-        .nest("/api/v1", api)
-        // Studio is a separate origin in dev. Tighten via config before Phase 2 auth lands.
-        .layer(CorsLayer::permissive())
-        .layer(TraceLayer::new_for_http())
+    openapi::base().nest("/api/v1", api)
 }
 
 /// Serves the API until SIGINT or SIGTERM, then drains in-flight requests

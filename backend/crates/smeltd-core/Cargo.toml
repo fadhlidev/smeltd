@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 schemars.workspace = true
+utoipa.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 

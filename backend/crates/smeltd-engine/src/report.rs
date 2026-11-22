@@ -4,9 +4,10 @@ use std::time::Duration;
 
 use serde::Serialize;
 use smeltd_core::Diagnostic;
+use utoipa::ToSchema;
 
 /// Final state of a run.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum RunStatus {
     /// Every step finished without error.
@@ -20,7 +21,7 @@ pub enum RunStatus {
 }
 
 /// Final state of one step.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum StepStatus {
     /// Ran to the end.
@@ -58,7 +59,7 @@ impl StepStatus {
 }
 
 /// What one node or task did.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct StepReport {
     /// Step id from the file.
     pub id: String,
@@ -97,7 +98,7 @@ pub struct StepReport {
 pub const RETRIES_KEPT: usize = 50;
 
 /// One failed try of a workflow task that was tried again.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
 pub struct Retried {
     /// Which try of its firing (or record) it was, from 1.
     pub attempt: u32,
@@ -122,7 +123,7 @@ pub fn throughput(records_in: u64, records_out: u64, records_error: u64, took: D
 
 /// Summary of one run. This is the JSON body of `POST /api/v1/runs` and the
 /// output of `smeltd run`.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct RunReport {
     /// Unique id of the run (`${run.id}`).
     pub run_id: String,

@@ -37,12 +37,14 @@ mod view;
 
 use std::sync::Arc;
 
+use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use axum::routing::{get, post};
-use axum::{Json, Router};
 use serde::Deserialize;
 use smeltd_engine::secrets::StoreLocation;
+use utoipa::IntoParams;
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
 
 use crate::error::ApiError;
 use crate::files::Files;
@@ -79,6 +81,8 @@ pub struct RunsState {
 
 /// `POST /runs`: checks and starts a run (or queues it); 202 with its id.
 /// A full queue is a 429 `queue_full`.
+#[utoipa::path(post, path = "/runs", tag = "runs", operation_id = "start_run",
+    request_body = RunRequest, responses((status = 202, body = Started)))]
 async fn create_run(
     State(st): State<RunsState>,
     Json(req): Json<RunRequest>,
@@ -95,8 +99,9 @@ async fn create_run(
 }
 
 /// Query of `GET /runs`.
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, IntoParams)]
 #[serde(deny_unknown_fields)]
+#[into_params(parameter_in = Query)]
 struct ListQuery {
     /// Only runs with this status (see [`Summary::status`]).
     #[serde(default)]
@@ -107,6 +112,8 @@ struct ListQuery {
 }
 
 /// `GET /runs`: newest first.
+#[utoipa::path(get, path = "/runs", tag = "runs", operation_id = "list_runs",
+    params(ListQuery), responses((status = 200, body = Vec<Summary>)))]
 async fn list_runs(State(st): State<RunsState>, Query(q): Query<ListQuery>) -> Json<Vec<Summary>> {
     let limit = q.limit.unwrap_or(LIST_DEFAULT).min(LIST_MAX);
     let runs = st
@@ -131,6 +138,9 @@ fn find(st: &RunsState, id: &str) -> Result<Found, ApiError> {
 }
 
 /// `GET /runs/{id}`.
+#[utoipa::path(get, path = "/runs/{id}", tag = "runs", operation_id = "get_run",
+    params(("id" = String, Path, description = "Run id.")),
+    responses((status = 200, body = Detail)))]
 async fn get_run(
     State(st): State<RunsState>,
     Path(id): Path<String>,
@@ -149,6 +159,9 @@ fn history<'a>(st: &'a RunsState, id: &str) -> Result<&'a History, ApiError> {
 }
 
 /// `GET /runs/{id}/logs`: stored log lines, oldest first; `[]` when none.
+#[utoipa::path(get, path = "/runs/{id}/logs", tag = "runs", operation_id = "get_run_logs",
+    params(("id" = String, Path, description = "Run id.")),
+    responses((status = 200, body = Vec<LogLine>)))]
 async fn get_logs(
     State(st): State<RunsState>,
     Path(id): Path<String>,
@@ -157,6 +170,9 @@ async fn get_logs(
 }
 
 /// `GET /runs/{id}/definition`: the YAML the run ran.
+#[utoipa::path(get, path = "/runs/{id}/definition", tag = "runs", operation_id = "get_run_definition",
+    params(("id" = String, Path, description = "Run id.")),
+    responses((status = 200, body = String, content_type = "application/yaml")))]
 async fn get_definition(
     State(st): State<RunsState>,
     Path(id): Path<String>,
@@ -173,6 +189,9 @@ async fn get_definition(
 /// `POST /runs/{id}/cancel`: asks every step to stop and answers at once;
 /// asking again while it stops is fine. A finished run is a 409
 /// `run_finished`.
+#[utoipa::path(post, path = "/runs/{id}/cancel", tag = "runs", operation_id = "cancel_run",
+    params(("id" = String, Path, description = "Run id.")),
+    responses((status = 202, body = Summary)))]
 async fn cancel_run(
     State(st): State<RunsState>,
     Path(id): Path<String>,
@@ -194,15 +213,15 @@ async fn cancel_run(
 }
 
 /// Routes mounted under `/api/v1`.
-pub fn routes(state: RunsState) -> Router {
-    Router::new()
-        .route("/runs", post(create_run).get(list_runs))
-        .route("/runs/{id}", get(get_run))
-        .route("/runs/{id}/cancel", post(cancel_run))
-        .route("/runs/{id}/logs", get(get_logs))
-        .route("/runs/{id}/definition", get(get_definition))
-        .route("/preview", post(preview::preview))
-        .route("/fields", post(fields::fields))
-        .route("/runs/{id}/events", get(events::events))
+pub fn routes(state: RunsState) -> OpenApiRouter {
+    OpenApiRouter::new()
+        .routes(routes!(create_run, list_runs))
+        .routes(routes!(get_run))
+        .routes(routes!(cancel_run))
+        .routes(routes!(get_logs))
+        .routes(routes!(get_definition))
+        .routes(routes!(preview::preview))
+        .routes(routes!(fields::fields))
+        .routes(routes!(events::events))
         .with_state(state)
 }

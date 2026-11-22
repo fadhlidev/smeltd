@@ -8,11 +8,12 @@
 use schemars::JsonSchema;
 use schemars::generate::SchemaSettings;
 use serde::Serialize;
+use utoipa::ToSchema;
 
 use super::{Category, Entry, Registry};
 
 /// Which namespace a step type lives in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum StepKind {
     /// Pipeline node (`nodes:` entry).
@@ -32,7 +33,7 @@ impl StepKind {
 }
 
 /// Everything known about one step type, ready to print or serialise.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct StepInfo {
     /// Node or task.
     pub kind: StepKind,
@@ -55,6 +56,7 @@ pub struct StepInfo {
     /// YAML snippet of one step entry.
     pub example: &'static str,
     /// JSON Schema (draft 2020-12) of the config keys.
+    #[schema(value_type = Object)]
     pub config_schema: serde_json::Value,
 }
 

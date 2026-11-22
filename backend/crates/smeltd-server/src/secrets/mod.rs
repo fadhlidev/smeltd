@@ -11,16 +11,17 @@
 #[cfg(test)]
 mod tests;
 
+use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, put};
-use axum::{Json, Router};
-use serde::Deserialize;
-use serde_json::{Value, json};
+use serde::{Deserialize, Serialize};
 use smeltd_engine::secrets::{SecretError, SecretStore, StoreLocation};
 use smeltd_spec::vars::is_identifier;
 use tokio::sync::Mutex;
+use utoipa::ToSchema;
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
 
 use crate::error::ApiError;
 
@@ -75,28 +76,49 @@ async fn with_store<T: Send + 'static>(
     done.map_err(|e| store_error(at, &e))
 }
 
+/// Answer of `GET /secrets`.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SecretList {
+    /// Names of the stored secrets, sorted. Values are never sent.
+    pub secrets: Vec<String>,
+}
+
+/// Answer of `PUT /secrets/{name}`: the name only, never the value.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SavedSecret {
+    /// Secret name.
+    pub name: String,
+}
+
 /// `GET /secrets`: names only.
-async fn list(State(at): State<StoreLocation>) -> Result<Json<Value>, ApiError> {
-    let names = with_store(&at, false, |s| {
+#[utoipa::path(get, path = "/secrets", tag = "secrets", operation_id = "list_secrets",
+    responses((status = 200, body = SecretList)))]
+async fn list(State(at): State<StoreLocation>) -> Result<Json<SecretList>, ApiError> {
+    let secrets = with_store(&at, false, |s| {
         Ok(s.names().map(str::to_owned).collect::<Vec<_>>())
     })
     .await?;
-    Ok(Json(json!({ "secrets": names })))
+    Ok(Json(SecretList { secrets }))
 }
 
 /// Body of `PUT /secrets/{name}`.
-#[derive(Deserialize)]
+#[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-struct SetBody {
+pub struct SetSecret {
     /// The secret value, stored encrypted.
     value: String,
 }
 
 /// `PUT /secrets/{name}`: stores the value; 201 when new, 200 replaced.
+#[utoipa::path(put, path = "/secrets/{name}", tag = "secrets", operation_id = "set_secret",
+    params(("name" = String, Path, description = "Secret name.")),
+    request_body = SetSecret,
+    responses((status = 200, body = SavedSecret, description = "Replaced."),
+        (status = 201, body = SavedSecret, description = "Created.")))]
 async fn set(
     State(at): State<StoreLocation>,
     Path(name): Path<String>,
-    Json(body): Json<SetBody>,
+    Json(body): Json<SetSecret>,
 ) -> Result<Response, ApiError> {
     let name = checked(&name)?.to_owned();
     let _one = CHANGES.lock().await;
@@ -113,10 +135,13 @@ async fn set(
     } else {
         StatusCode::OK
     };
-    Ok((status, Json(json!({ "name": name }))).into_response())
+    Ok((status, Json(SavedSecret { name })).into_response())
 }
 
 /// `DELETE /secrets/{name}`: 204 once removed, 404 when not stored.
+#[utoipa::path(delete, path = "/secrets/{name}", tag = "secrets", operation_id = "delete_secret",
+    params(("name" = String, Path, description = "Secret name.")),
+    responses((status = 204, description = "Deleted.")))]
 async fn remove(
     State(at): State<StoreLocation>,
     Path(name): Path<String>,
@@ -144,9 +169,9 @@ async fn remove(
 }
 
 /// Routes mounted under `/api/v1`.
-pub fn routes(at: StoreLocation) -> Router {
-    Router::new()
-        .route("/secrets", get(list))
-        .route("/secrets/{name}", put(set).delete(remove))
+pub fn routes(at: StoreLocation) -> OpenApiRouter {
+    OpenApiRouter::new()
+        .routes(routes!(list))
+        .routes(routes!(set, remove))
         .with_state(at)
 }

@@ -23,25 +23,31 @@
 mod browse;
 #[cfg(test)]
 mod tests;
+mod types;
 mod yaml;
 
 use std::collections::BTreeMap;
 
+use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
-use axum::{Json, Router};
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 use smeltd_core::Diagnostics;
 use smeltd_engine::connections::check_written;
 use smeltd_spec::connection::{DIR, parse_connection_file};
+use utoipa::ToSchema;
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
 
 use crate::error::ApiError;
 use crate::files::{Precondition, precondition};
 use crate::names::yaml_files;
 use crate::runs::RunsState;
+pub use browse::{ConnectionTest, TableBody, TableList, TestBody, Values};
+pub use types::{ColumnEntry, TableEntry};
+use types::{Connection, ConnectionList, ConnectionSummary, SavedConnection};
 
 /// The project file of connection `name`.
 fn file_of(name: &str) -> String {
@@ -79,7 +85,9 @@ fn keys_of(bytes: &[u8]) -> Result<BTreeMap<String, Value>, Diagnostics> {
 /// `GET /connections`: every `connections/<name>.yaml` of the project,
 /// by name, with its `type` (when readable) and whether it has no
 /// problems.
-async fn list(State(st): State<RunsState>) -> Result<Json<Value>, ApiError> {
+#[utoipa::path(get, path = "/connections", tag = "connections", operation_id = "list_connections",
+    responses((status = 200, body = ConnectionList)))]
+async fn list(State(st): State<RunsState>) -> Result<Json<ConnectionList>, ApiError> {
     let mut out = Vec::new();
     for name in yaml_files(&st.files, DIR).await? {
         let (bytes, _) = st.files.read_tagged(&file_of(&name)).await?;
@@ -87,49 +95,59 @@ async fn list(State(st): State<RunsState>) -> Result<Json<Value>, ApiError> {
             Ok(keys) => (keys.get("type").cloned(), check_written(&keys).is_empty()),
             Err(_) => (None, false),
         };
-        out.push(json!({ "name": name, "type": kind, "ok": ok }));
+        out.push(ConnectionSummary { name, kind, ok });
     }
-    Ok(Json(json!({ "connections": out })))
+    Ok(Json(ConnectionList { connections: out }))
 }
 
 /// `GET /connections/{name}`: its keys (`null` when the file can't be
 /// read), ETag and every problem (empty when it can be saved as is).
+#[utoipa::path(get, path = "/connections/{name}", tag = "connections", operation_id = "get_connection",
+    params(("name" = String, Path, description = "Connection name.")),
+    responses((status = 200, body = Connection)))]
 async fn read(
     State(st): State<RunsState>,
     Path(name): Path<String>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Json<Connection>, ApiError> {
     let name = checked(&name)?;
     let (bytes, etag) = st.files.read_tagged(&file_of(name)).await?;
     let (keys, problems) = match keys_of(&bytes) {
         Ok(keys) => {
             let problems = check_written(&keys);
-            (json!(keys), problems)
+            (Some(keys), problems)
         }
-        Err(ds) => (Value::Null, ds),
+        Err(ds) => (None, ds),
     };
-    Ok(Json(json!({
-        "name": name,
-        "keys": keys,
-        "etag": etag,
-        "problems": problems,
-    })))
+    Ok(Json(Connection {
+        name: name.to_owned(),
+        keys,
+        etag,
+        problems,
+    }))
 }
 
 /// Body of `PUT /connections/{name}`.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-struct Save {
+pub struct SaveConnection {
     /// The connection's keys, as its file holds them.
+    #[schema(value_type = Object)]
     keys: BTreeMap<String, Value>,
 }
 
 /// `PUT /connections/{name}`: checks `keys` (422 with every problem) and
 /// saves them; 201 created or 200 replaced, with the new ETag.
+#[utoipa::path(put, path = "/connections/{name}", tag = "connections", operation_id = "save_connection",
+    params(("name" = String, Path, description = "Connection name."),
+        ("If-Match" = Option<String>, Header, description = "ETag from the last read; needed to replace.")),
+    request_body = SaveConnection,
+    responses((status = 200, body = SavedConnection, description = "Replaced."),
+        (status = 201, body = SavedConnection, description = "Created.")))]
 async fn save(
     State(st): State<RunsState>,
     Path(name): Path<String>,
     headers: HeaderMap,
-    Json(body): Json<Save>,
+    Json(body): Json<SaveConnection>,
 ) -> Result<Response, ApiError> {
     let name = checked(&name)?;
     let problems = check_written(&body.keys);
@@ -149,10 +167,18 @@ async fn save(
     } else {
         StatusCode::OK
     };
-    Ok((status, Json(json!({ "name": name, "etag": etag }))).into_response())
+    let saved = SavedConnection {
+        name: name.to_owned(),
+        etag,
+    };
+    Ok((status, Json(saved)).into_response())
 }
 
 /// `DELETE /connections/{name}`: 204 once removed (its revisions stay).
+#[utoipa::path(delete, path = "/connections/{name}", tag = "connections", operation_id = "delete_connection",
+    params(("name" = String, Path, description = "Connection name."),
+        ("If-Match" = Option<String>, Header, description = "ETag from the last read.")),
+    responses((status = 204, description = "Deleted.")))]
 async fn remove(
     State(st): State<RunsState>,
     Path(name): Path<String>,
@@ -166,12 +192,12 @@ async fn remove(
 }
 
 /// Routes mounted under `/api/v1`.
-pub fn routes(state: RunsState) -> Router {
-    Router::new()
-        .route("/connections", get(list))
-        .route("/connections/test", post(browse::test))
-        .route("/connections/{name}", get(read).put(save).delete(remove))
-        .route("/connections/{name}/tables", post(browse::tables))
-        .route("/connections/{name}/preview", post(browse::preview))
+pub fn routes(state: RunsState) -> OpenApiRouter {
+    OpenApiRouter::new()
+        .routes(routes!(list))
+        .routes(routes!(browse::test))
+        .routes(routes!(read, save, remove))
+        .routes(routes!(browse::tables))
+        .routes(routes!(browse::preview))
         .with_state(state)
 }

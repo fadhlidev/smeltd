@@ -17,16 +17,18 @@ mod tests;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
-use axum::{Json, Router};
-use serde::Deserialize;
-use serde_json::{Value, json};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use smeltd_core::{Diagnostic, Diagnostics, KeyPath};
 use smeltd_spec::env_file::parse_env_file;
 use smeltd_spec::vars::is_identifier;
+use utoipa::ToSchema;
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
 
 use crate::error::ApiError;
 use crate::files::{Files, precondition};
@@ -40,38 +42,74 @@ fn file_of(name: &str) -> String {
     format!("{DIR}/{name}.yaml")
 }
 
+/// Answer of `GET /environments`.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct EnvironmentList {
+    /// Environment names, sorted.
+    pub environments: Vec<String>,
+}
+
 /// `GET /environments`: names of the environments, sorted.
-async fn list(State(files): State<Arc<Files>>) -> Result<Json<Value>, ApiError> {
-    let names = yaml_files(&files, DIR).await?;
-    Ok(Json(json!({ "environments": names })))
+#[utoipa::path(get, path = "/environments", tag = "environments", operation_id = "list_environments",
+    responses((status = 200, body = EnvironmentList)))]
+async fn list(State(files): State<Arc<Files>>) -> Result<Json<EnvironmentList>, ApiError> {
+    let environments = yaml_files(&files, DIR).await?;
+    Ok(Json(EnvironmentList { environments }))
+}
+
+/// Answer of `GET /environments/{name}`.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct Environment {
+    /// Environment name.
+    pub name: String,
+    /// Variable names and values; `null` when the file can't be read.
+    #[schema(value_type = Option<Object>)]
+    pub vars: Option<BTreeMap<String, Value>>,
+    /// ETag of the file; send it as `If-Match` to save or delete.
+    pub etag: String,
+    /// What is wrong with the file, with lines.
+    pub problems: Diagnostics,
 }
 
 /// `GET /environments/{name}`: its variables (`null` when the file can't
 /// be read), ETag and problems with lines.
+#[utoipa::path(get, path = "/environments/{name}", tag = "environments", operation_id = "get_environment",
+    params(("name" = String, Path, description = "Environment name.")),
+    responses((status = 200, body = Environment)))]
 async fn read(
     State(files): State<Arc<Files>>,
     Path(name): Path<String>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Json<Environment>, ApiError> {
     let name = checked("environment", &name)?;
     let (bytes, etag) = files.read_tagged(&file_of(name)).await?;
     let (vars, problems) = match parse_env_file(&String::from_utf8_lossy(&bytes)) {
-        Ok(vars) => (json!(vars), Diagnostics::new()),
-        Err(ds) => (Value::Null, ds),
+        Ok(vars) => (Some(vars), Diagnostics::new()),
+        Err(ds) => (None, ds),
     };
-    Ok(Json(json!({
-        "name": name,
-        "vars": vars,
-        "etag": etag,
-        "problems": problems,
-    })))
+    Ok(Json(Environment {
+        name: name.to_owned(),
+        vars,
+        etag,
+        problems,
+    }))
 }
 
 /// Body of `PUT /environments/{name}`.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-struct Save {
+pub struct SaveEnvironment {
     /// Variable names and their values.
+    #[schema(value_type = Object)]
     vars: BTreeMap<String, Value>,
+}
+
+/// Answer of `PUT /environments/{name}`.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SavedEnvironment {
+    /// Environment name.
+    pub name: String,
+    /// ETag of the new file.
+    pub etag: String,
 }
 
 /// Every problem of `vars`: names that can't be variables.
@@ -89,11 +127,17 @@ fn problems(vars: &BTreeMap<String, Value>) -> Diagnostics {
 
 /// `PUT /environments/{name}`: checks `vars` (422 with every problem) and
 /// saves them; 201 created or 200 replaced, with the new ETag.
+#[utoipa::path(put, path = "/environments/{name}", tag = "environments", operation_id = "save_environment",
+    params(("name" = String, Path, description = "Environment name."),
+        ("If-Match" = Option<String>, Header, description = "ETag from the last read; needed to replace.")),
+    request_body = SaveEnvironment,
+    responses((status = 200, body = SavedEnvironment, description = "Replaced."),
+        (status = 201, body = SavedEnvironment, description = "Created.")))]
 async fn save(
     State(files): State<Arc<Files>>,
     Path(name): Path<String>,
     headers: HeaderMap,
-    Json(body): Json<Save>,
+    Json(body): Json<SaveEnvironment>,
 ) -> Result<Response, ApiError> {
     let name = checked("environment", &name)?;
     let found = problems(&body.vars);
@@ -123,10 +167,18 @@ async fn save(
     } else {
         StatusCode::OK
     };
-    Ok((status, Json(json!({ "name": name, "etag": etag }))).into_response())
+    let saved = SavedEnvironment {
+        name: name.to_owned(),
+        etag,
+    };
+    Ok((status, Json(saved)).into_response())
 }
 
 /// `DELETE /environments/{name}`: 204 once removed (its revisions stay).
+#[utoipa::path(delete, path = "/environments/{name}", tag = "environments", operation_id = "delete_environment",
+    params(("name" = String, Path, description = "Environment name."),
+        ("If-Match" = Option<String>, Header, description = "ETag from the last read.")),
+    responses((status = 204, description = "Deleted.")))]
 async fn remove(
     State(files): State<Arc<Files>>,
     Path(name): Path<String>,
@@ -138,9 +190,9 @@ async fn remove(
 }
 
 /// Routes mounted under `/api/v1`.
-pub fn routes(files: Arc<Files>) -> Router {
-    Router::new()
-        .route("/environments", get(list))
-        .route("/environments/{name}", get(read).put(save).delete(remove))
+pub fn routes(files: Arc<Files>) -> OpenApiRouter {
+    OpenApiRouter::new()
+        .routes(routes!(list))
+        .routes(routes!(read, save, remove))
         .with_state(files)
 }

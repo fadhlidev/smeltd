@@ -15,6 +15,11 @@ use super::{Found, RunsState, find};
 use crate::error::ApiError;
 
 /// Upgrades to a WebSocket streaming run `id`'s events; 404 if unknown.
+#[utoipa::path(get, path = "/runs/{id}/events", tag = "runs", operation_id = "run_events",
+    description = "WebSocket. Each text message is one JSON event with a `type`: `step_started`, \
+        `step_finished`, `metrics`, `log`, `lagged` or `done` (always last; the server then closes).",
+    params(("id" = String, Path, description = "Run id.")),
+    responses((status = 101, description = "Switching to the WebSocket protocol.")))]
 pub async fn events(
     State(st): State<RunsState>,
     Path(id): Path<String>,

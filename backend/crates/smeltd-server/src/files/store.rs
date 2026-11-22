@@ -23,7 +23,7 @@ use super::history;
 use super::path::RelPath;
 
 /// One file or folder in the project tree.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 pub struct Entry {
     /// Project-relative path.
     pub path: String,
