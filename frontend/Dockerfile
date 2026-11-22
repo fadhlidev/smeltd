@@ -11,7 +11,8 @@ WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
-RUN bun run build
+# public/ is optional in Next.js and may not exist; the runtime stage copies it.
+RUN mkdir -p public && bun run build
 
 FROM docker.io/library/node:24-slim AS runtime
 WORKDIR /app
