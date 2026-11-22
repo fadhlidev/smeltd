@@ -24,6 +24,7 @@
 //!   lines and end as they happen (see [`events`])
 
 mod events;
+mod fields;
 pub mod history;
 mod live;
 mod logs;
@@ -46,6 +47,7 @@ use smeltd_engine::secrets::StoreLocation;
 use crate::error::ApiError;
 use crate::files::Files;
 use crate::project::Project;
+pub use fields::{FieldsAnswer, FieldsBody};
 pub use history::{History, Retention};
 pub use live::{Event, LogLine, NodeMetrics};
 pub use logs::{RunLogs, layer as log_layer};
@@ -200,6 +202,7 @@ pub fn routes(state: RunsState) -> Router {
         .route("/runs/{id}/logs", get(get_logs))
         .route("/runs/{id}/definition", get(get_definition))
         .route("/preview", post(preview::preview))
+        .route("/fields", post(fields::fields))
         .route("/runs/{id}/events", get(events::events))
         .with_state(state)
 }

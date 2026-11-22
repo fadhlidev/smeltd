@@ -2,6 +2,7 @@
 //! runs are awaited through the shared [`Runs`].
 
 mod events;
+mod fields;
 mod history;
 mod live;
 mod manage;
