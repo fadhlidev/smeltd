@@ -16,12 +16,17 @@ pub struct Summary {
     pub name: String,
     /// `"pipeline"` or `"workflow"`.
     pub kind: String,
-    /// `running`, `cancelling` (stop asked, steps still ending),
+    /// `queued` (waiting for a free slot), `running`, `cancelling` (stop
+    /// asked, steps still ending),
     /// `succeeded`, `failed`, `cancelled`, or `error` (the engine couldn't
     /// run it; see `error`).
     pub status: String,
-    /// Start time, RFC 3339 UTC.
+    /// Time the run was accepted, RFC 3339 UTC.
     pub started_at: String,
+    /// How long it waited for a free slot; absent while queued and when
+    /// it never waited.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queued_ms: Option<u64>,
     /// End time, RFC 3339 UTC; absent while running.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub finished_at: Option<String>,
@@ -51,6 +56,7 @@ pub fn summary(run: &Run) -> Summary {
     let state = run.current();
     let (status, finished_at, duration_ms) = match &state {
         RunState::Running if run.cancel.is_cancelled() => ("cancelling", None, None),
+        RunState::Running if !run.running() => ("queued", None, None),
         RunState::Running => ("running", None, None),
         RunState::Done(o) => {
             let (status, took) = match &o.report {
@@ -66,6 +72,7 @@ pub fn summary(run: &Run) -> Summary {
         kind: run.kind.into(),
         status: status.into(),
         started_at: run.started_at.clone(),
+        queued_ms: run.waited_ms.get().copied().filter(|ms| *ms > 0),
         finished_at,
         duration_ms,
     }

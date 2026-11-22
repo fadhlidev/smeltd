@@ -2,13 +2,17 @@
 //! looked up by id while and after it runs. With a [`History`], every run
 //! is also stored on disk (see [`super::history`]) and finished runs from
 //! earlier server starts are listed too.
+//!
+//! With [`Limits`], at most `concurrent` runs go at once; the others wait
+//! as `queued`, first come first served, and a full queue refuses new runs.
 
 use std::collections::{BTreeMap, HashMap};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use serde::Serialize;
-use smeltd_engine::RunReport;
-use tokio::sync::watch;
+use smeltd_engine::{RunReport, RunStatus};
+use tokio::sync::{Semaphore, watch};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
@@ -24,10 +28,36 @@ const METRICS_EVERY: std::time::Duration = std::time::Duration::from_secs(1);
 /// get the full story; older ones are read from the history.
 pub const MEMORY_KEEP: usize = 100;
 
+/// How many runs go at once and how many may wait.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    /// Runs going at the same time; 0 = no limit.
+    pub concurrent: usize,
+    /// Runs waiting for a free slot; past it new runs are refused.
+    pub queued: usize,
+}
+
+impl Default for Limits {
+    /// No limit on running runs (so nothing ever waits), 100 waiting.
+    fn default() -> Self {
+        Self {
+            concurrent: 0,
+            queued: 100,
+        }
+    }
+}
+
+/// The queue is full: the run was not accepted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct QueueFull {
+    /// Runs already waiting.
+    pub waiting: usize,
+}
+
 /// Where a run is.
 #[derive(Debug, Clone)]
 pub enum RunState {
-    /// Started, not finished.
+    /// Accepted, waiting for a free slot or going; see [`Run::running`].
     Running,
     /// Finished, one way or another.
     Done(Arc<Outcome>),
@@ -52,8 +82,10 @@ pub struct Run {
     pub name: String,
     /// `"pipeline"` or `"workflow"`.
     pub kind: &'static str,
-    /// Start time, RFC 3339 UTC.
+    /// Time it was accepted, RFC 3339 UTC.
     pub started_at: String,
+    /// Milliseconds it waited in the queue, set once it got a slot.
+    pub waited_ms: OnceLock<u64>,
     /// What it was asked with.
     pub meta: RunMeta,
     /// Stops every step of the run.
@@ -65,6 +97,11 @@ pub struct Run {
 }
 
 impl Run {
+    /// Whether the run got a slot and its steps go (or went).
+    pub fn running(&self) -> bool {
+        self.waited_ms.get().is_some()
+    }
+
     /// The state now.
     pub fn current(&self) -> RunState {
         self.state.borrow().clone()
@@ -79,6 +116,32 @@ impl Run {
             .map(|s| s.clone());
         // The sender lives in `self`, so the channel can't close here.
         state.unwrap_or_else(|_| self.current())
+    }
+}
+
+/// Closes `run` with `report`: sets its state, sends `done` to watchers
+/// and stores it (when the registry still exists).
+fn end(run: &Run, runs: &std::sync::Weak<Runs>, report: Result<RunReport, String>) {
+    let outcome = Outcome {
+        finished_at: now(),
+        report,
+    };
+    run.state.send_replace(RunState::Done(Arc::new(outcome)));
+    run.live.finish(&view::detail(run));
+    if let Some(runs) = runs.upgrade() {
+        runs.finished(run);
+    }
+}
+
+/// The report of `run` cancelled before it left the queue: no step ran.
+fn cancelled_waiting(run: &Run) -> RunReport {
+    RunReport {
+        run_id: run.id.clone(),
+        name: run.name.clone(),
+        kind: run.kind,
+        status: RunStatus::Cancelled,
+        duration_ms: 0,
+        steps: Vec::new(),
     }
 }
 
@@ -102,6 +165,12 @@ pub struct Runs {
     tasks: TaskTracker,
     /// Parent of every run's cancel token: cancelled on shutdown.
     shutdown: CancellationToken,
+    /// Free run slots; `None` = no limit.
+    slots: Option<Arc<Semaphore>>,
+    /// Most runs waiting for a slot.
+    queue_max: usize,
+    /// Runs waiting for a slot now.
+    waiting: Arc<AtomicUsize>,
 }
 
 /// Short JSON form of a run, the answer to `POST /runs`.
@@ -109,7 +178,7 @@ pub struct Runs {
 pub struct Started {
     /// Run id.
     pub run_id: String,
-    /// Always `"running"`.
+    /// `"running"`, or `"queued"` when it waits for a free slot.
     pub status: &'static str,
     /// Name of the definition.
     pub name: String,
@@ -145,6 +214,14 @@ impl Runs {
         };
         runs.prune();
         Ok(runs)
+    }
+
+    /// Lets at most `limits.concurrent` runs go at once (see [`Limits`]).
+    #[must_use]
+    pub fn with_limits(mut self, limits: Limits) -> Self {
+        self.slots = (limits.concurrent > 0).then(|| Arc::new(Semaphore::new(limits.concurrent)));
+        self.queue_max = limits.queued;
+        self
     }
 
     /// The run history, if runs are stored.
@@ -217,7 +294,27 @@ impl Runs {
 
     /// Starts `p` on its own task and returns at once. The run keeps going
     /// when the client disconnects; it stops on cancel or server shutdown.
-    pub fn start(self: &Arc<Self>, p: Prepared) -> Started {
+    ///
+    /// Without a free slot the run waits in the queue first (cancel and
+    /// stopping the server end it there too).
+    ///
+    /// # Errors
+    /// No free slot and the queue is full.
+    pub fn start(self: &Arc<Self>, p: Prepared) -> Result<Started, QueueFull> {
+        let slot = match &self.slots {
+            None => None,
+            Some(slots) => match Arc::clone(slots).try_acquire_owned() {
+                Ok(permit) => Some(Ok(permit)),
+                Err(_) => {
+                    let waiting = self.waiting.fetch_add(1, Ordering::SeqCst);
+                    if waiting >= self.queue_max {
+                        self.waiting.fetch_sub(1, Ordering::SeqCst);
+                        return Err(QueueFull { waiting });
+                    }
+                    Some(Err(Arc::clone(slots)))
+                }
+            },
+        };
         let Prepared {
             ready,
             ctx,
@@ -230,6 +327,7 @@ impl Runs {
             name: ready.name().to_owned(),
             kind: ready.kind(),
             started_at: now(),
+            waited_ms: OnceLock::new(),
             meta,
             cancel: self.shutdown.child_token(),
             state: watch::Sender::new(RunState::Running),
@@ -241,17 +339,42 @@ impl Runs {
                 Err(e) => tracing::warn!(run_id = %run.id, error = %e, "can't store the run"),
             }
         }
+        let queued = matches!(slot, Some(Err(_)));
+        if !queued {
+            let _ = run.waited_ms.set(0);
+        }
         self.lock().insert(run.id.clone(), Arc::clone(&run));
         let started = Started {
             run_id: run.id.clone(),
-            status: "running",
+            status: if queued { "queued" } else { "running" },
             name: run.name.clone(),
             kind: run.kind,
             started_at: run.started_at.clone(),
         };
         // Weak: a finished run must not keep a dropped registry alive.
         let runs = Arc::downgrade(self);
+        let waiting = Arc::clone(&self.waiting);
         self.tasks.spawn(async move {
+            // Held until the run ends, so the next one in line can go.
+            let _slot = match slot {
+                Some(Err(slots)) => {
+                    let since = std::time::Instant::now();
+                    let got = tokio::select! {
+                        p = slots.acquire_owned() => p.ok(),
+                        () = run.cancel.cancelled() => None,
+                    };
+                    waiting.fetch_sub(1, Ordering::SeqCst);
+                    let Some(permit) = got else {
+                        end(&run, &runs, Ok(cancelled_waiting(&run)));
+                        return;
+                    };
+                    let ms = u64::try_from(since.elapsed().as_millis()).unwrap_or(u64::MAX);
+                    let _ = run.waited_ms.set(ms);
+                    Some(permit)
+                }
+                Some(Ok(permit)) => Some(permit),
+                None => None,
+            };
             let _logs = logs::register(&run.id, &run.live);
             let going = ready.run_observed(&registry, &ctx, &run.cancel, &*run.live);
             tokio::pin!(going);
@@ -264,17 +387,9 @@ impl Runs {
                 }
             };
             run.live.metrics();
-            let outcome = Outcome {
-                finished_at: now(),
-                report: report.map_err(|e| e.to_string()),
-            };
-            run.state.send_replace(RunState::Done(Arc::new(outcome)));
-            run.live.finish(&view::detail(&run));
-            if let Some(runs) = runs.upgrade() {
-                runs.finished(&run);
-            }
+            end(&run, &runs, report.map_err(|e| e.to_string()));
         });
-        started
+        Ok(started)
     }
 
     /// A token cancelled on shutdown, for work that isn't a run (e.g. a

@@ -298,6 +298,13 @@ pub enum Command {
         /// them however old).
         #[arg(long, env = "SMELTD_RUNS_MAX_AGE_DAYS", default_value_t = 30)]
         runs_max_age_days: u32,
+        /// Runs going at the same time; more wait in a queue (0 = no limit).
+        #[arg(long, env = "SMELTD_MAX_RUNS", default_value_t = 0)]
+        max_runs: usize,
+        /// Runs that may wait for a free slot; past it new runs are
+        /// refused with 429.
+        #[arg(long, env = "SMELTD_MAX_QUEUED_RUNS", default_value_t = 100)]
+        max_queued_runs: usize,
     },
 }
 

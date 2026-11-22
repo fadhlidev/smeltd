@@ -83,13 +83,14 @@ fn load_skips_what_isnt_a_run() {
 #[test]
 fn cut_off_runs_become_errors() {
     let h = History::new(&temp_dir("hist-cut"));
-    let (a, b) = (id_at(1), id_at(2));
+    let (a, b, c) = (id_at(1), id_at(2), id_at(3));
+    h.start(&c, "", &run(&c, "queued")).expect("start").close();
     h.start(&a, "", &run(&a, "running")).expect("start").close();
     h.start(&b, "", &run(&b, "cancelling"))
         .expect("start")
         .close();
     let all = h.load().expect("load");
-    for id in [&a, &b] {
+    for id in [&a, &b, &c] {
         assert_eq!(all[id].status, "error");
         let d = h.detail(id).expect("detail");
         assert_eq!(d["status"], "error");

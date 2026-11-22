@@ -6,6 +6,7 @@ mod history;
 mod live;
 mod manage;
 mod preview;
+mod queue;
 mod start;
 
 use std::path::{Path, PathBuf};

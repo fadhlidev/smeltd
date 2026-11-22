@@ -87,6 +87,8 @@ pub async fn dispatch(
             git,
             runs_keep,
             runs_max_age_days,
+            max_runs,
+            max_queued_runs,
         } => {
             let secrets = store.clone();
             let cfg = smeltd_server::ServerConfig {
@@ -97,6 +99,10 @@ pub async fn dispatch(
                 retention: smeltd_server::runs::Retention {
                     keep: runs_keep,
                     max_age_days: runs_max_age_days,
+                },
+                limits: smeltd_server::runs::Limits {
+                    concurrent: max_runs,
+                    queued: max_queued_runs,
                 },
             };
             match smeltd_server::serve(cfg).await {
@@ -252,6 +258,8 @@ mod tests {
             git: "git".into(),
             runs_keep: 1000,
             runs_max_age_days: 30,
+            max_runs: 0,
+            max_queued_runs: 100,
         };
         let (r, _, err) = capture(serve(dir.clone())).await;
         let e = r.expect_err("bad project file");

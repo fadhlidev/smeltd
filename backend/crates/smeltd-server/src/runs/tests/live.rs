@@ -134,6 +134,7 @@ async fn metrics_then_done() {
             kind: "pipeline".into(),
             status: "succeeded".into(),
             started_at: "t0".into(),
+            queued_ms: None,
             finished_at: Some("t1".into()),
             duration_ms: Some(1),
         },

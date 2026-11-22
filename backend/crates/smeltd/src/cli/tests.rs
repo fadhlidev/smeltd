@@ -190,6 +190,15 @@ fn parses_serve() {
         }
     ));
     assert!(parse(&["serve", "--runs-keep", "-1"]).is_err());
+    let cli = parse(&["serve", "--max-runs", "2", "--max-queued-runs", "7"]).expect("parse");
+    assert!(matches!(
+        cli.command,
+        Command::Serve {
+            max_runs: 2,
+            max_queued_runs: 7,
+            ..
+        }
+    ));
     assert!(parse(&["serve", "--bind", "not-an-addr"]).is_err());
 }
 

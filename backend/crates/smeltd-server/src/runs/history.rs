@@ -162,7 +162,10 @@ impl History {
     fn read_summary(&self, id: &str) -> std::io::Result<Summary> {
         let path = self.run_dir(id).join("run.json");
         let mut v: Value = serde_json::from_slice(&std::fs::read(&path)?)?;
-        if matches!(v["status"].as_str(), Some("running" | "cancelling")) {
+        if matches!(
+            v["status"].as_str(),
+            Some("queued" | "running" | "cancelling")
+        ) {
             v["status"] = "error".into();
             v["error"] = CUT_OFF.into();
             write_atomic(&path, &serde_json::to_vec(&v)?)?;

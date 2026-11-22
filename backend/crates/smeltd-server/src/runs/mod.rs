@@ -50,7 +50,7 @@ pub use history::{History, Retention};
 pub use live::{Event, LogLine, NodeMetrics};
 pub use logs::{RunLogs, layer as log_layer};
 pub use preview::{Column, PreviewAnswer, PreviewBody};
-pub use registry::{Found, MEMORY_KEEP, Outcome, Run, RunState, Runs, Started};
+pub use registry::{Found, Limits, MEMORY_KEEP, Outcome, QueueFull, Run, RunState, Runs, Started};
 pub use request::{RunMeta, RunRequest};
 pub use view::{Detail, Summary};
 
@@ -73,13 +73,21 @@ pub struct RunsState {
     pub runs: Arc<Runs>,
 }
 
-/// `POST /runs`: checks and starts a run; 202 with its id.
+/// `POST /runs`: checks and starts a run (or queues it); 202 with its id.
+/// A full queue is a 429 `queue_full`.
 async fn create_run(
     State(st): State<RunsState>,
     Json(req): Json<RunRequest>,
 ) -> Result<(StatusCode, Json<Started>), ApiError> {
     let prepared = request::prepare(&req, &st.files, &st.secrets, &st.project.dir).await?;
-    Ok((StatusCode::ACCEPTED, Json(st.runs.start(prepared))))
+    let started = st.runs.start(prepared).map_err(|full| {
+        let msg = match full.waiting {
+            0 => "No run may wait for a free slot; try again once a run has finished.".to_owned(),
+            n => format!("The run queue is full ({n} waiting); try again once a run has finished."),
+        };
+        request::api_error(StatusCode::TOO_MANY_REQUESTS, "queue_full", msg)
+    })?;
+    Ok((StatusCode::ACCEPTED, Json(started)))
 }
 
 /// Query of `GET /runs`.

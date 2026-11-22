@@ -130,6 +130,7 @@ fn engine_errors_show_as_error() {
         name: "p".into(),
         kind: "pipeline",
         started_at: "t0".into(),
+        waited_ms: std::sync::OnceLock::from(0),
         meta: crate::runs::RunMeta::default(),
         cancel: CancellationToken::new(),
         state: watch::Sender::new(RunState::Done(Arc::new(Outcome {
