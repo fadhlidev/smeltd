@@ -18,10 +18,13 @@ import {
 } from "@/components/ui/sidebar";
 
 import { NAV_ITEMS, isActive } from "./nav";
+import { PaletteButton } from "./palette-button";
+import { ThemeMenu } from "./theme-menu";
 
 /**
- * Studio's left navigation: product name, the top-level areas (current one
- * highlighted) and a footer slot (the engine status). Collapses to icons.
+ * Studio's left navigation: product name, search (the command palette), the
+ * top-level areas (current one highlighted), then the theme menu and a footer
+ * slot (the engine status). Collapses to icons.
  */
 export function AppSidebar({ footer }: { footer?: ReactNode }) {
   const pathname = usePathname();
@@ -38,6 +41,9 @@ export function AppSidebar({ footer }: { footer?: ReactNode }) {
                 <span className="font-semibold">Smeltd Studio</span>
               </Link>
             </SidebarMenuButton>
+          </SidebarMenuItem>
+          <SidebarMenuItem>
+            <PaletteButton />
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarHeader>
@@ -59,7 +65,14 @@ export function AppSidebar({ footer }: { footer?: ReactNode }) {
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
-      {footer ? <SidebarFooter>{footer}</SidebarFooter> : null}
+      <SidebarFooter>
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <ThemeMenu />
+          </SidebarMenuItem>
+        </SidebarMenu>
+        {footer}
+      </SidebarFooter>
       <SidebarRail />
     </Sidebar>
   );

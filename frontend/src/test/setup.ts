@@ -3,7 +3,10 @@
  * `expect`, and unmounts rendered trees after each test (Vitest globals are off, so
  * Testing Library can't register its own auto-cleanup). Also gives jsdom the
  * `matchMedia` it lacks (next-themes and shadcn's sidebar read it), always
- * answering "no match" (desktop width, no OS dark-mode preference).
+ * answering "no match" (desktop width, no OS dark-mode preference). Also stubs
+ * `ResizeObserver` and `Element.scrollIntoView`, which cmdk (the command
+ * palette) calls and jsdom doesn't implement; layout never happens in jsdom, so
+ * doing nothing is the faithful answer.
  */
 import "@testing-library/jest-dom/vitest";
 
@@ -26,3 +29,15 @@ Object.defineProperty(window, "matchMedia", {
       dispatchEvent: () => false,
     }) as MediaQueryList,
 });
+
+/** Layout-free `ResizeObserver`: jsdom never resizes anything, so it never fires. */
+class NoopResizeObserver {
+  /** Starts watching an element; nothing to do without layout. */
+  observe() {}
+  /** Stops watching an element. */
+  unobserve() {}
+  /** Stops watching everything. */
+  disconnect() {}
+}
+globalThis.ResizeObserver ??= NoopResizeObserver;
+Element.prototype.scrollIntoView ??= () => {};

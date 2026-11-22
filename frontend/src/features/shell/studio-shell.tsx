@@ -3,16 +3,19 @@ import type { ReactNode } from "react";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 
 import { AppSidebar } from "./app-sidebar";
+import { CommandPalette } from "./command-palette";
 
 /**
  * The frame around every Studio page: sidebar on the left, a top bar with the
  * sidebar toggle and the page's title and primary action, content below.
+ * The command palette (⌘K) is mounted here so it works on every page.
  */
 export function StudioShell({ sidebarFooter, children }: { sidebarFooter?: ReactNode; children: ReactNode }) {
   return (
     <SidebarProvider>
       <AppSidebar footer={sidebarFooter} />
       <SidebarInset>{children}</SidebarInset>
+      <CommandPalette />
     </SidebarProvider>
   );
 }

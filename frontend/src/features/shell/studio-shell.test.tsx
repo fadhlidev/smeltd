@@ -2,7 +2,7 @@ import { fireEvent, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const pathname = vi.hoisted(() => ({ value: "/runs/7" }));
-vi.mock("next/navigation", () => ({ usePathname: () => pathname.value }));
+vi.mock("next/navigation", () => ({ usePathname: () => pathname.value, useRouter: () => ({ push: vi.fn() }) }));
 
 import { PageHeader, StudioShell } from "@/features/shell";
 
@@ -29,13 +29,24 @@ describe("StudioShell", () => {
     expect(screen.getByText("page body")).toBeInTheDocument();
   });
 
-  it("leaves out the footer when none is given", () => {
+  it("offers search and the theme menu in the sidebar", () => {
+    renderWithUi(
+      <StudioShell>
+        <p>page body</p>
+      </StudioShell>,
+    );
+    expect(screen.getByRole("button", { name: "Search" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Theme" })).toBeInTheDocument();
+  });
+
+  it("keeps only the theme menu in the footer when no footer is given", () => {
     const { container } = renderWithUi(
       <StudioShell>
         <p>page body</p>
       </StudioShell>,
     );
-    expect(container.querySelector('[data-sidebar="footer"]')).toBeNull();
+    const footer = container.querySelector('[data-sidebar="footer"]');
+    expect(footer?.textContent).toBe("Theme");
   });
 });
 

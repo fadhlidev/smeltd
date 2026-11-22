@@ -1,7 +1,7 @@
 import { screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("next/navigation", () => ({ usePathname: () => "/schedules" }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/schedules", useRouter: () => ({ push: () => {} }) }));
 
 import { SectionPage, StudioShell } from "@/features/shell";
 
