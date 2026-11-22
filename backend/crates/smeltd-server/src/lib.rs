@@ -11,6 +11,7 @@
 //! Errors from every route go through [`error::ApiError`].
 
 pub mod catalog;
+pub mod connections;
 pub mod definitions;
 pub mod error;
 pub mod files;
@@ -77,12 +78,15 @@ pub fn router(
         .merge(project::routes(Arc::clone(&project)))
         .merge(files::routes(Arc::clone(&files)))
         .merge(git::routes(git))
-        .merge(runs::routes(runs::RunsState {
-            secrets,
-            project,
-            files,
-            runs,
-        }));
+        .merge({
+            let state = runs::RunsState {
+                secrets,
+                project,
+                files,
+                runs,
+            };
+            connections::routes(state.clone()).merge(runs::routes(state))
+        });
 
     Router::new()
         .merge(system::root_routes())

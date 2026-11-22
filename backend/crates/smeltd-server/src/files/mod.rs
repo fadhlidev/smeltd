@@ -106,6 +106,50 @@ impl Files {
         let path = RelPath::parse(raw)?;
         self.run(false, move |s| s.read_opt(&path)).await
     }
+
+    /// Every file and folder of the project, like `GET /files`.
+    pub(crate) async fn entries(self: &Arc<Self>) -> Result<Vec<Entry>, ApiError> {
+        self.run(false, |s| s.list()).await
+    }
+
+    /// Content of the project file `raw` and its ETag text, like
+    /// `GET /files/{path}`.
+    pub(crate) async fn read_tagged(
+        self: &Arc<Self>,
+        raw: &str,
+    ) -> Result<(Vec<u8>, String), ApiError> {
+        let path = RelPath::parse(raw)?;
+        let (bytes, _) = self.run(false, move |s| s.read(&path)).await?;
+        let tag = store::etag_text(&bytes);
+        Ok((bytes, tag))
+    }
+
+    /// Writes the project file `raw` under the rules of `PUT /files/{path}`
+    /// (overwriting needs `If-Match`); whether it was created and the new
+    /// ETag text.
+    pub(crate) async fn put(
+        self: &Arc<Self>,
+        raw: &str,
+        bytes: Vec<u8>,
+        pre: Precondition,
+    ) -> Result<(bool, String), ApiError> {
+        let path = RelPath::parse(raw)?;
+        let w = self
+            .run(true, move |s| s.write(&path, &bytes, &pre))
+            .await?;
+        Ok((w.created, w.etag_text))
+    }
+
+    /// Deletes the project file `raw` under the rules of
+    /// `DELETE /files/{path}` (needs `If-Match`).
+    pub(crate) async fn remove(
+        self: &Arc<Self>,
+        raw: &str,
+        pre: Precondition,
+    ) -> Result<(), ApiError> {
+        let path = RelPath::parse(raw)?;
+        self.run(true, move |s| s.delete(&path, &pre, false)).await
+    }
 }
 
 /// Unified diff of `old` to `new` for the project file `path`, the format
@@ -122,7 +166,7 @@ pub(crate) fn check_path(raw: &str) -> Result<(), ApiError> {
 /// Reads `If-Match` and `If-None-Match`. Malformed entries in the lists
 /// match nothing (the `headers` crate parses leniently), so a garbled
 /// `If-Match` fails the change with 412 instead of letting it through.
-fn precondition(headers: &HeaderMap) -> Precondition {
+pub(crate) fn precondition(headers: &HeaderMap) -> Precondition {
     Precondition {
         if_match: headers.typed_get(),
         if_none_match: headers.typed_get(),

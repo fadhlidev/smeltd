@@ -106,6 +106,16 @@ impl Dialect {
         }
     }
 
+    /// Query reading the first `limit` rows of `table` (already quoted,
+    /// see [`Self::table`]) in the order the database keeps them: for a
+    /// quick look at a table, where any rows will do.
+    pub fn select_first(self, table: &str, limit: u64) -> String {
+        match self {
+            Self::Sqlserver => format!("SELECT TOP ({limit}) * FROM {table}"),
+            _ => format!("SELECT * FROM {table} LIMIT {limit}"),
+        }
+    }
+
     /// One-row statement inserting `columns` into `table` (already
     /// quoted, see [`Self::table`]), or updating the other columns of the
     /// row with the same `keys`. Values are parameters 1.. in `columns`

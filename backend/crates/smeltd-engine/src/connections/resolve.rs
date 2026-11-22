@@ -104,6 +104,30 @@ fn read(
         }
         out
     })?;
+    fill(name, map, project, at, lookup)
+}
+
+/// The connection `name` written as `map` (a file's keys, or a draft not
+/// saved yet): references filled in by `lookup`, its name set, a relative
+/// SQLite file made absolute from `project`.
+///
+/// # Errors
+/// A reference without a value, at the step's `connection` key.
+pub(crate) fn fill(
+    name: &str,
+    map: BTreeMap<String, Value>,
+    project: &Path,
+    at: &At<'_>,
+    lookup: &mut dyn FnMut(Ref<'_>) -> Option<Value>,
+) -> Result<Value, Diagnostics> {
+    let fail = |summary: String, detail: String| {
+        Diagnostics::from(
+            Diagnostic::error(format!("{} \"{}\": {summary}", at.what, at.id))
+                .with_detail(detail)
+                .at_step(at.id)
+                .at_path(at.path.clone()),
+        )
+    };
     let e = vars::expand(&Value::Object(map.into_iter().collect()), lookup);
     if !e.missing.is_empty() {
         let mut out = Diagnostics::new();

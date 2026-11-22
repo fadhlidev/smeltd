@@ -49,8 +49,10 @@ use crate::project::Project;
 pub use history::{History, Retention};
 pub use live::{Event, LogLine, NodeMetrics};
 pub use logs::{RunLogs, layer as log_layer};
+pub(crate) use preview::preview as preview_node;
 pub use preview::{Column, PreviewAnswer, PreviewBody};
 pub use registry::{Found, Limits, MEMORY_KEEP, Outcome, QueueFull, Run, RunState, Runs, Started};
+pub(crate) use request::context as run_context;
 pub use request::{RunMeta, RunRequest};
 pub use view::{Detail, Summary};
 

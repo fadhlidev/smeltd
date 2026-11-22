@@ -62,6 +62,21 @@ fn paginates() {
     );
 }
 
+/// A first look at a table: `TOP` for SQL Server, `LIMIT` elsewhere.
+#[test]
+fn selects_first_rows() {
+    let got: Vec<String> = ALL.iter().map(|d| d.select_first("t", 5)).collect();
+    assert_eq!(
+        got,
+        [
+            "SELECT * FROM t LIMIT 5",
+            "SELECT * FROM t LIMIT 5",
+            "SELECT * FROM t LIMIT 5",
+            "SELECT TOP (5) * FROM t",
+        ]
+    );
+}
+
 /// Upserts update the non-key columns.
 #[test]
 fn upserts() {

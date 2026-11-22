@@ -142,7 +142,7 @@ async fn source(
 /// Run values from the request: given params, the environment file, the
 /// process environment, secrets (store opened per request so newly stored
 /// secrets apply without a restart) and the project folder.
-async fn context(
+pub(crate) async fn context(
     req: &RunRequest,
     files: &Arc<Files>,
     secrets: &StoreLocation,
