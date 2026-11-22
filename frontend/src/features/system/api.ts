@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 
+import type { Answer } from "@/lib/smeltd/api";
 import { errorMessage, http } from "@/lib/smeltd/http";
 import { smeltdKeys } from "@/lib/smeltd/query-keys";
 
@@ -14,7 +15,7 @@ export const STATUS_REFRESH_MS = 10_000;
  */
 export async function fetchBackendStatus(signal?: AbortSignal): Promise<BackendStatus> {
   try {
-    const { data } = await http.get<{ name: string; version: string }>("/version", { signal });
+    const { data } = await http.get<Answer<"/version", "get">>("/version", { signal });
     return { ok: true, name: data.name, version: data.version };
   } catch (err) {
     return { ok: false, error: errorMessage(err) };

@@ -1,0 +1,3443 @@
+{
+  "components": {
+    "schemas": {
+      "Author": {
+        "additionalProperties": false,
+        "description": "Commit author given in `POST /git/commit`.",
+        "properties": {
+          "email": {
+            "description": "Email.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "email"
+        ],
+        "type": "object"
+      },
+      "Branch": {
+        "description": "One local branch.",
+        "properties": {
+          "current": {
+            "description": "Checked out right now.",
+            "type": "boolean"
+          },
+          "head": {
+            "description": "Commit it points at.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Short name (`main`).",
+            "type": "string"
+          },
+          "upstream": {
+            "description": "Upstream branch, when set.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "head",
+          "current"
+        ],
+        "type": "object"
+      },
+      "BranchList": {
+        "description": "Answer of `GET /git/branches` and `POST /git/branches`.",
+        "properties": {
+          "branches": {
+            "description": "Local branches, sorted by name.",
+            "items": {
+              "$ref": "#/components/schemas/Branch"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "branches"
+        ],
+        "type": "object"
+      },
+      "CatalogEntry": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/StepInfo",
+            "description": "Everything the registry knows about the type."
+          },
+          {
+            "properties": {
+              "category_label": {
+                "description": "Title of the category, as shown above the palette group.",
+                "type": "string"
+              },
+              "summary": {
+                "description": "First sentence of the description, for palette rows.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "summary",
+              "category_label"
+            ],
+            "type": "object"
+          }
+        ],
+        "description": "One catalog entry: the registry's description of a type plus its\none-line summary and category title."
+      },
+      "Category": {
+        "description": "Palette group of a node or task type.",
+        "enum": [
+          "input",
+          "output",
+          "transform",
+          "flow",
+          "join",
+          "lookup",
+          "statistics",
+          "scripting",
+          "workflow",
+          "general",
+          "conditions",
+          "mail",
+          "utility"
+        ],
+        "type": "string"
+      },
+      "Change": {
+        "description": "One changed path, as `git status` shows it.",
+        "properties": {
+          "path": {
+            "description": "Project-relative path.",
+            "type": "string"
+          },
+          "staged": {
+            "description": "Change staged in the index against `HEAD`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "unstaged": {
+            "description": "Change in the working tree against the index (`added` = untracked).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
+      "Column": {
+        "description": "One field of the previewed records.",
+        "properties": {
+          "name": {
+            "description": "Field name.",
+            "type": "string"
+          },
+          "nullable": {
+            "description": "Whether it may be null.",
+            "type": "boolean"
+          },
+          "type": {
+            "description": "Its type, e.g. `Int64`, `Utf8`, `Timestamp(Microsecond, None)`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "nullable"
+        ],
+        "type": "object"
+      },
+      "ColumnEntry": {
+        "description": "One column in [`TableEntry`].",
+        "properties": {
+          "database_type": {
+            "description": "The database's own type name.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Column name.",
+            "type": "string"
+          },
+          "type": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ValueType",
+                "description": "The record type it reads as; `null` when it can't be read."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "database_type"
+        ],
+        "type": "object"
+      },
+      "Commit": {
+        "description": "One commit of the log.",
+        "properties": {
+          "author": {
+            "description": "Author name.",
+            "type": "string"
+          },
+          "email": {
+            "description": "Author email.",
+            "type": "string"
+          },
+          "id": {
+            "description": "Full commit id.",
+            "type": "string"
+          },
+          "summary": {
+            "description": "First line of the message.",
+            "type": "string"
+          },
+          "time": {
+            "description": "Author time, RFC 3339 UTC.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "summary",
+          "author",
+          "email",
+          "time"
+        ],
+        "type": "object"
+      },
+      "CommitBody": {
+        "additionalProperties": false,
+        "description": "Body of `POST /git/commit`.",
+        "properties": {
+          "author": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Author",
+                "description": "Author and committer; the repository's git config when absent."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "description": "Commit message.",
+            "type": "string"
+          },
+          "paths": {
+            "description": "Project-relative paths to commit; every changed path when absent.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "type": "object"
+      },
+      "CommitLog": {
+        "description": "Answer of `GET /git/log`.",
+        "properties": {
+          "commits": {
+            "description": "Commits on `HEAD`, newest first.",
+            "items": {
+              "$ref": "#/components/schemas/Commit"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "commits"
+        ],
+        "type": "object"
+      },
+      "Committed": {
+        "description": "Answer of `POST /git/commit`.",
+        "properties": {
+          "commit": {
+            "description": "Id of the new commit.",
+            "type": "string"
+          },
+          "paths": {
+            "description": "Project-relative paths it holds.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "commit",
+          "paths"
+        ],
+        "type": "object"
+      },
+      "Connection": {
+        "description": "Answer of `GET /connections/{name}`.",
+        "properties": {
+          "etag": {
+            "description": "ETag of the file; send it as `If-Match` to save or delete.",
+            "type": "string"
+          },
+          "keys": {
+            "description": "Its keys as the file holds them; `null` when the file can't be read.",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "Connection name.",
+            "type": "string"
+          },
+          "problems": {
+            "$ref": "#/components/schemas/Diagnostics",
+            "description": "Every problem; empty when it can be saved as is."
+          }
+        },
+        "required": [
+          "name",
+          "etag",
+          "problems"
+        ],
+        "type": "object"
+      },
+      "ConnectionList": {
+        "description": "Answer of `GET /connections`.",
+        "properties": {
+          "connections": {
+            "description": "Every connection file, by name.",
+            "items": {
+              "$ref": "#/components/schemas/ConnectionSummary"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "connections"
+        ],
+        "type": "object"
+      },
+      "ConnectionSummary": {
+        "description": "One row of `GET /connections`.",
+        "properties": {
+          "name": {
+            "description": "Connection name (its file is `connections/<name>.yaml`).",
+            "type": "string"
+          },
+          "ok": {
+            "description": "The file has no problems.",
+            "type": "boolean"
+          },
+          "type": {
+            "description": "Its `type` key, when the file can be read.",
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "ok"
+        ],
+        "type": "object"
+      },
+      "ConnectionTest": {
+        "description": "Answer of `POST /connections/test`.",
+        "properties": {
+          "error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Diagnostic",
+                "description": "Why it couldn't be reached (secrets hidden), when it didn't."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ok": {
+            "description": "The database answered.",
+            "type": "boolean"
+          },
+          "version": {
+            "description": "Its version, when it answered.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "type": "object"
+      },
+      "Detail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Summary",
+            "description": "Same fields as in the list."
+          },
+          {
+            "$ref": "#/components/schemas/RunMeta",
+            "description": "What it was asked with: `path`, `env`, `params`."
+          },
+          {
+            "properties": {
+              "error": {
+                "description": "Why the run failed or couldn't run, worded for the user.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "steps": {
+                "description": "One entry per node or task once finished; empty while running.",
+                "items": {
+                  "$ref": "#/components/schemas/StepReport"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "steps"
+            ],
+            "type": "object"
+          }
+        ],
+        "description": "A run with what every step did."
+      },
+      "Diagnostic": {
+        "description": "One problem: severity, plain summary, optional technical detail, location.",
+        "properties": {
+          "detail": {
+            "description": "Technical cause (raw library message, expected type...), for debugging.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "location": {
+            "$ref": "#/components/schemas/Location",
+            "description": "Where the problem is."
+          },
+          "severity": {
+            "$ref": "#/components/schemas/Severity",
+            "description": "Whether this blocks a run."
+          },
+          "summary": {
+            "description": "One short sentence in the user's terms. Safe to show as-is.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "severity",
+          "summary"
+        ],
+        "type": "object"
+      },
+      "Diagnostics": {
+        "description": "Every problem found in one definition, in the order they were found.",
+        "items": {
+          "$ref": "#/components/schemas/Diagnostic"
+        },
+        "type": "array"
+      },
+      "Entry": {
+        "description": "One file or folder in the project tree.",
+        "properties": {
+          "kind": {
+            "description": "`file` or `folder`.",
+            "type": "string"
+          },
+          "path": {
+            "description": "Project-relative path.",
+            "type": "string"
+          },
+          "size": {
+            "description": "Size in bytes (files only).",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "path",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "Environment": {
+        "description": "Answer of `GET /environments/{name}`.",
+        "properties": {
+          "etag": {
+            "description": "ETag of the file; send it as `If-Match` to save or delete.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Environment name.",
+            "type": "string"
+          },
+          "problems": {
+            "$ref": "#/components/schemas/Diagnostics",
+            "description": "What is wrong with the file, with lines."
+          },
+          "vars": {
+            "description": "Variable names and values; `null` when the file can't be read.",
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "etag",
+          "problems"
+        ],
+        "type": "object"
+      },
+      "EnvironmentList": {
+        "description": "Answer of `GET /environments`.",
+        "properties": {
+          "environments": {
+            "description": "Environment names, sorted.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "environments"
+        ],
+        "type": "object"
+      },
+      "FieldsAnswer": {
+        "description": "Answer of `POST /fields`. A node failing is still a 200 with `error`.",
+        "properties": {
+          "error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Diagnostic",
+                "description": "The first problem of a node that failed."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fields": {
+            "description": "Its fields in order; empty when not `known`.",
+            "items": {
+              "$ref": "#/components/schemas/Column"
+            },
+            "type": "array"
+          },
+          "known": {
+            "description": "Whether a batch came, so `fields` is what the node sends.",
+            "type": "boolean"
+          },
+          "node": {
+            "description": "The node asked about.",
+            "type": "string"
+          },
+          "steps": {
+            "description": "What the node and those feeding it did.",
+            "items": {
+              "$ref": "#/components/schemas/StepReport"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "node",
+          "known",
+          "fields",
+          "steps"
+        ],
+        "type": "object"
+      },
+      "FieldsBody": {
+        "additionalProperties": false,
+        "description": "Body of `POST /fields`: what to load, like `POST /preview`, without a\nrecord limit.",
+        "properties": {
+          "definition": {
+            "description": "YAML of an unsaved pipeline (a Studio draft).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "env": {
+            "description": "Environment (`env/<NAME>.yaml`).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "errors": {
+            "description": "The fields of the records the node rejects instead.",
+            "type": "boolean"
+          },
+          "node": {
+            "description": "Id of the node whose output fields are wanted.",
+            "type": "string"
+          },
+          "params": {
+            "description": "Values for `${NAME}`.",
+            "type": "object"
+          },
+          "path": {
+            "description": "Project-relative pipeline file.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "port": {
+            "description": "Output port, for nodes with several outputs.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "node"
+        ],
+        "type": "object"
+      },
+      "FileDiff": {
+        "description": "Answer of a diff.",
+        "properties": {
+          "diff": {
+            "description": "Unified diff, empty when both sides are equal.",
+            "type": "string"
+          },
+          "path": {
+            "description": "Project-relative path.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "diff"
+        ],
+        "type": "object"
+      },
+      "FileTree": {
+        "description": "Answer of `GET /files`.",
+        "properties": {
+          "files": {
+            "description": "Every file and folder, sorted by path.",
+            "items": {
+              "$ref": "#/components/schemas/Entry"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "type": "object"
+      },
+      "Location": {
+        "description": "Where a problem is. Every part is optional: fill in what is known.",
+        "properties": {
+          "column": {
+            "description": "1-based column in the source file.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "line": {
+            "description": "1-based line in the source file.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "path": {
+            "description": "Key path inside the file, e.g. `links[2].port`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "step": {
+            "description": "Id of the node or task involved, so Studio can badge it on the canvas.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "LogLine": {
+        "description": "One log line of a run.",
+        "properties": {
+          "fields": {
+            "description": "Other fields of the line.",
+            "type": "object"
+          },
+          "level": {
+            "description": "`ERROR`, `WARN`, `INFO`, `DEBUG` or `TRACE`.",
+            "type": "string"
+          },
+          "message": {
+            "description": "The message.",
+            "type": "string"
+          },
+          "step": {
+            "description": "Step that wrote it, if any.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "time": {
+            "description": "When it was written, RFC 3339 UTC.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "time",
+          "level",
+          "message"
+        ],
+        "type": "object"
+      },
+      "Move": {
+        "additionalProperties": false,
+        "description": "Body of `PATCH /files/{path}`.",
+        "properties": {
+          "to": {
+            "description": "New project-relative path.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "to"
+        ],
+        "type": "object"
+      },
+      "Moved": {
+        "description": "Answer of `PATCH /files/{path}`.",
+        "properties": {
+          "from": {
+            "description": "Old project-relative path.",
+            "type": "string"
+          },
+          "to": {
+            "description": "New project-relative path.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
+        "type": "object"
+      },
+      "NewBranch": {
+        "additionalProperties": false,
+        "description": "Body of `POST /git/branches`.",
+        "properties": {
+          "from": {
+            "description": "Branch or commit to start from; `HEAD` when absent.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "Branch name.",
+            "type": "string"
+          },
+          "switch": {
+            "description": "Switch to it afterwards.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "PreviewAnswer": {
+        "description": "Answer of `POST /preview`. A node failing is still a 200: `error` says\nwhy and `steps` what every node did, which is what Studio shows.",
+        "properties": {
+          "cancelled": {
+            "description": "The server stopped the preview (shutdown).",
+            "type": "boolean"
+          },
+          "columns": {
+            "description": "Fields of the records, in order. Empty when no record came.",
+            "items": {
+              "$ref": "#/components/schemas/Column"
+            },
+            "type": "array"
+          },
+          "complete": {
+            "description": "Whether the node's output ended before `limit`: `records` is all of it.",
+            "type": "boolean"
+          },
+          "error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Diagnostic",
+                "description": "The first problem of a node that failed."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "node": {
+            "description": "Previewed node.",
+            "type": "string"
+          },
+          "records": {
+            "description": "The records, one JSON object each, nulls kept.",
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "steps": {
+            "description": "What the node and those feeding it did.",
+            "items": {
+              "$ref": "#/components/schemas/StepReport"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "node",
+          "columns",
+          "records",
+          "complete",
+          "steps",
+          "cancelled"
+        ],
+        "type": "object"
+      },
+      "PreviewBody": {
+        "additionalProperties": false,
+        "description": "Body of `POST /preview`: what to load, like `POST /runs`, plus the node.",
+        "properties": {
+          "definition": {
+            "description": "YAML of an unsaved pipeline (a Studio draft).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "env": {
+            "description": "Environment (`env/<NAME>.yaml`).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "errors": {
+            "description": "Show the records the node rejects instead.",
+            "type": "boolean"
+          },
+          "limit": {
+            "description": "Most records (default 100, at most 10000).",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "node": {
+            "description": "Id of the node whose output is shown.",
+            "type": "string"
+          },
+          "params": {
+            "description": "Values for `${NAME}`.",
+            "type": "object"
+          },
+          "path": {
+            "description": "Project-relative pipeline file.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "port": {
+            "description": "Output port, for nodes with several outputs.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "node"
+        ],
+        "type": "object"
+      },
+      "Project": {
+        "description": "An opened project folder.",
+        "properties": {
+          "description": {
+            "description": "`description` in `smeltd.yaml`, if set.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "dir": {
+            "description": "Absolute path of the project folder.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Project name: `name` in `smeltd.yaml`, else the folder name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "dir"
+        ],
+        "type": "object"
+      },
+      "Retried": {
+        "description": "One failed try of a workflow task that was tried again.",
+        "properties": {
+          "attempt": {
+            "description": "Which try of its firing (or record) it was, from 1.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "duration_ms": {
+            "description": "How long the try ran.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "error": {
+            "$ref": "#/components/schemas/Diagnostic",
+            "description": "Why it failed, secret values hidden."
+          },
+          "wait_ms": {
+            "description": "Wait before the next try.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "attempt",
+          "duration_ms",
+          "wait_ms",
+          "error"
+        ],
+        "type": "object"
+      },
+      "Revision": {
+        "description": "One stored revision.",
+        "properties": {
+          "created_at": {
+            "description": "When it was recorded, RFC 3339 UTC with milliseconds.",
+            "type": "string"
+          },
+          "etag": {
+            "description": "ETag of the content (same as the file's ETag had then).",
+            "type": "string"
+          },
+          "id": {
+            "description": "Revision id (UUID v7).",
+            "type": "string"
+          },
+          "size": {
+            "description": "Size in bytes.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "created_at",
+          "size",
+          "etag"
+        ],
+        "type": "object"
+      },
+      "RevisionList": {
+        "description": "Answer of `GET /history/{path}` without `revision`.",
+        "properties": {
+          "path": {
+            "description": "Project-relative path.",
+            "type": "string"
+          },
+          "revisions": {
+            "description": "Its revisions, newest first.",
+            "items": {
+              "$ref": "#/components/schemas/Revision"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "path",
+          "revisions"
+        ],
+        "type": "object"
+      },
+      "RunMeta": {
+        "description": "What a run was asked with, kept in its history so it can be read\nback and started again. The definition text is kept apart.",
+        "properties": {
+          "env": {
+            "description": "Environment it ran with.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "params": {
+            "description": "Values given for `${NAME}`, as sent.",
+            "type": "object"
+          },
+          "path": {
+            "description": "Project file it ran, absent for an inline definition.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "timeout": {
+            "description": "Run-wide timeout it was given.",
+            "example": "5m",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "RunRequest": {
+        "additionalProperties": false,
+        "description": "What to run and with which values.",
+        "properties": {
+          "definition": {
+            "description": "YAML of a definition that isn't saved, e.g. a Studio draft. Relative\nfile names in its steps start at the project folder.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "env": {
+            "description": "Environment to use: reads `env/<NAME>.yaml` of the project.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "params": {
+            "description": "Values for `${NAME}`, like `smeltd run --param`; converted to each\nparameter's declared type.",
+            "type": "object"
+          },
+          "path": {
+            "description": "Project-relative definition file to run (e.g. `flows/a.pipeline.yaml`).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "timeout": {
+            "description": "Longest the run may take (`\"30m\"`, `\"1h 30m\"` or seconds), like\n`smeltd run --timeout`; wins over the definition's `timeout:`.",
+            "example": "5m",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "SaveConnection": {
+        "additionalProperties": false,
+        "description": "Body of `PUT /connections/{name}`.",
+        "properties": {
+          "keys": {
+            "description": "The connection's keys, as its file holds them.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "keys"
+        ],
+        "type": "object"
+      },
+      "SaveEnvironment": {
+        "additionalProperties": false,
+        "description": "Body of `PUT /environments/{name}`.",
+        "properties": {
+          "vars": {
+            "description": "Variable names and their values.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "vars"
+        ],
+        "type": "object"
+      },
+      "SavedConnection": {
+        "description": "Answer of `PUT /connections/{name}`.",
+        "properties": {
+          "etag": {
+            "description": "ETag of the new file.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Connection name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "etag"
+        ],
+        "type": "object"
+      },
+      "SavedEnvironment": {
+        "description": "Answer of `PUT /environments/{name}`.",
+        "properties": {
+          "etag": {
+            "description": "ETag of the new file.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Environment name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "etag"
+        ],
+        "type": "object"
+      },
+      "SavedSecret": {
+        "description": "Answer of `PUT /secrets/{name}`: the name only, never the value.",
+        "properties": {
+          "name": {
+            "description": "Secret name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "SecretList": {
+        "description": "Answer of `GET /secrets`.",
+        "properties": {
+          "secrets": {
+            "description": "Names of the stored secrets, sorted. Values are never sent.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "secrets"
+        ],
+        "type": "object"
+      },
+      "SetSecret": {
+        "additionalProperties": false,
+        "description": "Body of `PUT /secrets/{name}`.",
+        "properties": {
+          "value": {
+            "description": "The secret value, stored encrypted.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "type": "object"
+      },
+      "Severity": {
+        "description": "How bad a problem is. Errors block a run, warnings never do.",
+        "enum": [
+          "error",
+          "warning"
+        ],
+        "type": "string"
+      },
+      "Started": {
+        "description": "Short JSON form of a run, the answer to `POST /runs`.",
+        "properties": {
+          "kind": {
+            "description": "`\"pipeline\"` or `\"workflow\"`.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Name of the definition.",
+            "type": "string"
+          },
+          "run_id": {
+            "description": "Run id.",
+            "type": "string"
+          },
+          "started_at": {
+            "description": "Start time, RFC 3339 UTC.",
+            "type": "string"
+          },
+          "status": {
+            "description": "`\"running\"`, or `\"queued\"` when it waits for a free slot.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "status",
+          "name",
+          "kind",
+          "started_at"
+        ],
+        "type": "object"
+      },
+      "Status": {
+        "description": "Branch, position against upstream, and changed paths.",
+        "properties": {
+          "ahead": {
+            "description": "Commits on `HEAD` the upstream doesn't have.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "behind": {
+            "description": "Commits on the upstream `HEAD` doesn't have.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "branch": {
+            "description": "Current branch; `None` when `HEAD` is detached.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "changes": {
+            "description": "Changed paths, sorted.",
+            "items": {
+              "$ref": "#/components/schemas/Change"
+            },
+            "type": "array"
+          },
+          "head": {
+            "description": "Commit at `HEAD`; `None` before the first commit.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "upstream": {
+            "description": "Upstream branch (`origin/main`), when set.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "ahead",
+          "behind",
+          "changes"
+        ],
+        "type": "object"
+      },
+      "StepInfo": {
+        "description": "Everything known about one step type, ready to print or serialise.",
+        "properties": {
+          "category": {
+            "$ref": "#/components/schemas/Category",
+            "description": "Palette group."
+          },
+          "config_schema": {
+            "description": "JSON Schema (draft 2020-12) of the config keys.",
+            "type": "object"
+          },
+          "description": {
+            "description": "One-paragraph summary.",
+            "type": "string"
+          },
+          "example": {
+            "description": "YAML snippet of one step entry.",
+            "type": "string"
+          },
+          "icon": {
+            "description": "Lucide icon name in kebab-case.",
+            "type": "string"
+          },
+          "inputs": {
+            "description": "Named info inputs (nodes only).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/StepKind",
+            "description": "Node or task."
+          },
+          "outputs": {
+            "description": "Named output ports declared up front. Empty means one unnamed output,\nor ports that depend on the config (e.g. switch cases).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "single_copy": {
+            "description": "Whether `copies` above 1 is refused.",
+            "type": "boolean"
+          },
+          "type": {
+            "description": "Registry id, the `type:` value.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "type",
+          "category",
+          "icon",
+          "description",
+          "inputs",
+          "outputs",
+          "single_copy",
+          "example",
+          "config_schema"
+        ],
+        "type": "object"
+      },
+      "StepKind": {
+        "description": "Which namespace a step type lives in.",
+        "enum": [
+          "node",
+          "task"
+        ],
+        "type": "string"
+      },
+      "StepReport": {
+        "description": "What one node or task did.",
+        "properties": {
+          "duration_ms": {
+            "description": "Wall time from start to end of the step (all runs, for tasks).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Diagnostic",
+                "description": "Why the step failed, worded for the user."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "description": "Step id from the file.",
+            "type": "string"
+          },
+          "records_error": {
+            "description": "Records rejected down an error link.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "records_in": {
+            "description": "Records received.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "records_out": {
+            "description": "Records sent.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "records_per_sec": {
+            "description": "Records handled per second of the step's wall time: the busier of\nrecords in and records out + error (so sources and end nodes both\nshow a rate), one decimal. 0 when the step took no measurable time.",
+            "format": "double",
+            "type": "number"
+          },
+          "retries": {
+            "description": "Workflow tasks with `retry` only: the failed tries that were tried\nagain, oldest first, at most [`RETRIES_KEPT`] (the latest ones).",
+            "items": {
+              "$ref": "#/components/schemas/Retried"
+            },
+            "type": "array"
+          },
+          "runs": {
+            "description": "Workflow tasks only: how many times the task ran (loops and\n`for_each_record` count every run; 0 when skipped).",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/StepStatus",
+            "description": "Final state."
+          },
+          "type": {
+            "description": "Step type from the file.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "status",
+          "records_in",
+          "records_out",
+          "records_error",
+          "records_per_sec",
+          "duration_ms"
+        ],
+        "type": "object"
+      },
+      "StepStatus": {
+        "description": "Final state of one step.",
+        "enum": [
+          "succeeded",
+          "failed",
+          "cancelled",
+          "skipped"
+        ],
+        "type": "string"
+      },
+      "Summary": {
+        "description": "A run as listed: where it is and how long it took. Also read back from\nthe run history.",
+        "properties": {
+          "duration_ms": {
+            "description": "Wall time of the run; absent while running.",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "finished_at": {
+            "description": "End time, RFC 3339 UTC; absent while running.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "description": "`\"pipeline\"` or `\"workflow\"`.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Name of the definition.",
+            "type": "string"
+          },
+          "queued_ms": {
+            "description": "How long it waited for a free slot; absent while queued and when\nit never waited.",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "run_id": {
+            "description": "Run id.",
+            "type": "string"
+          },
+          "started_at": {
+            "description": "Time the run was accepted, RFC 3339 UTC.",
+            "type": "string"
+          },
+          "status": {
+            "description": "`queued` (waiting for a free slot), `running`, `cancelling` (stop\nasked, steps still ending),\n`succeeded`, `failed`, `cancelled`, or `error` (the engine couldn't\nrun it; see `error`).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "name",
+          "kind",
+          "status",
+          "started_at"
+        ],
+        "type": "object"
+      },
+      "Switch": {
+        "additionalProperties": false,
+        "description": "Body of `POST /git/switch`.",
+        "properties": {
+          "branch": {
+            "description": "Local branch to check out.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "branch"
+        ],
+        "type": "object"
+      },
+      "TableBody": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Values",
+            "description": "Where `${...}` values come from."
+          },
+          {
+            "properties": {
+              "limit": {
+                "description": "Most records (default 100, at most 10000).",
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "schema": {
+                "description": "Its schema, when not the default one.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "table": {
+                "description": "The table (or view).",
+                "type": "string"
+              }
+            },
+            "required": [
+              "table"
+            ],
+            "type": "object"
+          }
+        ],
+        "description": "Body of `POST /connections/{name}/preview`."
+      },
+      "TableEntry": {
+        "description": "One table or view in the answer of `POST /connections/{name}/tables`.",
+        "properties": {
+          "columns": {
+            "description": "Its columns, in order.",
+            "items": {
+              "$ref": "#/components/schemas/ColumnEntry"
+            },
+            "type": "array"
+          },
+          "schema": {
+            "description": "Schema holding it.",
+            "type": "string"
+          },
+          "table": {
+            "description": "Table or view name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "schema",
+          "table",
+          "columns"
+        ],
+        "type": "object"
+      },
+      "TableList": {
+        "description": "Answer of `POST /connections/{name}/tables`.",
+        "properties": {
+          "connection": {
+            "description": "Connection name.",
+            "type": "string"
+          },
+          "tables": {
+            "description": "Tables and views, each with its columns.",
+            "items": {
+              "$ref": "#/components/schemas/TableEntry"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "connection",
+          "tables"
+        ],
+        "type": "object"
+      },
+      "TestBody": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Values",
+            "description": "Where `${...}` values come from."
+          },
+          {
+            "properties": {
+              "keys": {
+                "description": "The keys of an unsaved one (a Studio draft).",
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "name": {
+                "description": "A saved connection.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "type": "object"
+          }
+        ],
+        "description": "Body of `POST /connections/test`: a saved connection or a draft."
+      },
+      "Validation": {
+        "description": "Answer of `POST /validate`.",
+        "properties": {
+          "issues": {
+            "$ref": "#/components/schemas/Diagnostics",
+            "description": "Every problem, each with summary, detail and location."
+          },
+          "name": {
+            "description": "The definition's name, when it parses that far.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "valid": {
+            "description": "No errors: the definition can run (warnings don't block).",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "valid",
+          "issues"
+        ],
+        "type": "object"
+      },
+      "ValueType": {
+        "description": "Logical data type of a field. It drives conversion, formatting and validation.",
+        "enum": [
+          "string",
+          "integer",
+          "number",
+          "big_number",
+          "boolean",
+          "date",
+          "timestamp",
+          "binary",
+          "json"
+        ],
+        "type": "string"
+      },
+      "Values": {
+        "additionalProperties": false,
+        "description": "Where `${...}` values come from, as in `POST /runs`.",
+        "properties": {
+          "env": {
+            "description": "Environment (`env/<NAME>.yaml`).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "params": {
+            "description": "Values for `${NAME}`.",
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "Version": {
+        "description": "Body of `GET /version`.",
+        "properties": {
+          "name": {
+            "description": "Always `\"smeltd\"`.",
+            "type": "string"
+          },
+          "version": {
+            "description": "Version of the running binary.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "version"
+        ],
+        "type": "object"
+      },
+      "WrittenFile": {
+        "description": "Answer of a write: where, which ETag (also sent as header) and how big.",
+        "properties": {
+          "etag": {
+            "description": "ETag of the new content; send it as `If-Match` with the next change.",
+            "type": "string"
+          },
+          "path": {
+            "description": "Project-relative path written.",
+            "type": "string"
+          },
+          "size": {
+            "description": "Size of the new content in bytes.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "path",
+          "etag",
+          "size"
+        ],
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "description": "Run, edit and inspect Smeltd pipelines and workflows.",
+    "license": {
+      "identifier": "Apache-2.0",
+      "name": "Apache-2.0"
+    },
+    "title": "Smeltd API",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/v1/connections": {
+      "get": {
+        "operationId": "list_connections",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionList"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`GET /connections`: every `connections/<name>.yaml` of the project,\nby name, with its `type` (when readable) and whether it has no\nproblems.",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/api/v1/connections/test": {
+      "post": {
+        "description": "# Errors\n400 without exactly one of `name` and `keys`; 422 when the connection\ncan't be opened (bad keys, a missing value).",
+        "operationId": "test_connection",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TestBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionTest"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`POST /connections/test`: connects and asks the server's version.\nA database that can't be reached is still a 200 with `ok: false` and\nthe error, which is what Studio shows.",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/api/v1/connections/{name}": {
+      "delete": {
+        "operationId": "delete_connection",
+        "parameters": [
+          {
+            "description": "Connection name.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "ETag from the last read.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted."
+          }
+        },
+        "summary": "`DELETE /connections/{name}`: 204 once removed (its revisions stay).",
+        "tags": [
+          "connections"
+        ]
+      },
+      "get": {
+        "operationId": "get_connection",
+        "parameters": [
+          {
+            "description": "Connection name.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Connection"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`GET /connections/{name}`: its keys (`null` when the file can't be\nread), ETag and every problem (empty when it can be saved as is).",
+        "tags": [
+          "connections"
+        ]
+      },
+      "put": {
+        "operationId": "save_connection",
+        "parameters": [
+          {
+            "description": "Connection name.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "ETag from the last read; needed to replace.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveConnection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedConnection"
+                }
+              }
+            },
+            "description": "Replaced."
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedConnection"
+                }
+              }
+            },
+            "description": "Created."
+          }
+        },
+        "summary": "`PUT /connections/{name}`: checks `keys` (422 with every problem) and\nsaves them; 201 created or 200 replaced, with the new ETag.",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/api/v1/connections/{name}/preview": {
+      "post": {
+        "description": "# Errors\nThose of `POST /preview` before reading, and 422 when the connection\ncan't be opened.",
+        "operationId": "preview_table",
+        "parameters": [
+          {
+            "description": "Connection name.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TableBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviewAnswer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`POST /connections/{name}/preview`: the first records of a table, read\nby the same `table_input` node a pipeline uses, so types match a run.\nAnswers like `POST /preview` (a failing read is a 200 with `error`).",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/api/v1/connections/{name}/tables": {
+      "post": {
+        "description": "# Errors\n422 when the connection can't be opened, 502 `connection_failed` when\nthe database can't be reached or read.",
+        "operationId": "list_tables",
+        "parameters": [
+          {
+            "description": "Connection name.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Values"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          },
+          "description": "Optional; where `${...}` values come from."
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TableList"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`POST /connections/{name}/tables`: the tables and views the connection\nsees, each with its columns in order.",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/api/v1/diff/{path}": {
+      "get": {
+        "operationId": "diff_file",
+        "parameters": [
+          {
+            "description": "Project-relative path.",
+            "in": "path",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Old side: a revision id.",
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "New side: a revision id; the current file when absent.",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileDiff"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`GET /diff/{path}`: unified diff between two versions.",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/api/v1/environments": {
+      "get": {
+        "operationId": "list_environments",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvironmentList"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`GET /environments`: names of the environments, sorted.",
+        "tags": [
+          "environments"
+        ]
+      }
+    },
+    "/api/v1/environments/{name}": {
+      "delete": {
+        "operationId": "delete_environment",
+        "parameters": [
+          {
+            "description": "Environment name.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "ETag from the last read.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted."
+          }
+        },
+        "summary": "`DELETE /environments/{name}`: 204 once removed (its revisions stay).",
+        "tags": [
+          "environments"
+        ]
+      },
+      "get": {
+        "operationId": "get_environment",
+        "parameters": [
+          {
+            "description": "Environment name.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Environment"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`GET /environments/{name}`: its variables (`null` when the file can't\nbe read), ETag and problems with lines.",
+        "tags": [
+          "environments"
+        ]
+      },
+      "put": {
+        "operationId": "save_environment",
+        "parameters": [
+          {
+            "description": "Environment name.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "ETag from the last read; needed to replace.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveEnvironment"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedEnvironment"
+                }
+              }
+            },
+            "description": "Replaced."
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedEnvironment"
+                }
+              }
+            },
+            "description": "Created."
+          }
+        },
+        "summary": "`PUT /environments/{name}`: checks `vars` (422 with every problem) and\nsaves them; 201 created or 200 replaced, with the new ETag.",
+        "tags": [
+          "environments"
+        ]
+      }
+    },
+    "/api/v1/fields": {
+      "post": {
+        "description": "# Errors\nThose of `POST /preview` (400/404/422/500).",
+        "operationId": "node_fields",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FieldsBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FieldsAnswer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`POST /fields`: samples the first batch the node sends and answers its\nfields.",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/v1/files": {
+      "get": {
+        "operationId": "list_files",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileTree"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`GET /files`: the project tree.",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/api/v1/files/{path}": {
+      "delete": {
+        "operationId": "delete_file",
+        "parameters": [
+          {
+            "description": "Project-relative path.",
+            "in": "path",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "ETag from the last read; needed for files.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "Also delete a folder's files.",
+            "in": "query",
+            "name": "recursive",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted."
+          }
+        },
+        "summary": "`DELETE /files/{path}`: removes the file or folder; 204.",
+        "tags": [
+          "files"
+        ]
+      },
+      "get": {
+        "operationId": "read_file",
+        "parameters": [
+          {
+            "description": "Project-relative path.",
+            "in": "path",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "ETag from the last read.",
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "items": {
+                    "format": "int32",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The raw content, with its `ETag` header."
+          },
+          "304": {
+            "description": "Unchanged since the read with this ETag."
+          }
+        },
+        "summary": "`GET /files/{path}`: content and ETag; 304 when `If-None-Match` holds it.",
+        "tags": [
+          "files"
+        ]
+      },
+      "patch": {
+        "operationId": "move_file",
+        "parameters": [
+          {
+            "description": "Project-relative path.",
+            "in": "path",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Move"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Moved"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`PATCH /files/{path}`: renames or moves the file or folder.",
+        "tags": [
+          "files"
+        ]
+      },
+      "put": {
+        "operationId": "write_file",
+        "parameters": [
+          {
+            "description": "Project-relative path.",
+            "in": "path",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "ETag from the last read; needed to overwrite.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "`*` makes the write create-only.",
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "items": {
+                  "format": "int32",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "type": "array"
+              }
+            }
+          },
+          "description": "The new raw content.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WrittenFile"
+                }
+              }
+            },
+            "description": "Replaced."
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WrittenFile"
+                }
+              }
+            },
+            "description": "Created."
+          }
+        },
+        "summary": "`PUT /files/{path}`: saves the body.",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/api/v1/git/branches": {
+      "get": {
+        "operationId": "list_branches",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BranchList"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`GET /git/branches`.",
+        "tags": [
+          "git"
+        ]
+      },
+      "post": {
+        "operationId": "create_branch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewBranch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BranchList"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`POST /git/branches`: 201 with the branch list.",
+        "tags": [
+          "git"
+        ]
+      }
+    },
+    "/api/v1/git/commit": {
+      "post": {
+        "operationId": "git_commit",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommitBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Committed"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`POST /git/commit`: stages the paths (adds, edits and deletions) and\ncommits only them; 201 with the new commit id.",
+        "tags": [
+          "git"
+        ]
+      }
+    },
+    "/api/v1/git/diff/{path}": {
+      "get": {
+        "operationId": "git_diff",
+        "parameters": [
+          {
+            "description": "Project-relative path.",
+            "in": "path",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileDiff"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`GET /git/diff/{path}`: `HEAD` to working file; an added or deleted file\ndiffs against empty.",
+        "tags": [
+          "git"
+        ]
+      }
+    },
+    "/api/v1/git/log": {
+      "get": {
+        "operationId": "git_log",
+        "parameters": [
+          {
+            "description": "How many commits, newest first.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommitLog"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`GET /git/log`.",
+        "tags": [
+          "git"
+        ]
+      }
+    },
+    "/api/v1/git/pull": {
+      "post": {
+        "operationId": "git_pull",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`POST /git/pull`: fast-forward from the upstream; the new status.",
+        "tags": [
+          "git"
+        ]
+      }
+    },
+    "/api/v1/git/push": {
+      "post": {
+        "operationId": "git_push",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`POST /git/push`: the current branch to its upstream; the new status.",
+        "tags": [
+          "git"
+        ]
+      }
+    },
+    "/api/v1/git/status": {
+      "get": {
+        "operationId": "git_status",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`GET /git/status`.",
+        "tags": [
+          "git"
+        ]
+      }
+    },
+    "/api/v1/git/switch": {
+      "post": {
+        "operationId": "git_switch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Switch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`POST /git/switch`: git refuses when local changes would be lost (409);\nthe new status.",
+        "tags": [
+          "git"
+        ]
+      }
+    },
+    "/api/v1/history/{path}": {
+      "get": {
+        "operationId": "file_history",
+        "parameters": [
+          {
+            "description": "Project-relative path (also of a deleted file).",
+            "in": "path",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Revision id.",
+            "in": "query",
+            "name": "revision",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevisionList"
+                }
+              },
+              "application/octet-stream": {
+                "schema": {
+                  "items": {
+                    "format": "int32",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The revision list, or with `revision` that revision's raw content."
+          }
+        },
+        "summary": "`GET /history/{path}`: revision list, or one revision's content.",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/api/v1/nodes": {
+      "get": {
+        "operationId": "list_nodes",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CatalogEntry"
+                  },
+                  "type": "array"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`GET /nodes`.",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
+    "/api/v1/nodes/{type}": {
+      "get": {
+        "operationId": "get_node",
+        "parameters": [
+          {
+            "description": "Node type id.",
+            "in": "path",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogEntry"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`GET /nodes/{type}`.",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
+    "/api/v1/preview": {
+      "post": {
+        "description": "# Errors\nThose of `POST /runs` before running (400/404/422/500), 422 when the\ndefinition is a workflow or the node or port doesn't exist.",
+        "operationId": "preview_node",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviewAnswer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`POST /preview`: runs the part of the pipeline that feeds `node` until\nit has `limit` records. Stops when the client goes away.",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/v1/project": {
+      "get": {
+        "operationId": "get_project",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Describes the open project; Studio shows it in its header.",
+        "tags": [
+          "project"
+        ]
+      }
+    },
+    "/api/v1/restore/{path}": {
+      "post": {
+        "operationId": "restore_file",
+        "parameters": [
+          {
+            "description": "Project-relative path.",
+            "in": "path",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "ETag from the last read; needed to overwrite.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "Revision id.",
+            "in": "query",
+            "name": "revision",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WrittenFile"
+                }
+              }
+            },
+            "description": "Replaced."
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WrittenFile"
+                }
+              }
+            },
+            "description": "Created again."
+          }
+        },
+        "summary": "`POST /restore/{path}?revision=ID`: writes the revision back as the\ncurrent file.",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/api/v1/runs": {
+      "get": {
+        "operationId": "list_runs",
+        "parameters": [
+          {
+            "description": "Only runs with this status (see [`Summary::status`]).",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "How many runs at most.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Summary"
+                  },
+                  "type": "array"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`GET /runs`: newest first.",
+        "tags": [
+          "runs"
+        ]
+      },
+      "post": {
+        "operationId": "start_run",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Started"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`POST /runs`: checks and starts a run (or queues it); 202 with its id.\nA full queue is a 429 `queue_full`.",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/v1/runs/{id}": {
+      "get": {
+        "operationId": "get_run",
+        "parameters": [
+          {
+            "description": "Run id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`GET /runs/{id}`.",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/v1/runs/{id}/cancel": {
+      "post": {
+        "operationId": "cancel_run",
+        "parameters": [
+          {
+            "description": "Run id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Summary"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`POST /runs/{id}/cancel`: asks every step to stop and answers at once;\nasking again while it stops is fine. A finished run is a 409\n`run_finished`.",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/v1/runs/{id}/definition": {
+      "get": {
+        "operationId": "get_run_definition",
+        "parameters": [
+          {
+            "description": "Run id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/yaml": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`GET /runs/{id}/definition`: the YAML the run ran.",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/v1/runs/{id}/events": {
+      "get": {
+        "description": "WebSocket. Each text message is one JSON event with a `type`: `step_started`, `step_finished`, `metrics`, `log`, `lagged` or `done` (always last; the server then closes).",
+        "operationId": "run_events",
+        "parameters": [
+          {
+            "description": "Run id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "101": {
+            "description": "Switching to the WebSocket protocol."
+          }
+        },
+        "summary": "Upgrades to a WebSocket streaming run `id`'s events; 404 if unknown.",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/v1/runs/{id}/logs": {
+      "get": {
+        "operationId": "get_run_logs",
+        "parameters": [
+          {
+            "description": "Run id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LogLine"
+                  },
+                  "type": "array"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`GET /runs/{id}/logs`: stored log lines, oldest first; `[]` when none.",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/v1/schema": {
+      "get": {
+        "operationId": "get_definition_schema",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "JSON Schema (draft 2020-12)."
+          }
+        },
+        "summary": "Returns the JSON Schema of the file format. Studio builds node config forms from it.",
+        "tags": [
+          "definitions"
+        ]
+      }
+    },
+    "/api/v1/secrets": {
+      "get": {
+        "operationId": "list_secrets",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretList"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`GET /secrets`: names only.",
+        "tags": [
+          "secrets"
+        ]
+      }
+    },
+    "/api/v1/secrets/{name}": {
+      "delete": {
+        "operationId": "delete_secret",
+        "parameters": [
+          {
+            "description": "Secret name.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted."
+          }
+        },
+        "summary": "`DELETE /secrets/{name}`: 204 once removed, 404 when not stored.",
+        "tags": [
+          "secrets"
+        ]
+      },
+      "put": {
+        "operationId": "set_secret",
+        "parameters": [
+          {
+            "description": "Secret name.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetSecret"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedSecret"
+                }
+              }
+            },
+            "description": "Replaced."
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedSecret"
+                }
+              }
+            },
+            "description": "Created."
+          }
+        },
+        "summary": "`PUT /secrets/{name}`: stores the value; 201 when new, 200 replaced.",
+        "tags": [
+          "secrets"
+        ]
+      }
+    },
+    "/api/v1/tasks": {
+      "get": {
+        "operationId": "list_tasks",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CatalogEntry"
+                  },
+                  "type": "array"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`GET /tasks`.",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
+    "/api/v1/tasks/{type}": {
+      "get": {
+        "operationId": "get_task",
+        "parameters": [
+          {
+            "description": "Task type id.",
+            "in": "path",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogEntry"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`GET /tasks/{type}`.",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
+    "/api/v1/validate": {
+      "post": {
+        "operationId": "validate",
+        "requestBody": {
+          "content": {
+            "application/yaml": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          },
+          "description": "A pipeline or workflow definition.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Validation"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Checks the YAML body (structure, graph, node types and configs) and lists\nevery problem, each with summary, detail and location. Always 200: a broken\nfile is the expected input here, and `valid` says whether it can run\n(warnings don't block).",
+        "tags": [
+          "definitions"
+        ]
+      }
+    },
+    "/api/v1/version": {
+      "get": {
+        "operationId": "get_version",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Version"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Reports the product name and binary version (Studio shows it in the status badge).",
+        "tags": [
+          "system"
+        ]
+      }
+    }
+  },
+  "tags": [
+    {
+      "description": "Build info.",
+      "name": "system"
+    },
+    {
+      "description": "The project folder being served.",
+      "name": "project"
+    },
+    {
+      "description": "Node and task types this build can run.",
+      "name": "catalog"
+    },
+    {
+      "description": "Checks on definitions without running them.",
+      "name": "definitions"
+    },
+    {
+      "description": "Project files and their revisions.",
+      "name": "files"
+    },
+    {
+      "description": "Git state of the project folder.",
+      "name": "git"
+    },
+    {
+      "description": "Shared connections and their test, browse and preview.",
+      "name": "connections"
+    },
+    {
+      "description": "Environment variable files.",
+      "name": "environments"
+    },
+    {
+      "description": "Secret names (values are write-only).",
+      "name": "secrets"
+    },
+    {
+      "description": "Runs, previews and their live events.",
+      "name": "runs"
+    }
+  ]
+}

@@ -2,6 +2,8 @@ import "server-only";
 
 import { smeltdApiUrl } from "@/lib/env";
 
+import type { Schema } from "./api";
+
 /** Result of probing the backend: identity when reachable, short reason otherwise. */
 export type BackendStatus =
   | { ok: true; name: string; version: string }
@@ -20,7 +22,7 @@ export async function getBackendStatus(): Promise<BackendStatus> {
       signal: AbortSignal.timeout(STATUS_TIMEOUT_MS),
     });
     if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
-    const body = (await res.json()) as { name: string; version: string };
+    const body = (await res.json()) as Schema<"Version">;
     return { ok: true, name: body.name, version: body.version };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : "unreachable" };

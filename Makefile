@@ -38,7 +38,7 @@ dev:
 check:
 	cd backend && cargo fmt --all --check && cargo clippy --all-targets -- -D warnings && cargo deny check && cargo llvm-cov --workspace --fail-under-lines 80 --summary-only
 	cd backend && benches/e2e/compare_test.sh && benches/e2e/budget_test.sh && benches/e2e/ratio_test.sh
-	cd frontend && bun run lint && bun run typecheck && bun run test
+	cd frontend && bun run check:api && bun run lint && bun run typecheck && bun run test
 
 # The backend tests against database and mail servers started once from
 # compose.test.yaml instead of by each test binary (what CI does; locally

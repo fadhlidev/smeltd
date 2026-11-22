@@ -183,3 +183,22 @@ async fn ui_is_served() {
     let (status, _) = call(Method::GET, UI_PATH, "").await;
     assert!(status.is_redirection(), "{status}");
 }
+
+/// Committed copy of the document, read by Studio's type generator.
+const SNAPSHOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/openapi.json");
+
+/// The committed copy matches the served document, so Studio's generated
+/// types can't drift from the API. Set `SMELTD_UPDATE_OPENAPI=1` to rewrite
+/// it after changing a route, then run `bun run gen:api` in `frontend/`.
+#[tokio::test]
+async fn snapshot_is_current() {
+    let want = serde_json::to_string_pretty(&doc().await).expect("json") + "\n";
+    if std::env::var_os("SMELTD_UPDATE_OPENAPI").is_some() {
+        std::fs::write(SNAPSHOT, &want).expect("write snapshot");
+    }
+    let have = std::fs::read_to_string(SNAPSHOT).unwrap_or_default();
+    assert!(
+        have == want,
+        "{SNAPSHOT} is stale: run `SMELTD_UPDATE_OPENAPI=1 cargo test -p smeltd-server snapshot_is_current`, then `bun run gen:api` in frontend/"
+    );
+}
