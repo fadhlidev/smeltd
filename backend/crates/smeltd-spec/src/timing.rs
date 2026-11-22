@@ -1,4 +1,5 @@
-//! Time keys of workflow tasks: `timeout` and `retry`.
+//! Time keys: a workflow task's `timeout` and `retry`, and the run-wide
+//! `timeout` at the root of either kind of definition.
 //!
 //! ```yaml
 //! - id: load
@@ -12,6 +13,7 @@
 
 use std::borrow::Cow;
 use std::fmt;
+use std::str::FromStr;
 use std::time::Duration;
 
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
@@ -30,6 +32,24 @@ impl fmt::Display for Span {
     /// Written back the way `humantime` reads it (`1h 30m`).
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", humantime::format_duration(self.0))
+    }
+}
+
+impl FromStr for Span {
+    type Err = String;
+
+    /// `humantime` text (`5m`, `1h 30m`) or a number of seconds (`90`,
+    /// `0.5`), as typed on the command line or sent to the API.
+    fn from_str(v: &str) -> Result<Self, String> {
+        let t = v.trim();
+        if let Ok(secs) = t.parse::<f64>() {
+            return Duration::try_from_secs_f64(secs)
+                .map(Span)
+                .map_err(|_| format!("{v} is not a usable number of seconds"));
+        }
+        humantime::parse_duration(t)
+            .map(Span)
+            .map_err(|e| format!("\"{v}\" is not a length of time ({e})"))
     }
 }
 
@@ -77,11 +97,9 @@ impl Visitor<'_> for SpanVisitor {
             .map_err(|_| E::custom(format!("{v} is not a usable number of seconds")))
     }
 
-    /// `humantime` text.
+    /// `humantime` text, or seconds written as text.
     fn visit_str<E: de::Error>(self, v: &str) -> Result<Span, E> {
-        humantime::parse_duration(v.trim())
-            .map(Span)
-            .map_err(|e| E::custom(format!("\"{v}\" is not a length of time ({e})")))
+        v.parse().map_err(E::custom)
     }
 }
 
@@ -184,6 +202,18 @@ pub(crate) fn check_timing(w: &crate::Workflow) -> Vec<Diagnostic> {
         }
     }
     out
+}
+
+/// Rejects a zero run-wide `timeout` at the root.
+pub(crate) fn check_run_timeout(def: &crate::Definition) -> Vec<Diagnostic> {
+    def.timeout()
+        .filter(Duration::is_zero)
+        .map(|_| {
+            Diagnostic::error("The run needs a timeout longer than 0.")
+                .at_path(KeyPath::root().key("timeout"))
+        })
+        .into_iter()
+        .collect()
 }
 
 #[cfg(test)]

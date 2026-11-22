@@ -39,9 +39,15 @@ pub async fn dispatch(
     err: &mut impl Write,
 ) -> anyhow::Result<()> {
     match command {
-        Command::Run { file, values, json } => {
+        Command::Run {
+            file,
+            values,
+            json,
+            timeout,
+        } => {
             let opts = RunOptions::new(&values, store);
-            run::run(&file, &opts, json, out, err).await
+            let ctx_timeout = timeout.map(|t| t.0);
+            run::run(&file, &opts, ctx_timeout, json, out, err).await
         }
         Command::Preview {
             file,

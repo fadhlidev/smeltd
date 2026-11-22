@@ -6,6 +6,7 @@
 //! | 0 | Success |
 //! | 1 | The run failed, or anything else went wrong (I/O, secret store, server) |
 //! | 2 | A definition, environment file or parameter is invalid (also bad CLI usage) |
+//! | 124 | The run took longer than its timeout and was stopped |
 //! | 130 | The run was cancelled (Ctrl-C) |
 
 use std::fmt;
@@ -17,6 +18,8 @@ pub enum Exit {
     Failed = 1,
     /// A definition, environment file or parameter is invalid.
     Invalid = 2,
+    /// The run took longer than its timeout (same code as `timeout(1)`).
+    TimedOut = 124,
     /// The run was cancelled.
     Cancelled = 130,
 }
@@ -75,6 +78,7 @@ mod tests {
         assert_eq!(code(&Err(anyhow::anyhow!("x"))), 1);
         assert_eq!(code(&Err(Failure::error(Exit::Invalid, "bad"))), 2);
         assert_eq!(code(&Err(Failure::error(Exit::Cancelled, "stop"))), 130);
+        assert_eq!(code(&Err(Failure::error(Exit::TimedOut, "slow"))), 124);
         let wrapped: anyhow::Result<()> =
             Err(Failure::error(Exit::Invalid, "bad")).context("Can't run x");
         assert_eq!(code(&wrapped), 2);

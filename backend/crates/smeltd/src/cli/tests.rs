@@ -20,7 +20,7 @@ fn definition_is_valid() {
 fn parses_run() {
     let cli = parse(&["run", "a.pipeline.yaml"]).expect("parse");
     assert!(
-        matches!(cli.command, Command::Run { file, values, json: false } if file.ends_with("a.pipeline.yaml") && values.params.is_empty())
+        matches!(cli.command, Command::Run { file, values, json: false, timeout: None } if file.ends_with("a.pipeline.yaml") && values.params.is_empty())
     );
     assert!(parse(&["run"]).is_err());
 }
@@ -82,6 +82,22 @@ fn parses_fmt() {
     let cli = parse(&["fmt", "a.yaml", "b.yaml"]).expect("parse");
     assert!(matches!(cli.command, Command::Fmt { check: false, .. }));
     assert!(parse(&["fmt"]).is_err());
+}
+
+/// `run --timeout` reads a length of time; zero and junk are refused.
+#[test]
+fn parses_run_timeout() {
+    let cli = parse(&["run", "a.yaml", "--timeout", "1m 30s"]).expect("parse");
+    assert!(matches!(
+        cli.command,
+        Command::Run { timeout: Some(t), .. } if t.0 == std::time::Duration::from_secs(90)
+    ));
+    for bad in ["0", "0s", "soon"] {
+        assert!(
+            parse(&["run", "a.yaml", "--timeout", bad]).is_err(),
+            "{bad}"
+        );
+    }
 }
 
 /// `run --json` asks for the full report.

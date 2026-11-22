@@ -158,6 +158,48 @@ fn checks_task_timing() {
     );
 }
 
+/// Text from the command line or the API reads like YAML values; seconds
+/// may be text too.
+#[test]
+fn parses_text() {
+    let s = |v: &str| v.parse::<Span>().map(|s| s.0);
+    assert_eq!(s("90"), Ok(Duration::from_secs(90)));
+    assert_eq!(s("0.5"), Ok(Duration::from_millis(500)));
+    assert_eq!(s(" 1h 30m "), Ok(Duration::from_secs(5400)));
+    assert!(
+        s("-1")
+            .expect_err("negative")
+            .contains("not a usable number")
+    );
+    assert!(
+        s("soon")
+            .expect_err("junk")
+            .contains("is not a length of time")
+    );
+    assert_eq!(span("'45'").map(|s| s.0), Ok(Duration::from_secs(45)));
+}
+
+/// The root `timeout` reads on both kinds and is written back; zero is
+/// refused at its key; absent means no limit.
+#[test]
+fn run_timeout() {
+    let wf = "apiVersion: smeltd/v1\nkind: Workflow\nname: w\ntimeout: 2h\ntasks: [{ id: s, type: start }]\n";
+    let def = raw(wf);
+    assert_eq!(def.timeout(), Some(Duration::from_secs(7200)));
+    assert_eq!(serde_json::to_value(&def).expect("json")["timeout"], "2h");
+    let p = "apiVersion: smeltd/v1\nkind: Pipeline\nname: p\nnodes: [{ id: g, type: g }]\n";
+    assert_eq!(raw(p).timeout(), None);
+    let zero = p.replace("name: p\n", "name: p\ntimeout: 0s\n");
+    assert_eq!(raw(&zero).timeout(), Some(Duration::ZERO));
+    let got = problems(&zero);
+    assert!(
+        got.iter()
+            .any(|(s, _, at)| s == "The run needs a timeout longer than 0." && at == "timeout"),
+        "{got:?}"
+    );
+    assert!(problems(wf).is_empty(), "{:?}", problems(wf));
+}
+
 /// The schema takes text or a number of seconds.
 #[test]
 fn span_schema() {

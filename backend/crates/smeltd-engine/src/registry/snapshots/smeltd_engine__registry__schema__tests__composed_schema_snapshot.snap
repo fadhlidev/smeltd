@@ -574,6 +574,17 @@ expression: registry().json_schema()
             "type": "string"
           },
           "type": "array"
+        },
+        "timeout": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Span"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Longest the whole run may take when this file is run on its own\n(`smeltd run`, `POST /api/v1/runs`): past it the run stops like a\ncancel and reports `timed_out`. A timeout given for the run wins; run\nas a child, a parent task's `timeout` bounds it instead."
         }
       },
       "required": [
@@ -648,6 +659,17 @@ expression: registry().json_schema()
             "$ref": "#/$defs/Task"
           },
           "type": "array"
+        },
+        "timeout": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Span"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Longest the whole run may take when this file is run on its own\n(`smeltd run`, `POST /api/v1/runs`): past it the run stops like a\ncancel and reports `timed_out`. A timeout given for the run wins; run\nas a child, a parent task's `timeout` bounds it instead."
         }
       },
       "required": [

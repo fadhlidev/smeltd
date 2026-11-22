@@ -20,6 +20,7 @@ mod scope;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use chrono::{DateTime, FixedOffset, Local};
 use serde_json::Value;
@@ -63,6 +64,9 @@ pub struct RunContext {
     /// Workflow files being run by `run_workflow`, outermost first, so a
     /// workflow that runs itself is caught.
     workflows: Vec<PathBuf>,
+    /// Run-wide timeout given for this run (`--timeout`, API `timeout`); it
+    /// wins over the definition's `timeout:`.
+    timeout: Option<Duration>,
 }
 
 impl Default for RunContext {
@@ -88,6 +92,7 @@ impl RunContext {
             secrets: Secrets::new(std::env::vars(), None),
             set: Arc::default(),
             workflows: Vec::new(),
+            timeout: None,
         }
         .with_process_env(std::env::vars())
     }
@@ -140,6 +145,19 @@ impl RunContext {
     pub fn with_definition_dir(mut self, dir: impl Into<PathBuf>) -> Self {
         self.definition_dir = Some(dir.into());
         self
+    }
+
+    /// Sets the run-wide timeout given for this run (`None`: the
+    /// definition's own `timeout:`, if any, applies).
+    #[must_use]
+    pub fn with_timeout(mut self, timeout: Option<Duration>) -> Self {
+        self.timeout = timeout;
+        self
+    }
+
+    /// The run-wide timeout given for this run, if any.
+    pub fn timeout(&self) -> Option<Duration> {
+        self.timeout
     }
 
     /// Where relative file names in step configs start: the folder of the

@@ -39,6 +39,7 @@ impl Place {
                 "description",
                 "tags",
                 "params",
+                "timeout",
                 "nodes",
                 "tasks",
                 "links",
@@ -122,6 +123,7 @@ mod tests {
         assert_eq!(Place::Step.rank(Some("limit")), 7);
         assert_eq!(Place::Step.rank(None), 7);
         assert_eq!(Place::Step.rank(Some("retry")), 6);
+        assert_eq!(Place::Root.rank(Some("timeout")), 6);
         assert_eq!(Place::Other.rank(Some("id")), 0);
         assert!(Place::Other.keys().is_empty());
     }

@@ -18,7 +18,7 @@ use crate::graph::check_graph;
 use crate::model::Definition;
 use crate::params::check_params;
 use crate::suggest;
-use crate::timing::check_timing;
+use crate::timing::{check_run_timeout, check_timing};
 use crate::vars::check_templates;
 
 /// The words a kind uses for its parts, so messages read naturally for both.
@@ -54,6 +54,7 @@ impl Definition {
         let mut out = Diagnostics::new();
         out.extend(check_api_version(v.api));
         out.extend(check_params(self.params()));
+        out.extend(check_run_timeout(self));
         match self {
             Self::Pipeline(p) => out.extend(check_copies(p)),
             Self::Workflow(w) => out.extend(check_timing(w)),

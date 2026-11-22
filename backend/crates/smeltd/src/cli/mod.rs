@@ -5,6 +5,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand, ValueEnum};
+use smeltd_spec::timing::Span;
 
 /// Top-level arguments.
 #[derive(Debug, Parser)]
@@ -192,6 +193,10 @@ pub enum Command {
         /// Print the full run report as JSON instead of a summary table.
         #[arg(long)]
         json: bool,
+        /// Stop the run once it has taken this long (`30s`, `10m`, `1h 30m`
+        /// or seconds) and exit 124; wins over the file's own `timeout`.
+        #[arg(long, value_name = "LENGTH", value_parser = parse_timeout)]
+        timeout: Option<Span>,
     },
     /// Validate definition files without running them. Folders are searched
     /// for *.pipeline.yaml and *.workflow.yaml files, subfolders included.
@@ -319,6 +324,15 @@ fn parse_param(s: &str) -> Result<(String, String), String> {
         }
         _ => Err(format!("expected NAME=VALUE, got `{s}`")),
     }
+}
+
+/// Reads `--timeout`: a length of time longer than 0.
+fn parse_timeout(s: &str) -> Result<Span, String> {
+    let t: Span = s.parse()?;
+    if t.0.is_zero() {
+        return Err("the timeout must be longer than 0".to_owned());
+    }
+    Ok(t)
 }
 
 #[cfg(test)]

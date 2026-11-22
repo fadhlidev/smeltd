@@ -100,6 +100,7 @@ pub async fn preview(
         definition: body.definition,
         params: body.params,
         env: body.env,
+        timeout: None,
     };
     let Loaded {
         def,

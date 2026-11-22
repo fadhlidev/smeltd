@@ -38,6 +38,12 @@ pub struct Pipeline {
     /// Named parameters, overridable per run. See [`crate::params`].
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub params: BTreeMap<String, Param>,
+    /// Longest the whole run may take when this file is run on its own
+    /// (`smeltd run`, `POST /api/v1/runs`): past it the run stops like a
+    /// cancel and reports `timed_out`. A timeout given for the run wins; run
+    /// as a child, a parent task's `timeout` bounds it instead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout: Option<Span>,
     /// Processing steps. Ids must be unique.
     pub nodes: Vec<Node>,
     /// Record channels between nodes.
@@ -146,6 +152,12 @@ pub struct Workflow {
     /// Named parameters, overridable per run. See [`crate::params`].
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub params: BTreeMap<String, Param>,
+    /// Longest the whole run may take when this file is run on its own
+    /// (`smeltd run`, `POST /api/v1/runs`): past it the run stops like a
+    /// cancel and reports `timed_out`. A timeout given for the run wins; run
+    /// as a child, a parent task's `timeout` bounds it instead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout: Option<Span>,
     /// Units of work. Ids must be unique.
     pub tasks: Vec<Task>,
     /// Ordering and conditions between tasks.
@@ -249,6 +261,15 @@ impl Definition {
             Self::Pipeline(p) => p.nodes.len(),
             Self::Workflow(w) => w.tasks.len(),
         }
+    }
+
+    /// Longest the whole run may take (`timeout:` at the root), if set.
+    pub fn timeout(&self) -> Option<std::time::Duration> {
+        match self {
+            Self::Pipeline(p) => p.timeout,
+            Self::Workflow(w) => w.timeout,
+        }
+        .map(|s| s.0)
     }
 }
 

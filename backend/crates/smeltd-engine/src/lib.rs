@@ -8,6 +8,7 @@
 
 pub mod condition;
 pub mod connections;
+mod deadline;
 pub mod dialect;
 pub mod nodes;
 pub mod observe;
@@ -52,7 +53,9 @@ pub async fn run(def: &Definition) -> Result<RunReport> {
 /// Runs a definition and returns what every step did. `${...}` references in
 /// step configs take their values from `ctx` (see [`vars`]); configs are
 /// checked again once expanded. Cancelling `cancel` stops every step; the
-/// report then says `cancelled`.
+/// report then says `cancelled`. A run-wide timeout (the context's, else the
+/// definition's `timeout:`) stops it the same way; the report then says
+/// `timed_out`.
 ///
 /// Pipelines run as a graph of nodes (see [`pipeline`]); workflows run their
 /// tasks along edges (see [`workflow`]).
@@ -129,6 +132,7 @@ impl Ready {
         let obs = &observe::Masked { inner: obs, ready };
         let def = &ready.def;
         let kind = def.kind();
+        let deadline = deadline::Deadline::start(ctx.timeout().or_else(|| def.timeout()), cancel);
         let span = tracing::info_span!("run", run_id = %ctx.run_id, name = def.name(), kind);
         async {
             tracing::info!(steps = def.step_count(), "run started");
@@ -136,17 +140,26 @@ impl Ready {
             let (steps, status) = match def {
                 Definition::Pipeline(p) => {
                     let result = Arc::default();
-                    let steps = run_pipeline(registry, p, ready, &result, cancel, obs).await?;
+                    let steps =
+                        run_pipeline(registry, p, ready, &result, &deadline.token, obs).await?;
                     let status = RunReport::status_of(&steps);
                     (steps, status)
                 }
                 Definition::Workflow(w) => {
-                    let (steps, status, _) =
-                        workflow::execute(registry, w, ctx, cancel, ready, Arc::default(), obs)
-                            .await?;
+                    let (steps, status, _) = workflow::execute(
+                        registry,
+                        w,
+                        ctx,
+                        &deadline.token,
+                        ready,
+                        Arc::default(),
+                        obs,
+                    )
+                    .await?;
                     (steps, status)
                 }
             };
+            let status = deadline.settle(status, cancel);
             let report = RunReport {
                 run_id: ctx.run_id.clone(),
                 name: def.name().to_owned(),
@@ -258,3 +271,5 @@ mod observe_tests;
 mod test_log;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod timeout_tests;

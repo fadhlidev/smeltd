@@ -41,6 +41,7 @@ pub(crate) fn run_cmd(file: PathBuf, params: &[(&str, &str)]) -> Command {
         file,
         values: values(params),
         json: true,
+        timeout: None,
     }
 }
 

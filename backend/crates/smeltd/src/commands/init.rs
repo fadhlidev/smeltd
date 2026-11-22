@@ -155,6 +155,7 @@ mod tests {
             file: dir.join("workflows/nightly.workflow.yaml"),
             values: v,
             json: true,
+            timeout: None,
         };
         let (r, out, err) = capture(run).await;
         r.expect(&err);

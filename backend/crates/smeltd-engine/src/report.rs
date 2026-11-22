@@ -15,6 +15,8 @@ pub enum RunStatus {
     Failed,
     /// Stopped on request before it finished.
     Cancelled,
+    /// Stopped because it took longer than its run-wide `timeout`.
+    TimedOut,
 }
 
 /// Final state of one step.
@@ -38,6 +40,7 @@ impl RunStatus {
             Self::Succeeded => "succeeded",
             Self::Failed => "failed",
             Self::Cancelled => "cancelled",
+            Self::TimedOut => "timed_out",
         }
     }
 }
@@ -202,6 +205,10 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&RunStatus::Cancelled).expect("serialise"),
             "\"cancelled\""
+        );
+        assert_eq!(
+            serde_json::to_string(&RunStatus::TimedOut).expect("serialise"),
+            format!("\"{}\"", RunStatus::TimedOut.as_str())
         );
         assert_eq!(
             report.first_error().map(|d| d.summary.as_str()),

@@ -135,6 +135,11 @@ fn outcome(
                 "Workflow \"{file}\" was cancelled."
             )));
         }
+        RunStatus::TimedOut => {
+            return Err(Diagnostic::error(format!(
+                "Workflow \"{file}\" ran out of time."
+            )));
+        }
         RunStatus::Failed => {
             let first = steps.iter().find_map(|s| s.error.as_ref());
             let summary = first.map_or("a task failed", |e| e.summary.as_str());
@@ -165,5 +170,8 @@ mod tests {
         let e = outcome("c.yaml", RunStatus::Cancelled, &[], TaskResult::default())
             .expect_err("cancelled");
         assert_eq!(e.summary, "Workflow \"c.yaml\" was cancelled.");
+        let e = outcome("c.yaml", RunStatus::TimedOut, &[], TaskResult::default())
+            .expect_err("timed out");
+        assert_eq!(e.summary, "Workflow \"c.yaml\" ran out of time.");
     }
 }

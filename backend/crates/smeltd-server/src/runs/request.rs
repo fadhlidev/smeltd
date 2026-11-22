@@ -10,6 +10,7 @@ use serde_json::Value;
 use smeltd_engine::secrets::{Secrets, StoreLocation};
 use smeltd_engine::{Ready, Registry, RunContext};
 use smeltd_spec::Definition;
+use smeltd_spec::timing::Span;
 
 use crate::error::ApiError;
 use crate::files::Files;
@@ -32,6 +33,10 @@ pub struct RunRequest {
     /// Environment to use: reads `env/<NAME>.yaml` of the project.
     #[serde(default)]
     pub env: Option<String>,
+    /// Longest the run may take (`"30m"`, `"1h 30m"` or seconds), like
+    /// `smeltd run --timeout`; wins over the definition's `timeout:`.
+    #[serde(default)]
+    pub timeout: Option<Span>,
 }
 
 /// What a run was asked with, kept in its history so it can be read
@@ -47,6 +52,9 @@ pub struct RunMeta {
     /// Values given for `${NAME}`, as sent.
     #[serde(default)]
     pub params: BTreeMap<String, Value>,
+    /// Run-wide timeout it was given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout: Option<Span>,
 }
 
 /// A request turned into everything a run needs.
@@ -147,7 +155,12 @@ async fn context(
         );
         api_error(StatusCode::INTERNAL_SERVER_ERROR, "secret_store", msg)
     })?;
+    if req.timeout.is_some_and(|t| t.0.is_zero()) {
+        let msg = "\"timeout\" must be longer than 0.".to_owned();
+        return Err(api_error(StatusCode::BAD_REQUEST, "invalid_request", msg));
+    }
     let mut ctx = RunContext::new()
+        .with_timeout(req.timeout.map(|t| t.0))
         .with_params(req.params.clone())
         .with_project_dir(project)
         .with_secrets(store);
@@ -214,6 +227,7 @@ pub async fn prepare(
         path: req.path.clone(),
         env: req.env.clone(),
         params: req.params.clone(),
+        timeout: req.timeout,
     };
     Ok(Prepared {
         ready,

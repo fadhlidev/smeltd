@@ -15,18 +15,21 @@ use crate::render;
 /// a summary table, or the full report as pretty JSON with `json`. If the
 /// file has problems, every one is written to `err` (with its line) before
 /// failing. Ctrl-C cancels the run; the report then
-/// says `cancelled`. A failed run prints its report too, then fails with the
+/// says `cancelled`. `timeout` (else the file's own `timeout:`) stops a run
+/// that takes too long; the report then says `timed_out`. A failed run prints its report too, then fails with the
 /// first step error. Exit codes are set as described in [`crate::exit`].
 pub(super) async fn run(
     file: &Path,
     opts: &RunOptions,
+    timeout: Option<std::time::Duration>,
     json: bool,
     out: &mut impl Write,
     err: &mut impl Write,
 ) -> anyhow::Result<()> {
     let ctx = opts
         .context_or_fail(err)?
-        .with_definition_dir(definition_dir(file));
+        .with_definition_dir(definition_dir(file))
+        .with_timeout(timeout);
     let cancel = tokio_util::sync::CancellationToken::new();
     let on_ctrl_c = cancel.clone();
     let ctrl_c = tokio::spawn(async move {
@@ -71,6 +74,13 @@ async fn run_until(
                 (smeltd_engine::RunStatus::Cancelled, _) => Err(Failure::error(
                     Exit::Cancelled,
                     format!("{} was cancelled.", file.display()),
+                )),
+                (smeltd_engine::RunStatus::TimedOut, _) => Err(Failure::error(
+                    Exit::TimedOut,
+                    format!(
+                        "{} took longer than its timeout and was stopped.",
+                        file.display()
+                    ),
                 )),
                 (_, Some(d)) => {
                     render::issues(file, &std::iter::once(d.clone()).collect(), err)?;
@@ -290,6 +300,7 @@ mod tests {
                 project: project.clone(),
             },
             json: true,
+            timeout: None,
         };
         let (result, out, _) = capture(cmd("dev")).await;
         result.expect("run");
@@ -333,7 +344,7 @@ mod tests {
             store: at.clone(),
         };
         let (mut out, mut err) = (Vec::new(), Vec::new());
-        run(&file, &opts, true, &mut out, &mut err)
+        run(&file, &opts, None, true, &mut out, &mut err)
             .await
             .expect("run");
         let json: serde_json::Value = serde_json::from_slice(&out).expect("json");
@@ -348,10 +359,13 @@ mod tests {
         };
         let msg = format!(
             "{:#}",
-            run(&file, &opts, true, &mut out, &mut err)
+            run(&file, &opts, None, true, &mut out, &mut err)
                 .await
                 .expect_err("key")
         );
         assert!(msg.contains("Can't open the secret store"), "{msg}");
     }
 }
+
+#[cfg(test)]
+mod timeout_tests;

@@ -1,8 +1,8 @@
 //! Runs that start: by path or inline, with values, environments and
 //! secrets; answering before the run ends; stopping on shutdown.
 
-use axum::http::StatusCode;
-use serde_json::json;
+use axum::http::{Method, StatusCode};
+use serde_json::{Value, json};
 use smeltd_engine::RunStatus;
 use smeltd_engine::secrets::StoreLocation;
 
@@ -139,6 +139,33 @@ async fn answers_before_the_run_ends() {
         o.report.as_ref().expect("report").status,
         RunStatus::Cancelled
     );
+}
+
+/// A request `timeout` stops the run like a cancel and reports
+/// `timed_out`; the run keeps it. Zero is a 400, junk a 422.
+#[tokio::test]
+async fn request_timeout_stops_the_run() {
+    let s = Server::new("runs-timeout");
+    let mut body = inline(&quiet_pipeline("10000000000000"));
+    body["timeout"] = json!("100ms");
+    let (status, b) = s.start(&body).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{b}");
+    let id = b["run_id"].as_str().expect("id").to_owned();
+    assert_eq!(s.report(&id).await.status, RunStatus::TimedOut);
+    let (_, d) = s
+        .call(Method::GET, &format!("/api/v1/runs/{id}"), &Value::Null)
+        .await;
+    assert_eq!(
+        (&d["status"], &d["timeout"]),
+        (&json!("timed_out"), &json!("100ms")),
+        "{d}"
+    );
+    body["timeout"] = json!(0);
+    let (status, b) = s.start(&body).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{b}");
+    assert_eq!(b["error"]["code"], "invalid_request");
+    body["timeout"] = json!("soon");
+    assert_eq!(s.start(&body).await.0, StatusCode::UNPROCESSABLE_ENTITY);
 }
 
 /// Workflows run too.
