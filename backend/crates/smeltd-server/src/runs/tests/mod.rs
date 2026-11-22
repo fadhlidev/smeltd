@@ -1,6 +1,7 @@
 //! Tests of the run routes: requests go through the router in-process and
 //! runs are awaited through the shared [`Runs`].
 
+mod manage;
 mod start;
 
 use std::path::{Path, PathBuf};
@@ -89,8 +90,11 @@ impl Server {
     pub async fn report(&self, id: &str) -> Arc<RunReport> {
         let run = self.runs.get(id).expect("run is known");
         match run.finished().await {
-            RunState::Done(r) => r,
-            other => panic!("no report: {other:?}"),
+            RunState::Done(o) => match &o.report {
+                Ok(r) => Arc::new(r.clone()),
+                Err(e) => panic!("no report: {e}"),
+            },
+            RunState::Running => unreachable!("finished"),
         }
     }
 }

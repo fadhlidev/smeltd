@@ -132,10 +132,13 @@ async fn answers_before_the_run_ends() {
         .expect("run");
     assert!(matches!(run.current(), RunState::Running));
     s.runs.stop_all().await;
-    let RunState::Done(report) = run.current() else {
+    let RunState::Done(o) = run.current() else {
         panic!("stopped runs have a report");
     };
-    assert_eq!(report.status, RunStatus::Cancelled);
+    assert_eq!(
+        o.report.as_ref().expect("report").status,
+        RunStatus::Cancelled
+    );
 }
 
 /// Workflows run too.

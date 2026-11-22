@@ -17,10 +17,18 @@ use super::request::Prepared;
 pub enum RunState {
     /// Started, not finished.
     Running,
-    /// Finished; the report says whether it succeeded.
-    Done(Arc<RunReport>),
-    /// The engine couldn't run it (e.g. a step couldn't be built).
-    Error(String),
+    /// Finished, one way or another.
+    Done(Arc<Outcome>),
+}
+
+/// How a run ended.
+#[derive(Debug)]
+pub struct Outcome {
+    /// End time, RFC 3339 UTC.
+    pub finished_at: String,
+    /// What every step did, or why the engine couldn't run it at all (e.g.
+    /// a step couldn't be built).
+    pub report: Result<RunReport, String>,
 }
 
 /// One run: what it is, how to stop it and where it is.
@@ -54,8 +62,13 @@ impl Run {
             .await
             .map(|s| s.clone());
         // The sender lives in `self`, so the channel can't close here.
-        state.unwrap_or_else(|_| RunState::Error("The run was lost.".into()))
+        state.unwrap_or_else(|_| self.current())
     }
+}
+
+/// The time now, RFC 3339 UTC with milliseconds.
+fn now() -> String {
+    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
 }
 
 /// Every run started by this server, by id.
@@ -108,7 +121,7 @@ impl Runs {
             id: ctx.run_id.clone(),
             name: ready.name().to_owned(),
             kind: ready.kind(),
-            started_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+            started_at: now(),
             cancel: self.shutdown.child_token(),
             state: watch::Sender::new(RunState::Running),
         });
@@ -121,13 +134,22 @@ impl Runs {
             started_at: run.started_at.clone(),
         };
         self.tasks.spawn(async move {
-            let state = match ready.run(&registry, &ctx, &run.cancel).await {
-                Ok(report) => RunState::Done(Arc::new(report)),
-                Err(e) => RunState::Error(e.to_string()),
+            let report = ready.run(&registry, &ctx, &run.cancel).await;
+            let outcome = Outcome {
+                finished_at: now(),
+                report: report.map_err(|e| e.to_string()),
             };
-            run.state.send_replace(state);
+            run.state.send_replace(RunState::Done(Arc::new(outcome)));
         });
         started
+    }
+
+    /// Every run, newest first.
+    pub fn list(&self) -> Vec<Arc<Run>> {
+        let mut all: Vec<_> = self.lock().values().cloned().collect();
+        // UUID v7 ids sort by start time.
+        all.sort_by(|a, b| b.id.cmp(&a.id));
+        all
     }
 
     /// Cancels every run and waits until all have stopped; for shutdown.
