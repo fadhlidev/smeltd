@@ -7,12 +7,12 @@ use serde_json::{Value, json};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
-use super::{Server, inline, pipeline};
+use super::{Server, inline, pipeline, quiet_pipeline};
 use crate::runs::{Outcome, Run, RunState, view};
 
 /// A pipeline that runs until cancelled.
 fn endless() -> Value {
-    inline(&pipeline("1000000000"))
+    inline(&quiet_pipeline("10000000000000"))
 }
 
 /// Starts `body` and returns its id.
@@ -135,6 +135,7 @@ fn engine_errors_show_as_error() {
             finished_at: "t1".into(),
             report: Err("Node \"x\" can't be built.".into()),
         }))),
+        live: Arc::default(),
     };
     let d = serde_json::to_value(view::detail(&run)).expect("json");
     assert_eq!(d["status"], "error");

@@ -11,7 +11,12 @@
 //! - `GET /api/v1/runs/{id}`: one run with what every step did
 //! - `POST /api/v1/runs/{id}/cancel`: stops a running run (202, status
 //!   `cancelling` until its steps ended); 409 when it already finished
+//! - `WS /api/v1/runs/{id}/events`: the run's steps, record counters, log
+//!   lines and end as they happen (see [`events`])
 
+mod events;
+mod live;
+mod logs;
 mod registry;
 mod request;
 #[cfg(test)]
@@ -30,6 +35,8 @@ use smeltd_engine::secrets::StoreLocation;
 use crate::error::ApiError;
 use crate::files::Files;
 use crate::project::Project;
+pub use live::{Event, LogLine, NodeMetrics};
+pub use logs::{RunLogs, layer as log_layer};
 pub use registry::{Outcome, Run, RunState, Runs, Started};
 pub use request::RunRequest;
 pub use view::{Detail, Summary};
@@ -131,5 +138,6 @@ pub fn routes(state: RunsState) -> Router {
         .route("/runs", post(create_run).get(list_runs))
         .route("/runs/{id}", get(get_run))
         .route("/runs/{id}/cancel", post(cancel_run))
+        .route("/runs/{id}/events", get(events::events))
         .with_state(state)
 }

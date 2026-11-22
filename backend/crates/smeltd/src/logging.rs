@@ -8,6 +8,8 @@
 //! `kind`), so one node can be made louder: `SMELTD_LOG='info,[node{step=load}]=trace'`.
 
 use tracing_subscriber::EnvFilter;
+use tracing_subscriber::layer::SubscriberExt;
+use tracing_subscriber::util::SubscriberInitExt;
 
 use crate::cli::{LogFormat, LogLevel};
 
@@ -22,15 +24,18 @@ fn filter(level: Option<LogLevel>, env: Option<&str>) -> EnvFilter {
         .unwrap_or_else(|| EnvFilter::new("info"))
 }
 
-/// Installs the global subscriber. Call it once, at startup.
+/// Installs the global subscriber. Call it once, at startup. Besides
+/// stderr, lines written by a run the API started also go to that run's
+/// watchers (same level filter).
 pub fn init(format: LogFormat, level: Option<LogLevel>) {
     let env = std::env::var("SMELTD_LOG").ok();
-    let builder = tracing_subscriber::fmt()
-        .with_env_filter(filter(level, env.as_deref()))
-        .with_writer(std::io::stderr);
+    let out = tracing_subscriber::fmt::layer().with_writer(std::io::stderr);
+    let base = tracing_subscriber::registry()
+        .with(filter(level, env.as_deref()))
+        .with(smeltd_server::runs::log_layer());
     match format {
-        LogFormat::Json => builder.json().init(),
-        LogFormat::Pretty => builder.init(),
+        LogFormat::Json => base.with(out.json()).init(),
+        LogFormat::Pretty => base.with(out).init(),
     }
 }
 

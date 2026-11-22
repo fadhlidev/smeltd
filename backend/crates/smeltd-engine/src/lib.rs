@@ -10,6 +10,7 @@ pub mod condition;
 pub mod connections;
 pub mod dialect;
 pub mod nodes;
+pub mod observe;
 pub mod pipeline;
 pub mod preview;
 pub mod registry;
@@ -108,7 +109,24 @@ impl Ready {
         ctx: &RunContext,
         cancel: &CancellationToken,
     ) -> Result<RunReport> {
+        self.run_observed(registry, ctx, cancel, &observe::Quiet)
+            .await
+    }
+
+    /// [`Ready::run`] telling `obs` about every step of the run as it
+    /// goes (not the steps of child pipelines or workflows).
+    ///
+    /// # Errors
+    /// As [`Ready::run`].
+    pub async fn run_observed(
+        &self,
+        registry: &Registry,
+        ctx: &RunContext,
+        cancel: &CancellationToken,
+        obs: &dyn observe::Observer,
+    ) -> Result<RunReport> {
         let ready = &self.0;
+        let obs = &observe::Masked { inner: obs, ready };
         let def = &ready.def;
         let kind = def.kind();
         let span = tracing::info_span!("run", run_id = %ctx.run_id, name = def.name(), kind);
@@ -118,13 +136,14 @@ impl Ready {
             let (steps, status) = match def {
                 Definition::Pipeline(p) => {
                     let result = Arc::default();
-                    let steps = run_pipeline(registry, p, ready, &result, cancel).await?;
+                    let steps = run_pipeline(registry, p, ready, &result, cancel, obs).await?;
                     let status = RunReport::status_of(&steps);
                     (steps, status)
                 }
                 Definition::Workflow(w) => {
                     let (steps, status, _) =
-                        workflow::execute(registry, w, ctx, cancel, ready, Arc::default()).await?;
+                        workflow::execute(registry, w, ctx, cancel, ready, Arc::default(), obs)
+                            .await?;
                     (steps, status)
                 }
             };
@@ -191,8 +210,9 @@ pub(crate) async fn run_pipeline(
     ready: &vars::Prepared,
     result: &Arc<result::ResultIo>,
     cancel: &CancellationToken,
+    obs: &dyn observe::Observer,
 ) -> Result<Vec<StepReport>> {
-    let mut steps = pipeline::execute(registry, p, result, &ready.vars, cancel).await?;
+    let mut steps = pipeline::execute(registry, p, result, &ready.vars, cancel, obs).await?;
     for e in steps.iter_mut().filter_map(|s| s.error.as_mut()) {
         ready.hide_diagnostic(e);
     }
@@ -232,6 +252,8 @@ fn log_step(s: &StepReport) {
 
 #[cfg(test)]
 mod examples_tests;
+#[cfg(test)]
+mod observe_tests;
 #[cfg(test)]
 mod test_log;
 #[cfg(test)]

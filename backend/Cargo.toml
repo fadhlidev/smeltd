@@ -17,7 +17,7 @@ smeltd-engine = { path = "crates/smeltd-engine" }
 smeltd-server = { path = "crates/smeltd-server" }
 
 anyhow = "1"
-axum = "0.8"
+axum = { version = "0.8", features = ["ws"] }
 clap = { version = "4.6", features = ["derive", "env"] }
 # Shell completion scripts generated from the clap definition (`smeltd completion`).
 clap_complete = "4.6"
@@ -147,6 +147,9 @@ sha2 = "0.11.1"
 similar = "3.2.1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+# WebSocket client for tests of the run events socket; same release axum's
+# `ws` feature uses.
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["connect"] }
 
 # test-only
 # HTTP calls to the mail test server.

@@ -111,6 +111,7 @@ impl Task for Running {
                 &cx.cancel,
                 &ready,
                 input(&cx),
+                &crate::observe::Quiet,
             ))
             .await
             .map_err(cant_run)?;

@@ -30,6 +30,7 @@ use tracing::Instrument;
 
 pub use task::{Task, TaskContext, TaskFuture, TaskResult};
 
+use crate::observe::Observer;
 use crate::registry::Registry;
 use crate::report::{RunStatus, StepReport, StepStatus, throughput};
 use crate::vars::{Prepared, RunContext, RunVars};
@@ -100,6 +101,7 @@ pub(crate) async fn execute(
     cancel: &CancellationToken,
     ready: &Prepared,
     input: Arc<TaskResult>,
+    obs: &dyn Observer,
 ) -> Result<(Vec<StepReport>, RunStatus, TaskResult)> {
     let env = Arc::new(Env {
         tasks: build(registry, w)?,
@@ -112,7 +114,9 @@ pub(crate) async fn execute(
     let mut running = Running::default();
     let mut unhandled = false;
     let mut ended = TaskResult::default();
-    running.start(&env, w, start_task(w), input);
+    let first = start_task(w);
+    obs.step_started(&w.tasks[first].id);
+    running.start(&env, w, first, input);
 
     while let Some((i, mut end)) = running.next().await {
         let t = &w.tasks[i];
@@ -140,6 +144,7 @@ pub(crate) async fn execute(
                         .iter()
                         .position(|x| x.id == e.to)
                         .expect("edge checked");
+                    obs.step_started(&w.tasks[to].id);
                     running.start(&env, w, to, Arc::clone(&next));
                     fired = true;
                 }
@@ -157,13 +162,14 @@ pub(crate) async fn execute(
         for (sum, n) in s.counts.iter_mut().zip(end.counts) {
             *sum += n;
         }
+        obs.step_finished(&report(t, s));
     }
 
     let reports: Vec<StepReport> = w
         .tasks
         .iter()
         .zip(tally)
-        .map(|(t, s)| report(t, s))
+        .map(|(t, s)| report(t, &s))
         .collect();
     let status = if unhandled {
         RunStatus::Failed
@@ -352,7 +358,7 @@ fn log_run(t: &smeltd_spec::Task, status: StepStatus, end: &End, error: Option<&
 }
 
 /// The report of task `t` from its tally; never-run tasks are `skipped`.
-fn report(t: &smeltd_spec::Task, s: Tally) -> StepReport {
+fn report(t: &smeltd_spec::Task, s: &Tally) -> StepReport {
     let [records_in, records_out, records_error] = s.counts;
     StepReport {
         id: t.id.clone(),
@@ -364,7 +370,7 @@ fn report(t: &smeltd_spec::Task, s: Tally) -> StepReport {
         records_per_sec: throughput(records_in, records_out, records_error, s.took),
         duration_ms: millis(s.took),
         runs: Some(s.runs),
-        error: s.error,
+        error: s.error.clone(),
     }
 }
 

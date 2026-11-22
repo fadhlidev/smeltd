@@ -41,6 +41,7 @@ pub use io::{InfoInputs, Input, NodeIo, Output, Stats};
 pub use node::{BATCH_ROWS, LINK_CAPACITY, Node, NodeFuture};
 pub use reject::{ERROR_CODE, ERROR_FIELD, ERROR_MESSAGE, Rejection};
 
+use crate::observe::Observer;
 use crate::registry::Registry;
 use crate::report::{StepReport, StepStatus, throughput};
 use crate::result::ResultIo;
@@ -79,9 +80,10 @@ pub(crate) async fn execute(
     result: &Arc<ResultIo>,
     vars: &Arc<RunVars>,
     cancel: &CancellationToken,
+    obs: &dyn Observer,
 ) -> Result<Vec<StepReport>> {
     let nodes = build(registry, p)?;
-    execute_built(p, nodes, result, vars, cancel).await
+    execute_built(p, nodes, result, vars, cancel, obs).await
 }
 
 /// Second half of [`execute`]: runs nodes already built from `p`, one list
@@ -93,13 +95,25 @@ pub(crate) async fn execute_built(
     result: &Arc<ResultIo>,
     vars: &Arc<RunVars>,
     cancel: &CancellationToken,
+    obs: &dyn Observer,
 ) -> Result<Vec<StepReport>> {
     let stats: Vec<Arc<Stats>> = p.nodes.iter().map(|_| Arc::default()).collect();
     let ios = wire(p, &stats, result, vars);
+    let named: Vec<(String, Arc<Stats>)> = p
+        .nodes
+        .iter()
+        .zip(&stats)
+        .map(|(n, s)| (n.id.clone(), Arc::clone(s)))
+        .collect();
+    obs.counters(&named);
+    // Copies still going per node, so a node is reported when its last
+    // copy ends.
+    let mut left: Vec<usize> = nodes.iter().map(Vec::len).collect();
 
     let mut tasks = JoinSet::new();
     let mut slots = std::collections::HashMap::new();
     for (i, copies) in nodes.into_iter().zip(ios).enumerate() {
+        obs.step_started(&p.nodes[i].id);
         for (copy, (node, io)) in copies.0.into_iter().zip(copies.1).enumerate() {
             let cancel = cancel.clone();
             // Child of the caller's run span, so every line a node writes
@@ -158,38 +172,54 @@ pub(crate) async fn execute_built(
                 (worst, took.max(end.1))
             }
         });
+        left[slot] -= 1;
+        if left[slot] == 0 {
+            obs.step_finished(&step_report(
+                &p.nodes[slot],
+                ends[slot].as_ref(),
+                &stats[slot],
+            ));
+        }
     }
 
     Ok(p.nodes
         .iter()
-        .zip(ends)
+        .zip(&ends)
         .zip(&stats)
-        .map(|((n, end), stats)| {
-            let (outcome, took) = end.unwrap_or((Outcome::Cancelled, Duration::ZERO));
-            let (status, error) = match outcome {
-                Outcome::Done => (StepStatus::Succeeded, None),
-                Outcome::Cancelled => (StepStatus::Cancelled, None),
-                Outcome::Failed(d) => (StepStatus::Failed, Some(d.at_step(&n.id))),
-            };
-            StepReport {
-                id: n.id.clone(),
-                step_type: n.node_type.clone(),
-                status,
-                records_in: stats.records_in(),
-                records_out: stats.records_out(),
-                records_error: stats.records_error(),
-                records_per_sec: throughput(
-                    stats.records_in(),
-                    stats.records_out(),
-                    stats.records_error(),
-                    took,
-                ),
-                duration_ms: millis(took),
-                runs: None,
-                error,
-            }
-        })
+        .map(|((n, end), stats)| step_report(n, end.as_ref(), stats))
         .collect())
+}
+
+/// The report of node `n` from how its copies ended (`None`: it never ran,
+/// so it counts as cancelled) and its counters.
+fn step_report(
+    n: &smeltd_spec::Node,
+    end: Option<&(Outcome, Duration)>,
+    stats: &Stats,
+) -> StepReport {
+    let (outcome, took) = end.map_or((&Outcome::Cancelled, Duration::ZERO), |(o, t)| (o, *t));
+    let (status, error) = match outcome {
+        Outcome::Done => (StepStatus::Succeeded, None),
+        Outcome::Cancelled => (StepStatus::Cancelled, None),
+        Outcome::Failed(d) => (StepStatus::Failed, Some(d.clone().at_step(&n.id))),
+    };
+    StepReport {
+        id: n.id.clone(),
+        step_type: n.node_type.clone(),
+        status,
+        records_in: stats.records_in(),
+        records_out: stats.records_out(),
+        records_error: stats.records_error(),
+        records_per_sec: throughput(
+            stats.records_in(),
+            stats.records_out(),
+            stats.records_error(),
+            took,
+        ),
+        duration_ms: millis(took),
+        runs: None,
+        error,
+    }
 }
 
 /// Builds every copy of every node, collecting every config problem with its

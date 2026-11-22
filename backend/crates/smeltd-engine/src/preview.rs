@@ -121,7 +121,15 @@ pub async fn preview(
     let mut run = trimmed;
     run.links.push(link);
     let result = Arc::default();
-    let mut steps = pipeline::execute_built(&run, nodes, &result, &ready.vars, &stop).await?;
+    let mut steps = pipeline::execute_built(
+        &run,
+        nodes,
+        &result,
+        &ready.vars,
+        &stop,
+        &crate::observe::Quiet,
+    )
+    .await?;
     steps.pop(); // the tap
     for e in steps.iter_mut().filter_map(|s| s.error.as_mut()) {
         ready.hide_diagnostic(e);

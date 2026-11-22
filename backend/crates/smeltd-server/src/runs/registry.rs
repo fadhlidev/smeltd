@@ -10,7 +10,12 @@ use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
+use super::live::Live;
 use super::request::Prepared;
+use super::{logs, view};
+
+/// How often a running pipeline sends its record counters.
+const METRICS_EVERY: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// Where a run is.
 #[derive(Debug, Clone)]
@@ -46,6 +51,8 @@ pub struct Run {
     pub cancel: CancellationToken,
     /// Current state; receivers see every change.
     pub state: watch::Sender<RunState>,
+    /// Events for `WS /runs/{id}/events`.
+    pub live: Arc<Live>,
 }
 
 impl Run {
@@ -124,6 +131,7 @@ impl Runs {
             started_at: now(),
             cancel: self.shutdown.child_token(),
             state: watch::Sender::new(RunState::Running),
+            live: Arc::default(),
         });
         self.lock().insert(run.id.clone(), Arc::clone(&run));
         let started = Started {
@@ -134,12 +142,24 @@ impl Runs {
             started_at: run.started_at.clone(),
         };
         self.tasks.spawn(async move {
-            let report = ready.run(&registry, &ctx, &run.cancel).await;
+            let _logs = logs::register(&run.id, &run.live);
+            let going = ready.run_observed(&registry, &ctx, &run.cancel, &*run.live);
+            tokio::pin!(going);
+            let mut tick = tokio::time::interval(METRICS_EVERY);
+            tick.tick().await; // the first tick is immediate
+            let report = loop {
+                tokio::select! {
+                    report = &mut going => break report,
+                    _ = tick.tick() => run.live.metrics(),
+                }
+            };
+            run.live.metrics();
             let outcome = Outcome {
                 finished_at: now(),
                 report: report.map_err(|e| e.to_string()),
             };
             run.state.send_replace(RunState::Done(Arc::new(outcome)));
+            run.live.finish(&view::detail(&run));
         });
         started
     }

@@ -1,6 +1,8 @@
 //! Tests of the run routes: requests go through the router in-process and
 //! runs are awaited through the shared [`Runs`].
 
+mod events;
+mod live;
 mod manage;
 mod start;
 
@@ -103,6 +105,13 @@ impl Server {
 pub(crate) fn pipeline(limit: &str) -> String {
     format!(
         "apiVersion: smeltd/v1\nkind: Pipeline\nname: p\nnodes:\n  - {{ id: g, type: generate_records, limit: {limit} }}\n  - {{ id: l, type: write_to_log }}\nlinks: [{{ from: g, to: l }}]\n"
+    )
+}
+
+/// A pipeline of `limit` generated records into a node that drops them.
+pub(crate) fn quiet_pipeline(limit: &str) -> String {
+    format!(
+        "apiVersion: smeltd/v1\nkind: Pipeline\nname: p\nnodes:\n  - {{ id: gen, type: generate_records, limit: {limit} }}\n  - {{ id: out, type: dummy }}\nlinks: [{{ from: gen, to: out }}]\n"
     )
 }
 

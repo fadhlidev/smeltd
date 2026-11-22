@@ -6,7 +6,7 @@ use serde_json::json;
 use smeltd_engine::RunStatus;
 use smeltd_engine::secrets::StoreLocation;
 
-use super::{Server, exists, inline, issues, pipeline};
+use super::{Server, exists, inline, issues, pipeline, quiet_pipeline};
 use crate::runs::RunState;
 
 /// A pipeline given inline runs to the end; the 202 names it.
@@ -124,7 +124,7 @@ async fn reads_secrets() {
 #[tokio::test]
 async fn answers_before_the_run_ends() {
     let s = Server::new("runs-async");
-    let (status, body) = s.start(&inline(&pipeline("1000000000"))).await;
+    let (status, body) = s.start(&inline(&quiet_pipeline("10000000000000"))).await;
     assert_eq!(status, StatusCode::ACCEPTED, "{body}");
     let run = s
         .runs

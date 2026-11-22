@@ -81,10 +81,16 @@ impl Task for Running {
             // A failing node cancels the whole token it gets; a child keeps
             // that inside this pipeline, so other workflow branches go on.
             let result = Arc::new(ResultIo::new(input(&cx)));
-            let steps =
-                crate::run_pipeline(&cx.registry, p, &ready, &result, &cx.cancel.child_token())
-                    .await
-                    .map_err(cant_run)?;
+            let steps = crate::run_pipeline(
+                &cx.registry,
+                p,
+                &ready,
+                &result,
+                &cx.cancel.child_token(),
+                &crate::observe::Quiet,
+            )
+            .await
+            .map_err(cant_run)?;
             let mut done = outcome(&file, p, &steps)?;
             (done.records, done.files) = result.take();
             Ok(done)
