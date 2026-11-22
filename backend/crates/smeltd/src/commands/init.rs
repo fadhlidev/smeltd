@@ -63,7 +63,7 @@ const FILES: [(&str, &str); 7] = [
     ("connections/.gitkeep", ""),
     (
         ".gitignore",
-        "# Local file revisions kept by `smeltd serve`; git has its own history.\n.smeltd/\n",
+        "# File revisions and run history kept by `smeltd serve`; local only.\n.smeltd/\n",
     ),
 ];
 

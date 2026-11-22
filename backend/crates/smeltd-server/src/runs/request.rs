@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use axum::http::StatusCode;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use smeltd_engine::secrets::{Secrets, StoreLocation};
 use smeltd_engine::{Ready, Registry, RunContext};
@@ -34,6 +34,21 @@ pub struct RunRequest {
     pub env: Option<String>,
 }
 
+/// What a run was asked with, kept in its history so it can be read
+/// back and started again. The definition text is kept apart.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct RunMeta {
+    /// Project file it ran, absent for an inline definition.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// Environment it ran with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub env: Option<String>,
+    /// Values given for `${NAME}`, as sent.
+    #[serde(default)]
+    pub params: BTreeMap<String, Value>,
+}
+
 /// A request turned into everything a run needs.
 pub struct Prepared {
     /// The checked definition with its references filled in.
@@ -42,6 +57,10 @@ pub struct Prepared {
     pub ctx: RunContext,
     /// Step types used to run it.
     pub registry: Registry,
+    /// What it was asked with.
+    pub meta: RunMeta,
+    /// The definition's YAML as it was when the run started.
+    pub src: String,
 }
 
 /// A request's definition, parsed but not yet checked, with its values.
@@ -191,9 +210,16 @@ pub async fn prepare(
         src,
     } = load(req, files, secrets, project).await?;
     let ready = Ready::new(&registry, &def, &ctx).map_err(|e| with_lines(e, &src))?;
+    let meta = RunMeta {
+        path: req.path.clone(),
+        env: req.env.clone(),
+        params: req.params.clone(),
+    };
     Ok(Prepared {
         ready,
         ctx,
         registry,
+        meta,
+        src,
     })
 }

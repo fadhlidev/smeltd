@@ -180,6 +180,16 @@ fn parses_serve() {
             matches!(cli.command, Command::Serve { bind, .. } if bind.to_string() == "127.0.0.1:8080")
         );
     }
+    let cli = parse(&["serve", "--runs-keep", "5", "--runs-max-age-days", "0"]).expect("parse");
+    assert!(matches!(
+        cli.command,
+        Command::Serve {
+            runs_keep: 5,
+            runs_max_age_days: 0,
+            ..
+        }
+    ));
+    assert!(parse(&["serve", "--runs-keep", "-1"]).is_err());
     assert!(parse(&["serve", "--bind", "not-an-addr"]).is_err());
 }
 

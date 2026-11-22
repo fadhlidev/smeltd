@@ -8,7 +8,13 @@
 //!   and answers 202 with its `run_id`.
 //! - `GET /api/v1/runs[?status=S&limit=N]`: runs, newest first (default
 //!   100, max 1000), optionally only those with status `S`
-//! - `GET /api/v1/runs/{id}`: one run with what every step did
+//! - `GET /api/v1/runs/{id}`: one run with what every step did and what it
+//!   was asked with (`path`, `env`, `params`)
+//! - `GET /api/v1/runs/{id}/logs`: its stored log lines (JSON array)
+//! - `GET /api/v1/runs/{id}/definition`: the YAML it ran, as it was then
+//!
+//! Runs are stored under `.smeltd/runs/` (see [`history`]) so the list and
+//! the reads above survive restarts; retention drops old ones.
 //! - `POST /api/v1/runs/{id}/cancel`: stops a running run (202, status
 //!   `cancelling` until its steps ended); 409 when it already finished
 //! - `POST /api/v1/preview` `{ "path" | "definition", "node", "port"?,
@@ -18,6 +24,7 @@
 //!   lines and end as they happen (see [`events`])
 
 mod events;
+pub mod history;
 mod live;
 mod logs;
 mod preview;
@@ -39,11 +46,12 @@ use smeltd_engine::secrets::StoreLocation;
 use crate::error::ApiError;
 use crate::files::Files;
 use crate::project::Project;
+pub use history::{History, Retention};
 pub use live::{Event, LogLine, NodeMetrics};
 pub use logs::{RunLogs, layer as log_layer};
 pub use preview::{Column, PreviewAnswer, PreviewBody};
-pub use registry::{Outcome, Run, RunState, Runs, Started};
-pub use request::RunRequest;
+pub use registry::{Found, MEMORY_KEEP, Outcome, Run, RunState, Runs, Started};
+pub use request::{RunMeta, RunRequest};
 pub use view::{Detail, Summary};
 
 /// Default number of runs in `GET /runs`.
@@ -92,29 +100,62 @@ async fn list_runs(State(st): State<RunsState>, Query(q): Query<ListQuery>) -> J
     let runs = st
         .runs
         .list()
-        .iter()
-        .map(|r| view::summary(r))
+        .into_iter()
         .filter(|s| q.status.as_deref().is_none_or(|want| s.status == want))
         .take(limit)
         .collect();
     Json(runs)
 }
 
-/// The run `id`, or 404 `run_not_found`.
-fn find(st: &RunsState, id: &str) -> Result<Arc<Run>, ApiError> {
-    st.runs.get(id).ok_or_else(|| {
-        let msg = format!("There is no run \"{id}\".");
-        request::api_error(StatusCode::NOT_FOUND, "run_not_found", msg)
-    })
+/// 404 `run_not_found` for run `id`.
+fn not_found(id: &str) -> ApiError {
+    let msg = format!("There is no run \"{id}\".");
+    request::api_error(StatusCode::NOT_FOUND, "run_not_found", msg)
+}
+
+/// The run `id`, in memory or stored, or 404 `run_not_found`.
+fn find(st: &RunsState, id: &str) -> Result<Found, ApiError> {
+    st.runs.find(id).ok_or_else(|| not_found(id))
 }
 
 /// `GET /runs/{id}`.
 async fn get_run(
     State(st): State<RunsState>,
     Path(id): Path<String>,
-) -> Result<Json<Detail>, ApiError> {
-    let run = find(&st, &id)?;
-    Ok(Json(view::detail(&run)))
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let detail = match find(&st, &id)? {
+        Found::Live(run) => serde_json::to_value(view::detail(&run)).unwrap_or_default(),
+        Found::Stored(v) => v,
+    };
+    Ok(Json(detail))
+}
+
+/// The history, or 404 for run `id` when runs aren't stored.
+fn history<'a>(st: &'a RunsState, id: &str) -> Result<&'a History, ApiError> {
+    find(st, id)?;
+    st.runs.history().ok_or_else(|| not_found(id))
+}
+
+/// `GET /runs/{id}/logs`: stored log lines, oldest first; `[]` when none.
+async fn get_logs(
+    State(st): State<RunsState>,
+    Path(id): Path<String>,
+) -> Result<Json<Vec<serde_json::Value>>, ApiError> {
+    Ok(Json(history(&st, &id)?.logs(&id).unwrap_or_default()))
+}
+
+/// `GET /runs/{id}/definition`: the YAML the run ran.
+async fn get_definition(
+    State(st): State<RunsState>,
+    Path(id): Path<String>,
+) -> Result<([(axum::http::HeaderName, &'static str); 1], String), ApiError> {
+    let src = history(&st, &id)?
+        .definition(&id)
+        .ok_or_else(|| not_found(&id))?;
+    Ok((
+        [(axum::http::header::CONTENT_TYPE, "application/yaml")],
+        src,
+    ))
 }
 
 /// `POST /runs/{id}/cancel`: asks every step to stop and answers at once;
@@ -124,15 +165,18 @@ async fn cancel_run(
     State(st): State<RunsState>,
     Path(id): Path<String>,
 ) -> Result<(StatusCode, Json<Summary>), ApiError> {
-    let run = find(&st, &id)?;
-    if !matches!(run.current(), RunState::Running) {
+    let run = match find(&st, &id)? {
+        Found::Live(run) => Some(run),
+        Found::Stored(_) => None,
+    };
+    let Some(run) = run.filter(|r| matches!(r.current(), RunState::Running)) else {
         let msg = format!("Run \"{id}\" has already finished.");
         return Err(request::api_error(
             StatusCode::CONFLICT,
             "run_finished",
             msg,
         ));
-    }
+    };
     run.cancel.cancel();
     Ok((StatusCode::ACCEPTED, Json(view::summary(&run))))
 }
@@ -143,6 +187,8 @@ pub fn routes(state: RunsState) -> Router {
         .route("/runs", post(create_run).get(list_runs))
         .route("/runs/{id}", get(get_run))
         .route("/runs/{id}/cancel", post(cancel_run))
+        .route("/runs/{id}/logs", get(get_logs))
+        .route("/runs/{id}/definition", get(get_definition))
         .route("/preview", post(preview::preview))
         .route("/runs/{id}/events", get(events::events))
         .with_state(state)

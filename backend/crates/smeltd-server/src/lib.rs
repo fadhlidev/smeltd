@@ -44,6 +44,9 @@ pub struct ServerConfig {
     pub project: PathBuf,
     /// Git binary for commit, pull, push and switch (env `SMELTD_GIT`).
     pub git: PathBuf,
+    /// Which finished runs the project's run history keeps (env
+    /// `SMELTD_RUNS_KEEP`, `SMELTD_RUNS_MAX_AGE_DAYS`).
+    pub retention: runs::Retention,
 }
 
 /// Builds the full application router. It is kept separate from [`serve`] so
@@ -96,7 +99,8 @@ pub async fn serve(cfg: ServerConfig) -> smeltd_core::Result<()> {
     let files = Arc::new(files::Files::open(&project.dir)?);
     let listener = tokio::net::TcpListener::bind(cfg.bind).await?;
     tracing::info!(addr = %cfg.bind, project = %project.dir.display(), "smeltd API listening");
-    let runs = Arc::new(runs::Runs::default());
+    let history = runs::History::new(&project.dir);
+    let runs = Arc::new(runs::Runs::with_history(history, cfg.retention)?);
     let app = router(cfg.secrets, project, files, cfg.git, Arc::clone(&runs));
     let served = axum::serve(listener, app)
         .with_graceful_shutdown(shutdown::signal())
@@ -241,6 +245,7 @@ mod tests {
             secrets: crate::test_util::empty_store(),
             project: crate::test_util::temp_dir("serve").join("missing"),
             git: "git".into(),
+            retention: crate::runs::Retention::default(),
         };
         let e = crate::serve(cfg).await.expect_err("missing project");
         assert!(e.to_string().contains("can't be opened"), "{e}");

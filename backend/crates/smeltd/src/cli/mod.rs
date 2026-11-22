@@ -290,6 +290,14 @@ pub enum Command {
         /// Studio. Without it those answer 501; reads still work.
         #[arg(long, env = "SMELTD_GIT", default_value = "git")]
         git: PathBuf,
+        /// Finished runs kept in the project's `.smeltd/runs/` history;
+        /// older ones are deleted.
+        #[arg(long, env = "SMELTD_RUNS_KEEP", default_value_t = 1000)]
+        runs_keep: usize,
+        /// Finished runs older than this many days are deleted (0 = keep
+        /// them however old).
+        #[arg(long, env = "SMELTD_RUNS_MAX_AGE_DAYS", default_value_t = 30)]
+        runs_max_age_days: u32,
     },
 }
 

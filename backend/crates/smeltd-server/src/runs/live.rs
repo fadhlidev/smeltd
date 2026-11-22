@@ -13,6 +13,7 @@ use smeltd_engine::pipeline::Stats;
 use smeltd_engine::report::throughput;
 use tokio::sync::broadcast;
 
+use super::history::LogFile;
 use super::view::Detail;
 
 /// Log lines kept per run for watchers who connect late.
@@ -106,6 +107,8 @@ struct State {
     /// Counter totals (in + out + error, per node) at the previous metrics
     /// event and when it was.
     last: Option<(Instant, Vec<[u64; 3]>)>,
+    /// Where log lines are stored, when the run is kept in the history.
+    log_file: Option<LogFile>,
 }
 
 /// The events of one run.
@@ -176,10 +179,18 @@ impl Live {
         Watch { backlog, live }
     }
 
+    /// Stores every following log line in `file` too, until the run ends.
+    pub fn store_logs(&self, file: LogFile) {
+        self.lock().log_file = Some(file);
+    }
+
     /// Adds a log line.
     pub fn log(&self, line: &LogLine) {
         let text = Event::Log(line).text();
         let mut st = self.lock();
+        if let Some(f) = st.log_file.as_mut() {
+            f.write(&serde_json::to_string(line).unwrap_or_default());
+        }
         if st.logs.len() == LOG_KEEP {
             st.logs.pop_front();
         }
@@ -233,6 +244,9 @@ impl Live {
         let text = Event::Done(detail).text();
         let mut st = self.lock();
         st.done = Some(Arc::clone(&text));
+        if let Some(f) = st.log_file.take() {
+            f.close();
+        }
         self.send(text);
     }
 }

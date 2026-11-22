@@ -131,12 +131,13 @@ async fn metrics_then_done() {
         summary: crate::runs::view::Summary {
             run_id: "r".into(),
             name: "p".into(),
-            kind: "pipeline",
-            status: "succeeded",
+            kind: "pipeline".into(),
+            status: "succeeded".into(),
             started_at: "t0".into(),
             finished_at: Some("t1".into()),
             duration_ms: Some(1),
         },
+        meta: crate::runs::RunMeta::default(),
         steps: vec![step("g")],
         error: None,
     };

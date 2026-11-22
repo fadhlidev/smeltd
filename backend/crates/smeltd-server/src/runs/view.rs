@@ -1,30 +1,32 @@
 //! JSON shapes of a run for `GET /runs` and `GET /runs/{id}`.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use smeltd_engine::{RunReport, StepReport};
 
 use super::registry::{Run, RunState};
+use super::request::RunMeta;
 
-/// A run as listed: where it is and how long it took.
-#[derive(Debug, Serialize)]
+/// A run as listed: where it is and how long it took. Also read back from
+/// the run history.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Summary {
     /// Run id.
     pub run_id: String,
     /// Name of the definition.
     pub name: String,
     /// `"pipeline"` or `"workflow"`.
-    pub kind: &'static str,
+    pub kind: String,
     /// `running`, `cancelling` (stop asked, steps still ending),
     /// `succeeded`, `failed`, `cancelled`, or `error` (the engine couldn't
     /// run it; see `error`).
-    pub status: &'static str,
+    pub status: String,
     /// Start time, RFC 3339 UTC.
     pub started_at: String,
     /// End time, RFC 3339 UTC; absent while running.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub finished_at: Option<String>,
     /// Wall time of the run; absent while running.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub duration_ms: Option<u64>,
 }
 
@@ -34,6 +36,9 @@ pub struct Detail {
     /// Same fields as in the list.
     #[serde(flatten)]
     pub summary: Summary,
+    /// What it was asked with: `path`, `env`, `params`.
+    #[serde(flatten)]
+    pub meta: RunMeta,
     /// One entry per node or task once finished; empty while running.
     pub steps: Vec<StepReport>,
     /// Why the run failed or couldn't run, worded for the user.
@@ -58,8 +63,8 @@ pub fn summary(run: &Run) -> Summary {
     Summary {
         run_id: run.id.clone(),
         name: run.name.clone(),
-        kind: run.kind,
-        status,
+        kind: run.kind.into(),
+        status: status.into(),
         started_at: run.started_at.clone(),
         finished_at,
         duration_ms,
@@ -77,6 +82,7 @@ pub fn detail(run: &Run) -> Detail {
     };
     Detail {
         summary: summary(run),
+        meta: run.meta.clone(),
         steps,
         error,
     }

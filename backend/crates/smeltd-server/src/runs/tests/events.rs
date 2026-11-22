@@ -43,6 +43,11 @@ async fn all_events(url: &str) -> Vec<Value> {
     got
 }
 
+/// Every event of run `id` on `s`, read over a real socket.
+pub(crate) async fn events_of(s: &Server, id: &str) -> Vec<Value> {
+    all_events(&format!("{}/runs/{id}/events", listen(s).await)).await
+}
+
 /// A watcher sees every step start and end, the run's log lines and
 /// `done` last, which carries the same steps as `GET /runs/{id}`.
 #[tokio::test]

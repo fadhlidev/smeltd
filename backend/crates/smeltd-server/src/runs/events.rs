@@ -10,8 +10,8 @@ use axum::extract::{Path, State};
 use axum::response::Response;
 use tokio::sync::broadcast::error::RecvError;
 
-use super::live::Event;
-use super::{RunsState, find};
+use super::live::{Event, Watch};
+use super::{Found, RunsState, find};
 use crate::error::ApiError;
 
 /// Upgrades to a WebSocket streaming run `id`'s events; 404 if unknown.
@@ -20,9 +20,45 @@ pub async fn events(
     Path(id): Path<String>,
     ws: WebSocketUpgrade,
 ) -> Result<Response, ApiError> {
-    let run = find(&st, &id)?;
-    let watch = run.live.watch();
+    let watch = match find(&st, &id)? {
+        Found::Live(run) => run.live.watch(),
+        Found::Stored(detail) => replay(&st, &id, detail),
+    };
     Ok(ws.on_upgrade(move |socket| stream(socket, watch)))
+}
+
+/// The events of a stored run, as a late watcher of it would have seen
+/// them: its steps, its last [`LOG_KEEP`](super::live::LOG_KEEP) log lines,
+/// then `done`.
+fn replay(st: &RunsState, id: &str, detail: serde_json::Value) -> Watch {
+    let text = |v: serde_json::Value| -> Arc<str> { v.to_string().into() };
+    let mut backlog: Vec<Arc<str>> = detail["steps"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|s| text(serde_json::json!({ "type": "step_finished", "step": s })))
+        .collect();
+    let logs = st
+        .runs
+        .history()
+        .and_then(|h| h.logs(id))
+        .unwrap_or_default();
+    let skip = logs.len().saturating_sub(super::live::LOG_KEEP);
+    for mut line in logs.into_iter().skip(skip) {
+        if let Some(o) = line.as_object_mut() {
+            o.insert("type".into(), "log".into());
+        }
+        backlog.push(text(line));
+    }
+    let mut done = detail;
+    if let Some(o) = done.as_object_mut() {
+        o.insert("type".into(), "done".into());
+    }
+    backlog.push(text(done));
+    Watch {
+        backlog,
+        live: None,
+    }
 }
 
 /// Sends `text`; `false` once the client is gone.
@@ -31,7 +67,7 @@ async fn send(socket: &mut WebSocket, text: &Arc<str>) -> bool {
 }
 
 /// Sends the backlog, then live events until `done` or the client leaves.
-async fn stream(mut socket: WebSocket, watch: super::live::Watch) {
+async fn stream(mut socket: WebSocket, watch: Watch) {
     for text in &watch.backlog {
         if !send(&mut socket, text).await {
             return;
