@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 smeltd-core.workspace = true
+humantime.workspace = true
 petgraph.workspace = true
 pretty_yaml.workspace = true
 schemars.workspace = true

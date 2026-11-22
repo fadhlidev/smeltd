@@ -12,7 +12,8 @@
 //! maps key paths back to lines and columns. [`vars`] reads `${...}` references
 //! in step configs. [`fmt`] rewrites a file in canonical form; [`version`]
 //! upgrades files written in older formats. [`project`] reads the
-//! project file `smeltd.yaml`.
+//! project file `smeltd.yaml`. [`timing`] reads the `timeout` and `retry`
+//! keys of workflow tasks.
 
 pub mod connection;
 pub mod env_file;
@@ -25,6 +26,7 @@ pub mod project;
 pub mod shape;
 pub mod source;
 pub mod suggest;
+pub mod timing;
 pub mod validate;
 pub mod vars;
 pub mod version;

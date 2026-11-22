@@ -9,6 +9,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::params::Param;
+use crate::timing::{Retry, Span};
 
 /// A parsed definition file. The YAML `kind` key selects the variant.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -167,6 +168,13 @@ pub struct Task {
     /// record at a time, stopping at the first run that fails.
     #[serde(default, skip_serializing_if = "is_default")]
     pub for_each_record: bool,
+    /// Longest one try of the task may take; past it the try is stopped
+    /// and counts as failed. Per record with `for_each_record`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout: Option<Span>,
+    /// Runs the task again when a try fails (a stopped run never retries).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry: Option<Retry>,
     /// Task-specific config, validated against the task's JSON Schema.
     #[serde(flatten)]
     pub config: BTreeMap<String, serde_json::Value>,

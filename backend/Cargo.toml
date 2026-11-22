@@ -42,6 +42,8 @@ pretty_yaml = "0.6"
 # String similarity for "did you mean ...?" hints.
 strsim = "0.11"
 schemars = "1.2"
+# Lengths of time in definition files (`10s`, `5m`, `1h 30m`).
+humantime = "2.4"
 petgraph = { version = "0.8", default-features = false, features = ["std", "graphmap"] }
 thiserror = "2"
 tokio = { version = "1.54", features = ["macros", "rt-multi-thread", "signal", "net", "sync"] }

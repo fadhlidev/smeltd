@@ -45,7 +45,15 @@ impl Place {
                 "edges",
                 "layout",
             ],
-            Self::Step => &["id", "type", "copies", "movement", "for_each_record"],
+            Self::Step => &[
+                "id",
+                "type",
+                "copies",
+                "movement",
+                "for_each_record",
+                "timeout",
+                "retry",
+            ],
             Self::Link => &["from", "to", "port", "input", "kind"],
             Self::Edge => &["from", "to", "when"],
             Self::Param => &["type", "default", "required", "description"],
@@ -111,8 +119,9 @@ mod tests {
     #[test]
     fn ranks_keys() {
         assert_eq!(Place::Step.rank(Some("id")), 0);
-        assert_eq!(Place::Step.rank(Some("limit")), 5);
-        assert_eq!(Place::Step.rank(None), 5);
+        assert_eq!(Place::Step.rank(Some("limit")), 7);
+        assert_eq!(Place::Step.rank(None), 7);
+        assert_eq!(Place::Step.rank(Some("retry")), 6);
         assert_eq!(Place::Other.rank(Some("id")), 0);
         assert!(Place::Other.keys().is_empty());
     }

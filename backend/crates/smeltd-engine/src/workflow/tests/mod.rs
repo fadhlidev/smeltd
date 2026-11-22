@@ -65,6 +65,7 @@ mod conditions;
 mod control;
 mod nested;
 mod pipelines;
+mod tries;
 
 /// From the start task, success edges fire and failure edges don't; tasks
 /// nothing reached are skipped.

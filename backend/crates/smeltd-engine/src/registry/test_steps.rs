@@ -429,6 +429,46 @@ impl TaskSpec for Countdown {
     }
 }
 
+/// Task that fails its first `fails` tries (counted over the whole run),
+/// then succeeds on every later one.
+pub struct Flaky;
+
+/// Config of [`Flaky`].
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FlakyConfig {
+    /// Tries that fail before the first success.
+    pub fails: u32,
+}
+
+/// Runnable [`Flaky`]: tries made so far and tries that fail.
+struct Flaking(std::sync::atomic::AtomicU32, u32);
+
+impl Task for Flaking {
+    /// Fails with the try number while within `fails`, then succeeds.
+    fn run(&self, _: TaskContext) -> TaskFuture {
+        let n = self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+        let fails = self.1;
+        Box::pin(async move {
+            if n <= fails {
+                Err(Diagnostic::error(format!("Flaky try {n} failed.")))
+            } else {
+                Ok(TaskResult::default())
+            }
+        })
+    }
+}
+
+impl TaskSpec for Flaky {
+    const TYPE: &'static str = "flaky";
+    type Config = FlakyConfig;
+
+    /// Starts the try counter at zero.
+    fn build(c: FlakyConfig) -> Result<Box<dyn Task>, Diagnostic> {
+        Ok(Box::new(Flaking(0.into(), c.fails)))
+    }
+}
+
 /// Task whose result holds `rows` records (one `n` column, split in two batches).
 pub struct Emit;
 
@@ -493,8 +533,8 @@ pub fn register(r: &mut Registry) {
 
 /// Adds the fake nodes kept out of [`registry`] (so schema snapshots stay
 /// stable): [`Route`], [`Lookup`], [`Fail`], [`RejectOdd`], [`Keep`],
-/// [`Recall`], [`NoteFile`], [`PassFiles`], [`Countdown`], [`Emit`] and
-/// [`ExpectFiles`].
+/// [`Recall`], [`NoteFile`], [`PassFiles`], [`Countdown`], [`Emit`],
+/// [`Flaky`] and [`ExpectFiles`].
 pub fn register_extra(r: &mut Registry) {
     r.register_node::<Route>()
         .register_node::<Lookup>()
@@ -506,6 +546,7 @@ pub fn register_extra(r: &mut Registry) {
         .register_node::<PassFiles>()
         .register_task::<Countdown>()
         .register_task::<Emit>()
+        .register_task::<Flaky>()
         .register_task::<ExpectFiles>();
 }
 

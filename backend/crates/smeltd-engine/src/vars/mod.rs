@@ -26,7 +26,7 @@ use serde_json::Value;
 use smeltd_core::Diagnostic;
 use smeltd_spec::vars::{BUILTINS, is_identifier};
 
-pub(crate) use expand::{Prepared, awaits_value, prepare};
+pub(crate) use expand::{Hider, Prepared, awaits_value, prepare};
 pub use open::OpenedConnection;
 pub use scope::RunVars;
 

@@ -93,6 +93,7 @@ mod tests {
             duration_ms: 12,
             runs: None,
             error: None,
+            retries: Vec::new(),
         };
         let r = RunReport {
             run_id: "id-1".into(),

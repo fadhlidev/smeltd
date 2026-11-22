@@ -219,6 +219,7 @@ fn step_report(
         duration_ms: millis(took),
         runs: None,
         error,
+        retries: Vec::new(),
     }
 }
 

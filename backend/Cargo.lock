@@ -6041,6 +6041,7 @@ dependencies = [
 name = "smeltd-spec"
 version = "0.1.0"
 dependencies = [
+ "humantime",
  "petgraph",
  "pretty_yaml",
  "schemars 1.2.3",

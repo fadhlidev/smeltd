@@ -10,6 +10,11 @@ ignore = [
     # tiberius all build their date/time types on it, so it cannot be dropped
     # until they move; there is no open vulnerability against it.
     { id = "RUSTSEC-2026-0543", reason = "transitive via arrow/sqlx/tiberius, no replacement yet" },
+    # humantime is flagged unmaintained only because chrono is, but 2.4 has
+    # no dependencies at all (it never wraps chrono). object_store pulls it in
+    # through datafusion anyway; the spec reads `timeout`/`retry` lengths with
+    # it. There is no vulnerability against it.
+    { id = "RUSTSEC-2026-0542", reason = "informational only, dependency-free, transitive via object_store" },
 ]
 
 [licenses]

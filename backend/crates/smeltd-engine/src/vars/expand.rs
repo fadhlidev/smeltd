@@ -11,6 +11,10 @@ use smeltd_spec::vars::{self, BUILTINS, Ref};
 
 use super::RunContext;
 
+/// Hides the secret values of a run in a problem; cheap to clone and to
+/// move into spawned work, unlike [`Prepared`].
+pub(crate) type Hider = std::sync::Arc<dyn Fn(&mut Diagnostic) + Send + Sync>;
+
 /// A definition ready to run, plus the secret values put into it.
 pub(crate) struct Prepared {
     /// The definition with every reference replaced.
@@ -43,20 +47,30 @@ impl Prepared {
 
     /// [`Prepared::hide`] for one problem.
     pub fn hide_diagnostic(&self, d: &mut Diagnostic) {
-        if self.secrets.is_empty() {
-            return;
-        }
-        d.summary = self.hide_text(&d.summary);
-        if let Some(detail) = &d.detail {
-            d.detail = Some(self.hide_text(detail));
-        }
+        hide_in(&self.secrets, d);
     }
 
-    /// `text` with every secret value replaced by `***`.
-    fn hide_text(&self, text: &str) -> String {
-        self.secrets
+    /// [`Prepared::hide_diagnostic`] as a value that outlives `self`, for
+    /// work running on its own tokio task.
+    pub fn hider(&self) -> Hider {
+        let secrets = self.secrets.clone();
+        std::sync::Arc::new(move |d| hide_in(&secrets, d))
+    }
+}
+
+/// Replaces every one of `secrets` with `***` in the summary and detail of `d`.
+fn hide_in(secrets: &[String], d: &mut Diagnostic) {
+    if secrets.is_empty() {
+        return;
+    }
+    let hide = |text: &str| {
+        secrets
             .iter()
             .fold(text.to_owned(), |t, s| t.replace(s.as_str(), "***"))
+    };
+    d.summary = hide(&d.summary);
+    if let Some(detail) = &d.detail {
+        d.detail = Some(hide(detail));
     }
 }
 
@@ -390,6 +404,12 @@ mod tests {
         let hidden = ds.first_error().expect("one");
         assert_eq!(hidden.summary, "bad `***` value");
         assert_eq!(hidden.detail.as_deref(), Some("******"));
+        let mut hid = Diagnostic::error("pw hunter2").with_detail("x");
+        (ready.hider())(&mut hid);
+        assert_eq!(
+            (hid.summary.as_str(), hid.detail.as_deref()),
+            ("pw ***", Some("x"))
+        );
         assert!(format!("{ready:?}").ends_with("secrets: 1 }"));
         let ds = prepare(&d, &wrong).expect_err("wrong key");
         let got = problems(&ds);

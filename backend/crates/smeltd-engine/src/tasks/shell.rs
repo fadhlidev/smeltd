@@ -8,7 +8,7 @@
 //!   shell: [bash, -e, -c]    # default [sh, -c]; with `file`, [sh]
 //!   dir: work                # default: the workflow's folder
 //!   env: { TOKEN: "${secret:TOKEN}" }
-//!   timeout: 600             # seconds; default none
+//!   timeout: 10m             # any task's key: stop the script after this
 //! ```
 //!
 //! The script runs once per firing (per record with `for_each_record`)
@@ -20,12 +20,12 @@
 //! The task fails when the process exits with a code other than 0; the
 //! problem shows the code and the last lines it wrote to stderr. Output
 //! lines go to the log at debug level. The previous result is handed on
-//! unchanged.
+//! unchanged. A try stopped by the task's `timeout`, or by stopping the
+//! run, kills the script with every process it started.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
 
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -35,9 +35,6 @@ use crate::registry::TaskSpec;
 use crate::workflow::{Task, TaskContext, TaskFuture};
 
 mod process;
-
-/// Longest allowed `timeout`: a week.
-const MAX_SECONDS: f64 = 7.0 * 24.0 * 3600.0;
 
 /// `shell`: runs a script in a shell.
 pub struct Shell;
@@ -63,9 +60,6 @@ pub struct ShellConfig {
     /// Extra environment variables for the process.
     #[serde(default)]
     pub env: BTreeMap<String, String>,
-    /// Seconds after which the process is killed and the task fails.
-    #[serde(default)]
-    pub timeout: Option<f64>,
 }
 
 /// What the process runs, last on its command line.
@@ -88,8 +82,6 @@ struct Running {
     dir: Option<String>,
     /// Extra environment.
     env: BTreeMap<String, String>,
-    /// Kill after this long.
-    timeout: Option<Duration>,
 }
 
 impl TaskSpec for Shell {
@@ -103,11 +95,11 @@ impl TaskSpec for Shell {
   shell: [bash, -e, -c]    # default [sh, -c]; with `file`, [sh]
   dir: work                # default: the workflow's folder
   env: { TOKEN: "${secret:TOKEN}" }
-  timeout: 600             # seconds; default none
+  timeout: 10m             # any task's key: stop the script after this
 "#;
 
     /// Checks that exactly one of `script` and `file` is given, `shell`
-    /// names a program, `env` names are usable and `timeout` is in range.
+    /// names a program and `env` names are usable.
     fn build(c: ShellConfig) -> Result<Box<dyn Task>, Diagnostic> {
         let at = |key: &str| KeyPath::root().key(key);
         let script = match (c.script, c.file) {
@@ -148,29 +140,18 @@ impl TaskSpec for Shell {
             ))
             .at_path(at("env")));
         }
-        let timeout = match c.timeout {
-            None => None,
-            Some(s) if s > 0.0 && s <= MAX_SECONDS => Some(Duration::from_secs_f64(s)),
-            Some(s) => {
-                return Err(Diagnostic::error(format!(
-                    "Time out after more than 0 and up to {MAX_SECONDS} seconds (a week), not {s}."
-                ))
-                .at_path(at("timeout")));
-            }
-        };
         Ok(Box::new(Arc::new(Running {
             shell,
             script,
             dir: c.dir,
             env: c.env,
-            timeout,
         })))
     }
 }
 
 impl Task for Arc<Running> {
-    /// Starts the process and waits for it, killing its group on timeout
-    /// or when the run is stopped (the future is dropped).
+    /// Starts the process and waits for it, killing its group when the try
+    /// is stopped (the future is dropped: timeout or run stopped).
     fn run(&self, cx: TaskContext) -> TaskFuture {
         let me = Arc::clone(self);
         Box::pin(async move {
@@ -196,7 +177,6 @@ impl Task for Arc<Running> {
                 args: me.shell[1..].iter().map(Into::into).chain([last]).collect(),
                 dir,
                 env: &me.env,
-                timeout: me.timeout,
             };
             run.go().await?;
             Ok(super::handed_on(&cx))

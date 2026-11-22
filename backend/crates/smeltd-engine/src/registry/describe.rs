@@ -175,8 +175,11 @@ mod tests {
                 r.check_node_config(id, step.type_id, &config)
             }
             StepKind::Task => {
-                config.remove("for_each_record");
-                r.check_task_config(id, step.type_id, &config)
+                // The spec's own reading strips (and checks) every task key
+                // that isn't config: `for_each_record`, `timeout`, `retry`.
+                let task: smeltd_spec::Task =
+                    serde_json::from_value(entry.clone()).map_err(|e| e.to_string())?;
+                r.check_task_config(id, step.type_id, &task.config)
             }
         };
         checked.map_err(|d| d.summary)

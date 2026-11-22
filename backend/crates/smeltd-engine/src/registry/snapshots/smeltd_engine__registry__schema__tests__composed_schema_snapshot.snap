@@ -4,6 +4,21 @@ expression: registry().json_schema()
 ---
 {
   "$defs": {
+    "Backoff": {
+      "description": "How the wait between tries grows.",
+      "oneOf": [
+        {
+          "const": "constant",
+          "description": "The same `delay` every time.",
+          "type": "string"
+        },
+        {
+          "const": "exponential",
+          "description": "`delay`, then twice as long each time, up to `max_delay`.",
+          "type": "string"
+        }
+      ]
+    },
     "EchoConfig": {
       "description": "Config of [`Echo`].",
       "properties": {
@@ -303,6 +318,57 @@ expression: registry().json_schema()
       ],
       "type": "object"
     },
+    "Retry": {
+      "additionalProperties": false,
+      "description": "Runs a failed task again, after a wait.",
+      "properties": {
+        "attempts": {
+          "description": "Tries in all, the first one included (1 never retries).",
+          "format": "uint32",
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "backoff": {
+          "$ref": "#/$defs/Backoff",
+          "default": "constant",
+          "description": "How the wait grows from one retry to the next."
+        },
+        "delay": {
+          "$ref": "#/$defs/Span",
+          "default": "10s",
+          "description": "Wait before the first retry (default 10s)."
+        },
+        "max_delay": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Span"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Longest wait between tries, for `exponential` (default: no limit)."
+        }
+      },
+      "required": [
+        "attempts"
+      ],
+      "type": "object"
+    },
+    "Span": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "minimum": 0,
+          "type": "number"
+        }
+      ],
+      "description": "A length of time such as `500ms`, `10s`, `5m` or `1h 30m`, or a number of seconds."
+    },
     "Task": {
       "additionalProperties": true,
       "allOf": [
@@ -322,6 +388,8 @@ expression: registry().json_schema()
             "properties": {
               "for_each_record": true,
               "id": true,
+              "retry": true,
+              "timeout": true,
               "type": true
             },
             "unevaluatedProperties": false
@@ -337,6 +405,28 @@ expression: registry().json_schema()
         "id": {
           "description": "Unique id within the workflow. Edges refer to it.",
           "type": "string"
+        },
+        "retry": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Retry"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Runs the task again when a try fails (a stopped run never retries)."
+        },
+        "timeout": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Span"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Longest one try of the task may take; past it the try is stopped\nand counts as failed. Per record with `for_each_record`."
         },
         "type": {
           "description": "Registry id of the task implementation (e.g. `run_pipeline`).",

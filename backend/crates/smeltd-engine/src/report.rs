@@ -83,6 +83,27 @@ pub struct StepReport {
     /// Why the step failed, worded for the user.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<Diagnostic>,
+    /// Workflow tasks with `retry` only: the failed tries that were tried
+    /// again, oldest first, at most [`RETRIES_KEPT`] (the latest ones).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub retries: Vec<Retried>,
+}
+
+/// Most [`StepReport::retries`] kept per step, so a task retried on every
+/// one of many records doesn't grow the report without bound.
+pub const RETRIES_KEPT: usize = 50;
+
+/// One failed try of a workflow task that was tried again.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Retried {
+    /// Which try of its firing (or record) it was, from 1.
+    pub attempt: u32,
+    /// How long the try ran.
+    pub duration_ms: u64,
+    /// Wait before the next try.
+    pub wait_ms: u64,
+    /// Why it failed, secret values hidden.
+    pub error: Diagnostic,
 }
 
 /// [`StepReport::records_per_sec`] from a step's counters and wall time.
@@ -151,6 +172,7 @@ mod tests {
             duration_ms: 1,
             runs: None,
             error: (status == StepStatus::Failed).then(|| Diagnostic::error("boom")),
+            retries: Vec::new(),
         }
     }
 

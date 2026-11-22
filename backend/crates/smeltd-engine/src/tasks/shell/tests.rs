@@ -1,6 +1,6 @@
 //! Tests of the `shell` task: build checks, and whole workflows running
 //! real processes (`sh`, so Unix only): exit codes, script files,
-//! folders, environment, secrets, timeouts and stopping the run.
+//! folders, environment, secrets, the task timeout and stopping the run.
 
 use std::path::Path;
 use std::time::Duration;
@@ -14,7 +14,8 @@ use crate::tasks::testing::{context, error, problem, project, run};
 use crate::{Registry, RunStatus, run_with};
 
 /// Both or neither of `script` and `file`, blank ones, an empty `shell`,
-/// a bad `env` name and a `timeout` out of range are refused at their key.
+/// and a bad `env` name are refused at their key; `timeout` is the
+/// task's key, not the shell's.
 #[test]
 fn build_errors() {
     let cases = [
@@ -37,24 +38,15 @@ fn build_errors() {
             "can't be an environment",
             "env",
         ),
-        (
-            json!({"script": "s", "timeout": 0}),
-            "Time out after",
-            "timeout",
-        ),
-        (
-            json!({"script": "s", "timeout": MAX_SECONDS * 2.0}),
-            "Time out after",
-            "timeout",
-        ),
     ];
     for (config, msg, key) in cases {
         let (got, at) = error::<Shell>(config);
         assert!(got.contains(msg), "{got}");
         assert_eq!(at, key);
     }
-    let ok = serde_json::from_value(json!({"file": "a.sh", "timeout": 1})).expect("shape");
+    let ok = serde_json::from_value(json!({"file": "a.sh"})).expect("shape");
     assert!(Shell::build(ok).is_ok());
+    assert!(serde_json::from_value::<ShellConfig>(json!({"file": "a.sh", "timeout": 1})).is_err());
 }
 
 /// A shell `task` (flow mapping body after `id: t, type: shell,`).
@@ -109,22 +101,19 @@ async fn runs_scripts() {
     std::fs::remove_dir_all(&dir).expect("clean");
 }
 
-/// A script that takes too long is stopped with its children: a child
-/// that would write a file later never does.
+/// A script running past the task's `timeout` is stopped with its
+/// children: a child that would write a file later never does.
 #[cfg(unix)]
 #[tokio::test]
 async fn times_out_and_kills_the_group() {
     let dir = project("shell-timeout", &[]);
     let r = run(
         &dir,
-        &task("script: '(sleep 1; touch late) & echo started >&2; sleep 30', timeout: 0.3"),
+        &task("script: '(sleep 1; touch late) & sleep 30', timeout: 300ms"),
     )
     .await;
     let p = problem(&r);
-    assert!(
-        p.contains("didn't end within 0.3 seconds") && p.contains("started"),
-        "{p}"
-    );
+    assert!(p.contains("didn't end within 300ms"), "{p}");
     late_never_written(&dir).await;
 }
 

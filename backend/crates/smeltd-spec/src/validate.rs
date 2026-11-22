@@ -1,6 +1,6 @@
 //! Structural validation that serde can't express: api version, parameter
-//! declarations, unique ids, connections that point to real steps, then the
-//! graph shape ([`crate::graph`]).
+//! declarations, task timeouts and retries, unique ids, connections that
+//! point to real steps, then the graph shape ([`crate::graph`]).
 //!
 //! Every rule reports every problem it finds, so a user fixes a file in one
 //! pass instead of one error per run. Each problem carries a key path; the
@@ -18,6 +18,7 @@ use crate::graph::check_graph;
 use crate::model::Definition;
 use crate::params::check_params;
 use crate::suggest;
+use crate::timing::check_timing;
 use crate::vars::check_templates;
 
 /// The words a kind uses for its parts, so messages read naturally for both.
@@ -53,8 +54,9 @@ impl Definition {
         let mut out = Diagnostics::new();
         out.extend(check_api_version(v.api));
         out.extend(check_params(self.params()));
-        if let Self::Pipeline(p) = self {
-            out.extend(check_copies(p));
+        match self {
+            Self::Pipeline(p) => out.extend(check_copies(p)),
+            Self::Workflow(w) => out.extend(check_timing(w)),
         }
         out.extend(check_templates(self));
         let ids = unique_ids(&v);

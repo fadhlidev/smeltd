@@ -16,6 +16,7 @@
 mod task;
 #[cfg(test)]
 mod tests;
+mod tries;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -32,8 +33,8 @@ pub use task::{Task, TaskContext, TaskFuture, TaskResult};
 
 use crate::observe::Observer;
 use crate::registry::Registry;
-use crate::report::{RunStatus, StepReport, StepStatus, throughput};
-use crate::vars::{Prepared, RunContext, RunVars};
+use crate::report::{RETRIES_KEPT, Retried, RunStatus, StepReport, StepStatus, throughput};
+use crate::vars::{Hider, Prepared, RunContext, RunVars};
 
 /// How one task run (or one `for_each_record` series) ended.
 enum Outcome {
@@ -55,6 +56,8 @@ struct End {
     counts: [u64; 3],
     /// Wall time of all runs.
     took: Duration,
+    /// Failed tries that were tried again.
+    retries: Vec<Retried>,
 }
 
 /// What a task did over the whole workflow run, summed over its runs.
@@ -70,12 +73,18 @@ struct Tally {
     counts: [u64; 3],
     /// Wall time over all runs.
     took: Duration,
+    /// The latest [`RETRIES_KEPT`] failed tries that were tried again.
+    retries: Vec<Retried>,
 }
 
 /// Shared by every task run of one workflow run.
 struct Env {
     /// Built tasks, in file order.
     tasks: Vec<Arc<dyn Task>>,
+    /// `timeout` and `retry` of every task, in file order.
+    timing: Vec<tries::Timing>,
+    /// Hides secret values in the problems of retried tries.
+    hide: Hider,
     /// Step types and run context handed to tasks.
     registry: Arc<Registry>,
     /// The workflow's run context.
@@ -105,6 +114,8 @@ pub(crate) async fn execute(
 ) -> Result<(Vec<StepReport>, RunStatus, TaskResult)> {
     let env = Arc::new(Env {
         tasks: build(registry, w)?,
+        timing: w.tasks.iter().map(tries::Timing::of).collect(),
+        hide: ready.hider(),
         registry: Arc::new(registry.clone()),
         run: Arc::new(ctx.clone()),
         vars: Arc::clone(&ready.vars),
@@ -162,6 +173,9 @@ pub(crate) async fn execute(
         for (sum, n) in s.counts.iter_mut().zip(end.counts) {
             *sum += n;
         }
+        s.retries.append(&mut end.retries);
+        let extra = s.retries.len().saturating_sub(RETRIES_KEPT);
+        s.retries.drain(..extra);
         obs.step_finished(&report(t, s));
     }
 
@@ -260,6 +274,7 @@ fn run_task(
             runs: 0,
             counts: [0; 3],
             took: Duration::ZERO,
+            retries: Vec::new(),
         };
         let records: Vec<Option<RecordBatch>> = if for_each {
             one_per_record(&previous.records)
@@ -271,7 +286,10 @@ fn run_task(
             end.runs += 1;
             // A per-record run read at least the record it was given.
             let given = u64::from(record.is_some());
-            match once(task.as_ref(), cx(record), &env.cancel).await {
+            let (outcome, mut retried) =
+                tries::run(task.as_ref(), cx(record), &env.timing[i], &env.hide).await;
+            end.retries.append(&mut retried);
+            match outcome {
                 Outcome::Done(r) => {
                     let counts = [r.records_in.max(given), r.records_out, r.records_error];
                     for (sum, n) in end.counts.iter_mut().zip(counts) {
@@ -294,19 +312,6 @@ fn run_task(
     .instrument(span)
 }
 
-/// Runs `task` once, unless the run is cancelled first.
-async fn once(task: &dyn Task, cx: TaskContext, cancel: &CancellationToken) -> Outcome {
-    tokio::select! {
-        result = task.run(cx) => match result {
-            Ok(r) => Outcome::Done(r),
-            // A task stopped by the cancel token often reports it as an error.
-            Err(_) if cancel.is_cancelled() => Outcome::Cancelled,
-            Err(d) => Outcome::Failed(d),
-        },
-        () = cancel.cancelled() => Outcome::Cancelled,
-    }
-}
-
 /// Every record of `batches` as its own one-record batch, in order.
 fn one_per_record(batches: &[RecordBatch]) -> Vec<Option<RecordBatch>> {
     batches
@@ -324,6 +329,7 @@ fn crashed(e: &tokio::task::JoinError) -> End {
         runs: 1,
         counts: [0; 3],
         took: Duration::ZERO,
+        retries: Vec::new(),
     }
 }
 
@@ -371,6 +377,7 @@ fn report(t: &smeltd_spec::Task, s: &Tally) -> StepReport {
         duration_ms: millis(s.took),
         runs: Some(s.runs),
         error: s.error.clone(),
+        retries: s.retries.clone(),
     }
 }
 

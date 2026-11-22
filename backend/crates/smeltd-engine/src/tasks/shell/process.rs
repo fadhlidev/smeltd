@@ -1,6 +1,6 @@
 //! Running one `shell` process: own process group (job object on
 //! Windows), output lines to the log, the tail of stderr kept for the
-//! problem, killed as a group on timeout or when dropped.
+//! problem, killed as a group when dropped.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::ffi::OsString;
@@ -31,8 +31,6 @@ pub(super) struct Run<'a> {
     pub dir: Option<PathBuf>,
     /// Extra environment.
     pub env: &'a BTreeMap<String, String>,
-    /// Kill after this long.
-    pub timeout: Option<Duration>,
 }
 
 /// Last lines of stderr, shared with its reader.
@@ -55,7 +53,7 @@ impl Run<'_> {
     /// Runs the process to its end.
     ///
     /// # Errors
-    /// It can't start, times out, or exits with a code other than 0.
+    /// It can't start or exits with a code other than 0.
     pub(super) async fn go(self) -> Result<(), Diagnostic> {
         let mut cmd = CommandWrap::with_new(self.program, |c| {
             c.args(&self.args)
@@ -86,23 +84,7 @@ impl Run<'_> {
                 .take()
                 .map(|e| read(e, "stderr", Some(Arc::clone(&tail)))),
         ];
-        let status = match self.timeout {
-            None => group.0.wait().await,
-            Some(t) => match tokio::time::timeout(t, group.0.wait()).await {
-                Ok(s) => s,
-                Err(_) => {
-                    let _ = group.0.start_kill();
-                    let _ = group.0.wait().await;
-                    group.1 = true;
-                    drain(readers).await;
-                    return Err(Diagnostic::error(format!(
-                        "The script didn't end within {} seconds; it was stopped.",
-                        t.as_secs_f64()
-                    ))
-                    .with_detail(lines(&tail)));
-                }
-            },
-        };
+        let status = group.0.wait().await;
         group.1 = true;
         let status = status.map_err(|e| {
             Diagnostic::error("Lost track of the script.").with_detail(e.to_string())
