@@ -69,43 +69,83 @@ pub async fn run_with(
     ctx: &RunContext,
     cancel: &CancellationToken,
 ) -> Result<RunReport> {
-    let ready = prepare(registry, def, ctx)?;
-    let def = &ready.def;
-    let kind = def.kind();
-    let span = tracing::info_span!("run", run_id = %ctx.run_id, name = def.name(), kind);
-    async {
-        tracing::info!(steps = def.step_count(), "run started");
-        let started = Instant::now();
-        let (steps, status) = match def {
-            Definition::Pipeline(p) => {
-                let result = Arc::default();
-                let steps = run_pipeline(registry, p, &ready, &result, cancel).await?;
-                let status = RunReport::status_of(&steps);
-                (steps, status)
-            }
-            Definition::Workflow(w) => {
-                let (steps, status, _) =
-                    workflow::execute(registry, w, ctx, cancel, &ready, Arc::default()).await?;
-                (steps, status)
-            }
-        };
-        let report = RunReport {
-            run_id: ctx.run_id.clone(),
-            name: def.name().to_owned(),
-            kind,
-            status,
-            duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
-            steps,
-        };
-        tracing::info!(
-            status = report.status.as_str(),
-            duration_ms = report.duration_ms,
-            "run finished"
-        );
-        Ok(report)
+    let ready = Ready::new(registry, def, ctx)?;
+    ready.run(registry, ctx, cancel).await
+}
+
+/// A definition checked and expanded for one run, not started yet. Callers
+/// that answer before the run ends (the API) build it first, so a bad file
+/// or a missing parameter is reported right away instead of as a failed run.
+pub struct Ready(vars::Prepared);
+
+impl Ready {
+    /// Checks `def` and fills in its `${...}` references from `ctx`.
+    ///
+    /// # Errors
+    /// [`Error::InvalidDefinition`] as described on [`run_with`].
+    pub fn new(registry: &Registry, def: &Definition, ctx: &RunContext) -> Result<Self> {
+        prepare(registry, def, ctx).map(Self)
     }
-    .instrument(span)
-    .await
+
+    /// Name of the definition, as it will appear in the report.
+    pub fn name(&self) -> &str {
+        self.0.def.name()
+    }
+
+    /// `"pipeline"` or `"workflow"`.
+    pub fn kind(&self) -> &'static str {
+        self.0.def.kind()
+    }
+
+    /// Runs the prepared definition; `ctx` must be the one it was prepared
+    /// with. See [`run_with`] for what the report holds.
+    ///
+    /// # Errors
+    /// [`Error::InvalidDefinition`] if a step can't be built.
+    pub async fn run(
+        &self,
+        registry: &Registry,
+        ctx: &RunContext,
+        cancel: &CancellationToken,
+    ) -> Result<RunReport> {
+        let ready = &self.0;
+        let def = &ready.def;
+        let kind = def.kind();
+        let span = tracing::info_span!("run", run_id = %ctx.run_id, name = def.name(), kind);
+        async {
+            tracing::info!(steps = def.step_count(), "run started");
+            let started = Instant::now();
+            let (steps, status) = match def {
+                Definition::Pipeline(p) => {
+                    let result = Arc::default();
+                    let steps = run_pipeline(registry, p, ready, &result, cancel).await?;
+                    let status = RunReport::status_of(&steps);
+                    (steps, status)
+                }
+                Definition::Workflow(w) => {
+                    let (steps, status, _) =
+                        workflow::execute(registry, w, ctx, cancel, ready, Arc::default()).await?;
+                    (steps, status)
+                }
+            };
+            let report = RunReport {
+                run_id: ctx.run_id.clone(),
+                name: def.name().to_owned(),
+                kind,
+                status,
+                duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+                steps,
+            };
+            tracing::info!(
+                status = report.status.as_str(),
+                duration_ms = report.duration_ms,
+                "run finished"
+            );
+            Ok(report)
+        }
+        .instrument(span)
+        .await
+    }
 }
 
 /// Checks `def`, fills in its `${...}` references from `ctx` and checks the

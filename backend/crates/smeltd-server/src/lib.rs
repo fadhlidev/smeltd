@@ -3,7 +3,7 @@
 //! Routes (one module per feature):
 //! - [`system`]: `GET /healthz` (liveness) and `GET /api/v1/version`
 //! - [`definitions`]: `POST /api/v1/validate` (body = YAML definition)
-//! - [`runs`]: `POST /api/v1/runs` (body = YAML definition, run by the shared engine)
+//! - [`runs`]: `POST /api/v1/runs` (starts a run of a project file or an unsaved definition)
 //! - [`project`]: `GET /api/v1/project` (the project folder being served)
 //! - [`files`]: `/api/v1/files`, `/history`, `/diff`, `/restore` (project files and revisions)
 //! - [`git`]: status, branches, log, diff, commit, pull, push and switch under `/api/v1/git`
@@ -49,12 +49,14 @@ pub struct ServerConfig {
 /// Builds the full application router. It is kept separate from [`serve`] so
 /// tests can drive it in-process without opening a socket. Runs read
 /// `${secret:NAME}` from the store at `secrets` and work in `project`;
-/// `files` serves that project's files and `git_bin` runs git writes.
+/// `files` serves that project's files, `git_bin` runs git writes and
+/// `runs` holds the runs it starts.
 pub fn router(
     secrets: StoreLocation,
     project: Arc<Project>,
     files: Arc<files::Files>,
     git_bin: PathBuf,
+    runs: Arc<runs::Runs>,
 ) -> Router {
     let git = git::GitState {
         dir: project.dir.clone(),
@@ -67,7 +69,12 @@ pub fn router(
         .merge(project::routes(Arc::clone(&project)))
         .merge(files::routes(Arc::clone(&files)))
         .merge(git::routes(git))
-        .merge(runs::routes(runs::RunsState { secrets, project }));
+        .merge(runs::routes(runs::RunsState {
+            secrets,
+            project,
+            files,
+            runs,
+        }));
 
     Router::new()
         .merge(system::root_routes())
@@ -78,7 +85,8 @@ pub fn router(
 }
 
 /// Serves the API until SIGINT or SIGTERM, then drains in-flight requests
-/// so `podman stop` / `docker stop` shuts down cleanly.
+/// and cancels the runs still going (waiting until they stopped), so
+/// `podman stop` / `docker stop` shuts down cleanly.
 ///
 /// # Errors
 /// The project can't be opened (see [`Project::open`]), the address can't
@@ -88,10 +96,13 @@ pub async fn serve(cfg: ServerConfig) -> smeltd_core::Result<()> {
     let files = Arc::new(files::Files::open(&project.dir)?);
     let listener = tokio::net::TcpListener::bind(cfg.bind).await?;
     tracing::info!(addr = %cfg.bind, project = %project.dir.display(), "smeltd API listening");
-    axum::serve(listener, router(cfg.secrets, project, files, cfg.git))
+    let runs = Arc::new(runs::Runs::default());
+    let app = router(cfg.secrets, project, files, cfg.git, Arc::clone(&runs));
+    let served = axum::serve(listener, app)
         .with_graceful_shutdown(shutdown::signal())
-        .await?;
-    Ok(())
+        .await;
+    runs.stop_all().await;
+    Ok(served?)
 }
 
 /// In-process request helpers shared by the route modules' tests.
@@ -139,6 +150,16 @@ pub(crate) mod test_util {
         dir: &std::path::Path,
         git: &str,
     ) -> axum::Router {
+        app_runs(store, dir, git, std::sync::Arc::default())
+    }
+
+    /// [`app_git`] keeping its runs in `runs`, so tests can wait for them.
+    pub fn app_runs(
+        store: smeltd_engine::secrets::StoreLocation,
+        dir: &std::path::Path,
+        git: &str,
+        runs: std::sync::Arc<crate::runs::Runs>,
+    ) -> axum::Router {
         let project = crate::Project::open(dir).expect("project");
         let files = crate::files::Files::open(&project.dir).expect("files");
         crate::router(
@@ -146,6 +167,7 @@ pub(crate) mod test_util {
             std::sync::Arc::new(project),
             std::sync::Arc::new(files),
             git.into(),
+            runs,
         )
     }
 
@@ -206,7 +228,7 @@ mod tests {
     #[tokio::test]
     async fn wrong_method_is_405() {
         assert_eq!(
-            call(Method::GET, "/api/v1/runs", "").await.0,
+            call(Method::GET, "/api/v1/validate", "").await.0,
             StatusCode::METHOD_NOT_ALLOWED
         );
     }

@@ -530,3 +530,26 @@ async fn standalone_pipelines_have_an_empty_result() {
     assert_eq!(r.status, RunStatus::Succeeded);
     assert_eq!((r.steps[0].records_out, r.steps[1].records_in), (0, 2));
 }
+
+/// `Ready` checks before anything runs, names what it holds and runs like
+/// `run_with`.
+#[tokio::test]
+async fn ready_checks_then_runs() {
+    let ctx = quiet();
+    let r = registry();
+    let bad = pipeline("[{ id: a, type: generate_records }]", "[]");
+    assert!(matches!(
+        Ready::new(&r, &bad, &ctx),
+        Err(Error::InvalidDefinition(_))
+    ));
+    let def = with_rows_param("{ type: integer, default: 2 }");
+    let ready = Ready::new(&r, &def, &ctx).expect("ready");
+    assert_eq!((ready.name(), ready.kind()), ("p", "pipeline"));
+    let report = ready
+        .run(&r, &ctx, &CancellationToken::new())
+        .await
+        .expect("run");
+    assert_eq!(report.status, RunStatus::Succeeded);
+    assert_eq!(report.run_id, ctx.run_id);
+    assert_eq!(report.steps[1].records_in, 2);
+}

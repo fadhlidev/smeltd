@@ -1,0 +1,160 @@
+//! Body of `POST /api/v1/runs` and how it becomes a checked, ready run.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use axum::http::StatusCode;
+use serde::Deserialize;
+use serde_json::Value;
+use smeltd_engine::secrets::{Secrets, StoreLocation};
+use smeltd_engine::{Ready, Registry, RunContext};
+
+use crate::error::ApiError;
+use crate::files::Files;
+
+/// What to run and with which values.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RunRequest {
+    /// Project-relative definition file to run (e.g. `flows/a.pipeline.yaml`).
+    #[serde(default)]
+    pub path: Option<String>,
+    /// YAML of a definition that isn't saved, e.g. a Studio draft. Relative
+    /// file names in its steps start at the project folder.
+    #[serde(default)]
+    pub definition: Option<String>,
+    /// Values for `${NAME}`, like `smeltd run --param`; converted to each
+    /// parameter's declared type.
+    #[serde(default)]
+    pub params: BTreeMap<String, Value>,
+    /// Environment to use: reads `env/<NAME>.yaml` of the project.
+    #[serde(default)]
+    pub env: Option<String>,
+}
+
+/// A request turned into everything a run needs.
+pub struct Prepared {
+    /// The checked definition with its references filled in.
+    pub ready: Ready,
+    /// The values the run sees.
+    pub ctx: RunContext,
+    /// Step types used to run it.
+    pub registry: Registry,
+}
+
+/// Builds an [`ApiError`] without definition issues.
+pub(super) fn api_error(status: StatusCode, code: &'static str, message: String) -> ApiError {
+    ApiError {
+        status,
+        code,
+        message,
+        issues: None,
+    }
+}
+
+/// Reads the project file `path` as text: 404 when missing, 400 when it
+/// isn't UTF-8. Same sandbox as the file API.
+async fn read_text(files: &Arc<Files>, path: &str) -> Result<String, ApiError> {
+    let Some(bytes) = files.read_opt(path).await? else {
+        let msg = format!("\"{path}\" doesn't exist.");
+        return Err(api_error(StatusCode::NOT_FOUND, "not_found", msg));
+    };
+    String::from_utf8(bytes).map_err(|_| {
+        let msg = format!("\"{path}\" isn't a text file.");
+        api_error(StatusCode::BAD_REQUEST, "invalid_request", msg)
+    })
+}
+
+/// Adds line and column to definition problems, from the YAML `src`.
+fn with_lines(e: smeltd_core::Error, src: &str) -> ApiError {
+    match e {
+        smeltd_core::Error::InvalidDefinition(mut ds) => {
+            smeltd_spec::source::fill_locations(src, &mut ds);
+            smeltd_core::Error::InvalidDefinition(ds).into()
+        }
+        other => other.into(),
+    }
+}
+
+/// The definition text and the folder its relative file names start from
+/// (`None`: the project folder).
+async fn source(
+    req: &RunRequest,
+    files: &Arc<Files>,
+    project: &Path,
+) -> Result<(String, Option<PathBuf>), ApiError> {
+    match (&req.path, &req.definition) {
+        (Some(path), None) => {
+            let src = read_text(files, path).await?;
+            let parent = Path::new(path).parent().unwrap_or(Path::new(""));
+            Ok((src, Some(project.join(parent))))
+        }
+        (None, Some(src)) => Ok((src.clone(), None)),
+        _ => Err(api_error(
+            StatusCode::BAD_REQUEST,
+            "invalid_request",
+            "Give either \"path\" (a project file) or \"definition\" (YAML), not both.".into(),
+        )),
+    }
+}
+
+/// Run values from the request: given params, the environment file, the
+/// process environment, secrets (store opened per request so newly stored
+/// secrets apply without a restart) and the project folder.
+async fn context(
+    req: &RunRequest,
+    files: &Arc<Files>,
+    secrets: &StoreLocation,
+    project: &Path,
+) -> Result<RunContext, ApiError> {
+    let store = Secrets::for_run(std::env::vars(), secrets).map_err(|e| {
+        let msg = format!(
+            "Can't open the secret store {}: {e}",
+            secrets.file.display()
+        );
+        api_error(StatusCode::INTERNAL_SERVER_ERROR, "secret_store", msg)
+    })?;
+    let mut ctx = RunContext::new()
+        .with_params(req.params.clone())
+        .with_project_dir(project)
+        .with_secrets(store);
+    if let Some(name) = &req.env {
+        let path = format!("env/{name}.yaml");
+        let src = read_text(files, &path).await?;
+        let vars = smeltd_spec::env_file::parse_env_file(&src).map_err(|mut ds| {
+            smeltd_spec::source::fill_locations(&src, &mut ds);
+            ApiError::from(smeltd_core::Error::InvalidDefinition(ds))
+        })?;
+        ctx = ctx.with_env(name, vars);
+    }
+    Ok(ctx)
+}
+
+/// Loads and checks what `req` asks to run, like `smeltd run` does before
+/// starting.
+///
+/// # Errors
+/// 400 for a malformed request, 404 for a missing file or environment, 422
+/// with every issue (and its line) when the definition, a parameter or the
+/// environment file is wrong, 500 when the secret store can't be opened.
+pub async fn prepare(
+    req: &RunRequest,
+    files: &Arc<Files>,
+    secrets: &StoreLocation,
+    project: &Path,
+) -> Result<Prepared, ApiError> {
+    let (src, dir) = source(req, files, project).await?;
+    let mut ctx = context(req, files, secrets, project).await?;
+    if let Some(dir) = dir {
+        ctx = ctx.with_definition_dir(dir);
+    }
+    let registry = Registry::builtin();
+    let def = registry.load(&src)?;
+    let ready = Ready::new(&registry, &def, &ctx).map_err(|e| with_lines(e, &src))?;
+    Ok(Prepared {
+        ready,
+        ctx,
+        registry,
+    })
+}
