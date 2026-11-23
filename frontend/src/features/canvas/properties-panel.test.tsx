@@ -47,6 +47,7 @@ const GRAPH: Graph = {
     { from: "sort", to: "tab", port: null, input: null, rest: {} },
   ],
   layout: {},
+  notes: [],
 };
 
 /** The file text the panel samples with. */

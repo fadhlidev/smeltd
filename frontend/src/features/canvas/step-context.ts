@@ -48,6 +48,7 @@ export function upstreamGraph(graph: Graph, id: string): Graph {
     steps: graph.steps.filter((s) => keep.has(s.id)),
     links: graph.links.filter((l) => keep.has(l.from) && keep.has(l.to)),
     layout: {},
+    notes: [],
   };
 }
 

@@ -45,6 +45,7 @@ impl Place {
                 "links",
                 "edges",
                 "layout",
+                "notes",
             ],
             Self::Step => &[
                 "id",

@@ -45,7 +45,12 @@ export type Graph = {
   links: GraphLink[];
   /** Canvas position by step id; steps without one get a place from {@link positionOf}. */
   layout: Record<string, Point>;
+  /** Sticky notes in file order (`notes:`); runs ignore them. */
+  notes: Note[];
 };
+
+/** A sticky note: free text placed on the canvas, top-left corner at `at`. */
+export type Note = { text: string; at: Point };
 
 /** What a copy holds: some steps, the links among them and their positions. */
 export type Clip = {
@@ -278,4 +283,32 @@ export function paste(
     },
     ids: steps.map((s) => s.id),
   };
+}
+
+/** Adds a note saying `text` at `at` (whole pixels); returns the graph and the new note's index. */
+export function addNote(graph: Graph, text: string, at: Point): { graph: Graph; index: number } {
+  const note = { text, at: { x: Math.round(at.x), y: Math.round(at.y) } };
+  return { graph: { ...graph, notes: [...graph.notes, note] }, index: graph.notes.length };
+}
+
+/**
+ * Changes note `index`: its text, its place (rounded to whole pixels), or
+ * both. Returns `graph` itself when the note is missing or nothing changes,
+ * so a no-op adds no undo step.
+ */
+export function editNote(graph: Graph, index: number, change: { text?: string; at?: Point }): Graph {
+  const old = graph.notes[index];
+  if (!old) return graph;
+  const at = change.at ? { x: Math.round(change.at.x), y: Math.round(change.at.y) } : old.at;
+  const note = { text: change.text ?? old.text, at };
+  if (equal(note, old)) return graph;
+  const notes = [...graph.notes];
+  notes[index] = note;
+  return { ...graph, notes };
+}
+
+/** Removes the notes at `indexes`; returns `graph` itself when none of them exists. */
+export function removeNotes(graph: Graph, indexes: ReadonlySet<number>): Graph {
+  const notes = graph.notes.filter((_, i) => !indexes.has(i));
+  return notes.length === graph.notes.length ? graph : { ...graph, notes };
 }

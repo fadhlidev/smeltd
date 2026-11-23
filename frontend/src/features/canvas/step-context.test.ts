@@ -14,6 +14,7 @@ const GRAPH: Graph = {
   steps: ["a", "b", "c", "d", "x"].map((id) => ({ id, type: "t", entry: { id, type: "t" } })),
   links: [link("a", "c"), link("b", "c", { port: "t" }), link("b", "c", { rest: { kind: "error" } }), link("a", "c"), link("c", "d")],
   layout: { a: { x: 1, y: 1 } },
+  notes: [],
 };
 
 describe("fieldSources", () => {

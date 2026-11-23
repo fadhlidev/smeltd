@@ -16,6 +16,7 @@ const START: Graph = {
   steps: [step("a", { limit: 3, fields: ["x"] }, { copies: 2 }), step("b")],
   links: [],
   layout: {},
+  notes: [],
 };
 
 /** The graph a source holds; fails the test when it doesn't parse. */

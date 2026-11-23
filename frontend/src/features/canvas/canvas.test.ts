@@ -10,6 +10,7 @@ const START: Graph = {
   steps: [{ id: "a", type: "t", entry: { id: "a", type: "t" } }],
   links: [],
   layout: { a: { x: 0, y: 0 } },
+  notes: [],
 };
 
 /** The step ids of `store`'s graph. */

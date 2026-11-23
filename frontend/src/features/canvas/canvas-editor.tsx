@@ -2,7 +2,7 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ReactFlowProvider, useReactFlow } from "@xyflow/react";
-import { FileCode2, Redo2, Save, Undo2 } from "lucide-react";
+import { FileCode2, Network, Redo2, Save, StickyNote, Undo2 } from "lucide-react";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useStore } from "zustand";
@@ -15,7 +15,7 @@ import { smeltdKeys } from "@/lib/smeltd/query-keys";
 
 import { Canvas, middleOf } from "./canvas";
 import { type CanvasStore, createCanvasStore, isDirty, reloadCanvas } from "./canvas-store";
-import type { Graph } from "./graph";
+import { type Graph, type Point, positionOf } from "./graph";
 import { Palette } from "./palette";
 import { PropertiesPanel } from "./properties-panel";
 import { YamlPane } from "./yaml-pane";
@@ -132,7 +132,7 @@ type ToolbarProps = {
 };
 
 /**
- * Undo, redo, YAML and save buttons, with an "unsaved" badge while edits are
+ * Undo, redo, arrange, note, YAML and save buttons, with an "unsaved" badge while edits are
  * pending. Save waits while the typed YAML can't be read: the canvas would
  * write the last text that could, not what is on screen.
  */
@@ -141,6 +141,7 @@ function Toolbar({ path, store, saving, onSave, showYaml, onToggleYaml }: Toolba
   const unreadable = useStore(store, (s) => s.draftError !== null);
   const canUndo = useStore(store.temporal, (t) => t.pastStates.length > 0);
   const canRedo = useStore(store.temporal, (t) => t.futureStates.length > 0);
+  const empty = useStore(store, (s) => s.graph.steps.length === 0);
   return (
     <div role="toolbar" aria-label={`${path} actions`} className="flex h-9 flex-none items-center gap-1 border-b px-2">
       <Button variant="ghost" size="icon-sm" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!canUndo} onClick={() => store.temporal.getState().undo()}>
@@ -148,6 +149,12 @@ function Toolbar({ path, store, saving, onSave, showYaml, onToggleYaml }: Toolba
       </Button>
       <Button variant="ghost" size="icon-sm" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" disabled={!canRedo} onClick={() => store.temporal.getState().redo()}>
         <Redo2 />
+      </Button>
+      <Button variant="ghost" size="sm" disabled={empty} onClick={() => store.getState().arrange()} title="Lay the steps out left to right along their links">
+        <Network /> Arrange
+      </Button>
+      <Button variant="ghost" size="sm" onClick={() => store.getState().note(freeSpot(store.getState().graph))} title="Add a sticky note below the graph">
+        <StickyNote /> Note
       </Button>
       <span className="flex-1" />
       {dirty && <Badge variant="secondary">Unsaved</Badge>}
@@ -165,4 +172,11 @@ function Toolbar({ path, store, saving, onSave, showYaml, onToggleYaml }: Toolba
       </Button>
     </div>
   );
+}
+
+/** Where a new note goes: under everything already on the canvas, left-aligned with it (origin when empty). */
+export function freeSpot(graph: Graph): Point {
+  const points = [...graph.steps.map((s) => positionOf(graph, s.id)), ...graph.notes.map((n) => n.at)];
+  if (points.length === 0) return { x: 0, y: 0 };
+  return { x: Math.min(...points.map((p) => p.x)), y: Math.max(...points.map((p) => p.y)) + 120 };
 }

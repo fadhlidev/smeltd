@@ -247,6 +247,31 @@ expression: registry().json_schema()
       ],
       "type": "object"
     },
+    "Note": {
+      "additionalProperties": false,
+      "description": "A sticky note on the canvas: free text placed beside the steps, to explain\na part of the graph. It never changes what a run does.",
+      "properties": {
+        "at": {
+          "description": "Canvas position `[x, y]` of the note's top-left corner.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "text": {
+          "description": "The note's text (plain, may span lines).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "at"
+      ],
+      "type": "object"
+    },
     "Param": {
       "anyOf": [
         {
@@ -561,6 +586,13 @@ expression: registry().json_schema()
           },
           "type": "array"
         },
+        "notes": {
+          "description": "Sticky notes on the canvas. Documentation only: runs ignore them.",
+          "items": {
+            "$ref": "#/$defs/Note"
+          },
+          "type": "array"
+        },
         "params": {
           "additionalProperties": {
             "$ref": "#/$defs/Param"
@@ -638,6 +670,13 @@ expression: registry().json_schema()
         "name": {
           "description": "Human name shown in Studio and run history.",
           "type": "string"
+        },
+        "notes": {
+          "description": "Sticky notes on the canvas. Documentation only: runs ignore them.",
+          "items": {
+            "$ref": "#/$defs/Note"
+          },
+          "type": "array"
         },
         "params": {
           "additionalProperties": {

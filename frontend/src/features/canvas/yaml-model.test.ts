@@ -95,6 +95,7 @@ describe("parseGraph", () => {
       steps: [],
       links: [],
       layout: {},
+      notes: [],
     });
   });
 
@@ -224,8 +225,15 @@ const arbGraph = fc
         fc.integer({ min: -2000, max: 2000 }),
       ),
     ),
+    notes: fc.array(
+      fc.record({
+        text: fc.string({ maxLength: 20 }),
+        at: fc.record({ x: fc.integer({ min: -2000, max: 2000 }), y: fc.integer({ min: -2000, max: 2000 }) }),
+      }),
+      { maxLength: 3 },
+    ),
   })
-  .map(({ kind, ids, seeds, places }): Graph => {
+  .map(({ kind, ids, seeds, places, notes }): Graph => {
     const steps = ids.map((id) => ({
       id,
       type: "t",
@@ -249,7 +257,7 @@ const arbGraph = fc
         : [],
     );
     const unique = [...new Map(links.map((l) => [linkKey(l), l])).values()];
-    return { kind, steps, links: unique, layout };
+    return { kind, steps, links: unique, layout, notes };
   });
 
 describe("canvas ⇄ YAML round trip", () => {

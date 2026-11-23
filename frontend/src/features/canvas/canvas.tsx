@@ -21,13 +21,14 @@ import { useShallow } from "zustand/react/shallow";
 
 import type { CanvasStore } from "./canvas-store";
 import { catalogQuery, type CatalogEntry } from "./catalog";
-import { connectionToLink, type StepNode, toEdges, toNodes } from "./flow";
+import { type CanvasNode, connectionToLink, toEdges, toNodes, toNoteNodes } from "./flow";
 import { type Clip, linkProblem, type Point } from "./graph";
 import { STEP_MIME } from "./palette";
+import { NoteNodeView } from "./note-node";
 import { StepNodeView } from "./step-node";
 
-/** The one custom node type: every step draws the same way. */
-const NODE_TYPES = { step: StepNodeView };
+/** The custom node types: every step draws the same way, and so does every note. */
+const NODE_TYPES = { step: StepNodeView, note: NoteNodeView };
 
 /** Keys the canvas answers while it has focus, as one `useHotkeys` list. */
 export const CANVAS_HOTKEYS = "mod+z, mod+shift+z, mod+y, mod+a, mod+c, mod+v";
@@ -42,7 +43,8 @@ const NO_CATALOG: ReadonlyMap<string, CatalogEntry> = new Map();
  * The graph of one definition, editable: drag steps, connect their handles,
  * select (click, Shift+drag a box), delete (Backspace/Delete), copy/paste
  * (⌘/Ctrl+C/V), select all (⌘/Ctrl+A), undo/redo (⌘/Ctrl+Z, ⌘/Ctrl+Shift+Z
- * or ⌘/Ctrl+Y), and drop step types from the palette. Must sit inside a
+ * or ⌘/Ctrl+Y), and drop step types from the palette. Sticky notes sit
+ * under the steps and move, select and delete like them. Must sit inside a
  * `ReactFlowProvider`. Light/dark follows the page theme (the `dark` class
  * on `<html>`), and colours come from the theme tokens (`canvas.css`).
  */
@@ -53,13 +55,17 @@ export function Canvas({ store, label }: { store: CanvasStore; label: string }) 
       graph: s.graph,
       selectedSteps: s.selectedSteps,
       selectedLinks: s.selectedLinks,
+      selectedNotes: s.selectedNotes,
       dragging: s.dragging,
       measured: s.measured,
     })),
   );
   const { data: catalog } = useQuery(catalogQuery(graph.kind));
   const byType = useMemo(() => (catalog ? new Map(catalog.map((e) => [e.type, e])) : NO_CATALOG), [catalog]);
-  const nodes = useMemo(() => toNodes(graph, view, byType), [graph, view, byType]);
+  const nodes = useMemo<CanvasNode[]>(
+    () => [...toNoteNodes(graph, view, (i, text) => store.getState().noteText(i, text)), ...toNodes(graph, view, byType)],
+    [graph, view, byType, store],
+  );
   const edges = useMemo(() => toEdges(graph, view), [graph, view]);
   const { screenToFlowPosition } = useReactFlow();
   const box = useRef<HTMLDivElement | null>(null);
@@ -77,7 +83,7 @@ export function Canvas({ store, label }: { store: CanvasStore; label: string }) 
   );
 
   /** Removes what the canvas deleted (selection + Backspace), as one edit. */
-  const onDelete: OnDelete<StepNode, Edge> = ({ nodes: gone, edges: cut }) =>
+  const onDelete: OnDelete<CanvasNode, Edge> = ({ nodes: gone, edges: cut }) =>
     store.getState().remove(
       gone.map((n) => n.id),
       cut.map((e) => e.id),
@@ -109,7 +115,7 @@ export function Canvas({ store, label }: { store: CanvasStore; label: string }) 
       }}
       onDrop={onDrop}
     >
-      <ReactFlow<StepNode, Edge>
+      <ReactFlow<CanvasNode, Edge>
         nodes={nodes}
         edges={edges}
         nodeTypes={NODE_TYPES}

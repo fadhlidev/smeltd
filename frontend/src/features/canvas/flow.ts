@@ -5,7 +5,7 @@
  */
 import type { Connection, Edge, Node } from "@xyflow/react";
 
-import type { Size } from "./canvas-store";
+import { noteId, type Size } from "./canvas-store";
 import type { CatalogEntry } from "./catalog";
 import { type Graph, type GraphKind, type GraphLink, linkKey, type Point, positionOf } from "./graph";
 import {
@@ -38,10 +38,26 @@ export type StepData = {
 /** A drawn step. */
 export type StepNode = Node<StepData, "step">;
 
+/** What a drawn note shows, and where its text edits go. */
+export type NoteData = {
+  /** The note's text. */
+  text: string;
+  /** Takes the edited text (once editing ends). */
+  onText: (text: string) => void;
+};
+
+/** A drawn sticky note. */
+export type NoteNode = Node<NoteData, "note">;
+
+/** Anything the canvas draws as a node. */
+export type CanvasNode = StepNode | NoteNode;
+
 /** The view state the drawing needs besides the graph. */
 export type View = {
   /** Selected step ids. */
   selectedSteps: readonly string[];
+  /** Selected note indexes. */
+  selectedNotes: readonly number[];
   /** Selected link keys. */
   selectedLinks: readonly string[];
   /** Positions of steps mid-drag. */
@@ -84,6 +100,27 @@ export function toNodes(graph: Graph, view: View, catalog: ReadonlyMap<string, C
       selected: selected.has(s.id),
       measured: view.measured[s.id],
       ariaLabel: `${s.id} (${s.type})`,
+    };
+  });
+}
+
+/**
+ * The notes as xyflow nodes (ids from {@link noteId}), drawn under the
+ * steps. `onText(index, text)` takes a note's edited text.
+ */
+export function toNoteNodes(graph: Graph, view: View, onText: (index: number, text: string) => void): NoteNode[] {
+  const selected = new Set(view.selectedNotes);
+  return graph.notes.map((n, i) => {
+    const id = noteId(i);
+    return {
+      id,
+      type: "note",
+      position: view.dragging[id] ?? n.at,
+      data: { text: n.text, onText: (text: string) => onText(i, text) },
+      selected: selected.has(i),
+      measured: view.measured[id],
+      zIndex: -1,
+      ariaLabel: `Note ${i + 1}`,
     };
   });
 }

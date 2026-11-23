@@ -8,11 +8,14 @@ import type { EdgeChangeset, NodeChangeset } from "@xyflow/react";
 import { temporal } from "zundo";
 import { createStore } from "zustand";
 
+import { autoLayout } from "./auto-layout";
 import {
+  addNote,
   addStep,
   type Clip,
   connect,
   copy,
+  editNote,
   type Graph,
   type GraphLink,
   linkKey,
@@ -20,8 +23,24 @@ import {
   paste,
   type Point,
   remove,
+  removeNotes,
   setConfig,
 } from "./graph";
+
+/** Prefix of a note's id on the canvas (`smeltd:note:<index>`), so notes and steps share one node list. */
+export const NOTE_PREFIX = "smeltd:note:";
+
+/** The canvas id of note `index`. */
+export function noteId(index: number): string {
+  return `${NOTE_PREFIX}${index}`;
+}
+
+/** The note index a canvas id names, or `null` when it names a step. */
+export function noteIndex(id: string): number | null {
+  if (!id.startsWith(NOTE_PREFIX)) return null;
+  const n = Number(id.slice(NOTE_PREFIX.length));
+  return Number.isInteger(n) && n >= 0 ? n : null;
+}
 
 /** Width and height a step's box was measured at. */
 export type Size = { width: number; height: number };
@@ -44,6 +63,8 @@ export type CanvasState = {
   draftError: string | null;
   /** Ids of the selected steps. */
   selectedSteps: string[];
+  /** Indexes of the selected notes. */
+  selectedNotes: number[];
   /** {@link linkKey}s of the selected links. */
   selectedLinks: string[];
   /** Positions of steps being dragged, until the drag ends. */
@@ -76,6 +97,14 @@ export type CanvasState = {
   paste: (clip: Clip) => void;
   /** Sets the config keys of step `id` (the config form's edits); a no-op edit adds no undo step. */
   configure: (id: string, config: Record<string, unknown>) => void;
+  /** Lays every step out left to right along its links (measured sizes), as one edit. */
+  arrange: () => void;
+  /** Adds an empty note at `at` and selects it alone. */
+  note: (at: Point) => void;
+  /** Sets the text of note `index`; the same text adds no undo step. */
+  noteText: (index: number, text: string) => void;
+  /** Removes the notes at `indexes`, as one edit. */
+  removeNotes: (indexes: number[]) => void;
 };
 
 /** How many edits undo can go back. */
@@ -106,6 +135,30 @@ function readSelection(changes: Iterable<{ type: string; id: string; selected?: 
     else set.delete(c.id);
   }
   return set.size === current.length && current.every((id) => set.has(id)) ? current : [...set];
+}
+
+/** Applies `select` changes of notes to the note indexes in `current`. */
+function readNoteSelection(changes: NodeChangeset, current: number[]): number[] {
+  const picked = [...changes].flatMap((c) => {
+    if (c.type !== "select") return [];
+    const i = noteIndex(c.id);
+    return i === null ? [] : [{ type: "select", id: String(i), selected: c.selected }];
+  });
+  if (picked.length === 0) return current;
+  const next = readSelection(picked, current.map(String)).map(Number);
+  return next.length === current.length && next.every((n, i) => n === current[i]) ? current : next;
+}
+
+/** Sets the dropped positions in `ended`: notes by their canvas id, steps by theirs. */
+function placeAll(graph: Graph, ended: Record<string, Point>): Graph {
+  const steps: Record<string, Point> = {};
+  let next = graph;
+  for (const [id, p] of Object.entries(ended)) {
+    const i = noteIndex(id);
+    if (i === null) steps[id] = p;
+    else next = editNote(next, i, { at: p });
+  }
+  return Object.keys(steps).length > 0 ? move(next, steps) : next;
 }
 
 /** Reads measured sizes out of `changes`; returns `measured` itself when none changed. */
@@ -142,10 +195,21 @@ export function createCanvasStore(graph: Graph, source = "") {
         draftError: null,
         selectedSteps: [],
         selectedLinks: [],
+        selectedNotes: [],
         dragging: {},
         measured: {},
         load: (next, text) =>
-          set({ graph: next, saved: next, source: text, savedSource: text, draftError: null, selectedSteps: [], selectedLinks: [], dragging: {} }),
+          set({
+            graph: next,
+            saved: next,
+            source: text,
+            savedSource: text,
+            draftError: null,
+            selectedSteps: [],
+            selectedLinks: [],
+            selectedNotes: [],
+            dragging: {},
+          }),
         markSaved: (next, text) => set({ saved: next, savedSource: text }),
         setText: (text, next) => {
           if (text === get().source) return;
@@ -156,6 +220,7 @@ export function createCanvasStore(graph: Graph, source = "") {
             graph: next,
             selectedSteps: s.selectedSteps.filter((id) => ids.has(id)),
             selectedLinks: s.selectedLinks.filter((k) => keys.has(k)),
+            selectedNotes: s.selectedNotes.filter((i) => i < next.notes.length),
           }));
         },
         setDraftError: (error) => {
@@ -168,8 +233,12 @@ export function createCanvasStore(graph: Graph, source = "") {
           set({
             dragging: moved || Object.keys(next).length > 0 || Object.keys(s.dragging).length > 0 ? next : s.dragging,
             measured: readSizes(changes, s.measured),
-            selectedSteps: readSelection(changes, s.selectedSteps),
-            ...(moved ? { graph: move(s.graph, ended) } : {}),
+            selectedSteps: readSelection(
+              [...changes].filter((c) => !("id" in c) || noteIndex(c.id) === null),
+              s.selectedSteps,
+            ),
+            selectedNotes: readNoteSelection(changes, s.selectedNotes),
+            ...(moved ? { graph: placeAll(s.graph, ended) } : {}),
           });
         },
         linksChanged: (changes) => set((s) => ({ selectedLinks: readSelection(changes, s.selectedLinks) })),
@@ -182,12 +251,15 @@ export function createCanvasStore(graph: Graph, source = "") {
           if (next !== get().graph) set({ graph: next });
         },
         remove: (ids, linkKeys) => {
-          const next = remove(get().graph, new Set(ids), new Set(linkKeys));
+          const notes = ids.map(noteIndex).filter((n): n is number => n !== null);
+          const steps = ids.filter((id) => noteIndex(id) === null);
+          const next = removeNotes(remove(get().graph, new Set(steps), new Set(linkKeys)), new Set(notes));
           if (next === get().graph) return;
           set((s) => ({
             graph: next,
             selectedSteps: s.selectedSteps.filter((id) => !ids.includes(id)),
             selectedLinks: s.selectedLinks.filter((k) => !linkKeys.includes(k)),
+            selectedNotes: notes.length > 0 ? [] : s.selectedNotes,
           }));
         },
         selectAll: () => {
@@ -205,6 +277,22 @@ export function createCanvasStore(graph: Graph, source = "") {
         configure: (id, config) => {
           const next = setConfig(get().graph, id, config);
           if (next !== get().graph) set({ graph: next });
+        },
+        arrange: () => {
+          const g = get().graph;
+          if (g.steps.length > 0) set({ graph: move(g, autoLayout(g, get().measured)) });
+        },
+        note: (at) => {
+          const { graph: next, index } = addNote(get().graph, "", at);
+          set({ graph: next, selectedNotes: [index], selectedSteps: [], selectedLinks: [] });
+        },
+        noteText: (index, text) => {
+          const next = editNote(get().graph, index, { text });
+          if (next !== get().graph) set({ graph: next });
+        },
+        removeNotes: (indexes) => {
+          const next = removeNotes(get().graph, new Set(indexes));
+          if (next !== get().graph) set({ graph: next, selectedNotes: [] });
         },
       }),
       {

@@ -85,7 +85,7 @@ Candidates to evaluate first:
 | Need | Look at first |
 |---|---|
 | UI primitives, layout, toasts, command palette | shadcn/ui (`sidebar`, `resizable`, `sonner`, `command`) |
-| Graph canvas / auto-layout | `@xyflow/react`, `elkjs` or `@dagrejs/dagre` |
+| Graph canvas / auto-layout | **chosen:** `@xyflow/react` + `@dagrejs/dagre` (MIT) for Arrange; `elkjs` rejected (EPL-2.0/GPL-3.0) |
 | Code editors (SQL, YAML, expressions) | **chosen:** CodeMirror 6 via `@uiw/react-codemirror` (+ `@codemirror/lang-sql`, `@codemirror/lang-yaml`, problems via `@codemirror/lint`; debounce via `use-debounce`). Small, SSR-safe, themed from our CSS tokens; validation comes from the engine, not the editor |
 | JSON-Schema forms | **chosen:** `@rjsf/core` + `@rjsf/shadcn` + `@rjsf/validator-ajv8` |
 | YAML parse/stringify keeping comments and order | `yaml` (eemeli) |

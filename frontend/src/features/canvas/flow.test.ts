@@ -26,10 +26,11 @@ const GRAPH: Graph = {
     { from: "filter", to: "lk", port: "custom", input: "side", rest: { kind: "error" } },
   ],
   layout: { gen: { x: 1, y: 2 } },
+  notes: [],
 };
 
 /** No selection, drag or sizes. */
-const VIEW: View = { selectedSteps: [], selectedLinks: [], dragging: {}, measured: {} };
+const VIEW: View = { selectedSteps: [], selectedLinks: [], selectedNotes: [], dragging: {}, measured: {} };
 
 /** The catalog as the canvas looks it up. */
 const BY_TYPE = new Map(NODES.map((e) => [e.type, e]));
@@ -61,7 +62,7 @@ describe("toNodes", () => {
   });
 
   it("shows drag positions, selection and measured sizes", () => {
-    const view: View = { selectedSteps: ["gen"], selectedLinks: [], dragging: { gen: { x: 9, y: 9 } }, measured: { gen: { width: 5, height: 6 } } };
+    const view: View = { selectedSteps: ["gen"], selectedLinks: [], selectedNotes: [], dragging: { gen: { x: 9, y: 9 } }, measured: { gen: { width: 5, height: 6 } } };
     const [gen, filter] = toNodes(GRAPH, view, new Map());
     expect(gen).toMatchObject({ position: { x: 9, y: 9 }, selected: true, measured: { width: 5, height: 6 } });
     expect(filter).toMatchObject({ selected: false, measured: undefined, data: { info: null } });
@@ -86,6 +87,7 @@ describe("toEdges and connectionToLink", () => {
         { from: "b", to: "c", port: null, input: null, rest: {} },
       ],
       layout: {},
+      notes: [],
     };
     const edges = toEdges(fan, VIEW);
     expect(edges.map((e) => [e.label, e.className])).toEqual([
@@ -107,6 +109,7 @@ describe("toEdges and connectionToLink", () => {
         { from: "a", to: "d", port: null, input: null, rest: {} },
       ],
       layout: {},
+      notes: [],
     };
     expect(toEdges(wf, VIEW).map((e) => [e.sourceHandle, e.label, e.className])).toEqual([
       [null, "✓ on success", "smeltd-link smeltd-link-yes"],

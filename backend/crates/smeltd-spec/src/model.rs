@@ -52,6 +52,9 @@ pub struct Pipeline {
     /// Canvas positions by node id. Kept separate so logic diffs stay clean.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub layout: BTreeMap<String, [f64; 2]>,
+    /// Sticky notes on the canvas. Documentation only: runs ignore them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<Note>,
 }
 
 /// One processing step inside a pipeline.
@@ -166,6 +169,20 @@ pub struct Workflow {
     /// Canvas positions by task id.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub layout: BTreeMap<String, [f64; 2]>,
+    /// Sticky notes on the canvas. Documentation only: runs ignore them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<Note>,
+}
+
+/// A sticky note on the canvas: free text placed beside the steps, to explain
+/// a part of the graph. It never changes what a run does.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Note {
+    /// The note's text (plain, may span lines).
+    pub text: String,
+    /// Canvas position `[x, y]` of the note's top-left corner.
+    pub at: [f64; 2],
 }
 
 /// One unit of work inside a workflow.
@@ -420,8 +437,27 @@ mod tests {
         let json = serde_json::to_value(raw(PIPELINE)).expect("serialise");
         assert_eq!(json["kind"], "Pipeline");
         assert_eq!(json["apiVersion"], "smeltd/v1");
-        for key in ["layout", "params", "tags", "description"] {
+        for key in ["layout", "notes", "params", "tags", "description"] {
             assert!(json.get(key).is_none(), "{key} should be skipped");
         }
+    }
+    /// Notes read as text plus position on both kinds, and refuse unknown keys.
+    #[test]
+    fn notes_parse_on_both_kinds() {
+        let note = |src: &str| -> Vec<Note> {
+            match raw(src) {
+                Definition::Pipeline(p) => p.notes,
+                Definition::Workflow(w) => w.notes,
+            }
+        };
+        let extra = "notes:\n  - { text: \"why\\nhow\", at: [10, -5.5] }\n";
+        let want = vec![Note {
+            text: "why\nhow".into(),
+            at: [10.0, -5.5],
+        }];
+        assert_eq!(note(&format!("{PIPELINE}{extra}")), want);
+        assert_eq!(note(&format!("{WORKFLOW}{extra}")), want);
+        assert!(serde_saphyr::from_str::<Note>("{ text: a, at: [1, 2], color: red }").is_err());
+        assert!(serde_saphyr::from_str::<Note>("{ text: a }").is_err());
     }
 }

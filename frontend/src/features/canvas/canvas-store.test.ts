@@ -15,6 +15,7 @@ const START: Graph = {
   steps: ["a", "b"].map((id) => ({ id, type: "t", entry: { id, type: "t" } })),
   links: [link("a", "b")],
   layout: { a: { x: 0, y: 0 } },
+  notes: [],
 };
 
 /** A fresh store on {@link START} with helpers for its history. */

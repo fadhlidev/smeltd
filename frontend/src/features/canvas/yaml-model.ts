@@ -16,7 +16,7 @@ import {
   type YAMLSeq,
 } from "yaml";
 
-import type { Graph, GraphKind, GraphLink, Point, Step } from "./graph";
+import type { Graph, GraphKind, GraphLink, Note, Point, Step } from "./graph";
 import { linkKey } from "./graph";
 
 /** Keys of a pipeline vs a workflow: its steps, its links. */
@@ -74,6 +74,16 @@ function readLayout(raw: unknown): Record<string, Point> {
   return layout;
 }
 
+/** Reads `notes:` (`{ text, at: [x, y] }` each), skipping entries without a string text and two numbers. */
+function readNotes(raw: unknown): Note[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((n: unknown) => {
+    if (!isRecord(n) || typeof n.text !== "string") return [];
+    const at = readLayout({ at: n.at }).at;
+    return at ? [{ text: n.text, at }] : [];
+  });
+}
+
 /**
  * Parses definition `source` into the graph the canvas draws. Fails with a
  * message when the text isn't YAML or isn't a Pipeline or Workflow; deeper
@@ -104,6 +114,7 @@ export function parseGraph(source: string): ParsedGraph {
         .map(readLink)
         .filter((l): l is GraphLink => l !== null),
       layout: readLayout(root.layout),
+      notes: readNotes(root.notes),
     },
   };
 }
@@ -257,5 +268,38 @@ export function writeGraph(source: string, graph: Graph): string {
   }
   if (layout.items.length > 0) doc.set("layout", layout);
   else doc.delete("layout");
+  writeNotes(doc, graph.notes);
   return doc.toString();
+}
+
+/**
+ * Writes `notes:` in place: a note that didn't change keeps its node (and
+ * comments), a changed one has its keys updated, new ones are added. No
+ * notes means no `notes:` key. Notes are matched by position in the list,
+ * since they have no id.
+ */
+function writeNotes(doc: Document, notes: readonly Note[]): void {
+  if (notes.length === 0) {
+    doc.delete("notes");
+    return;
+  }
+  const seq = seqAt(doc, "notes");
+  const items = notes.map((n, i) => {
+    const entry = { text: n.text, at: [Math.round(n.at.x), Math.round(n.at.y)] };
+    const old: unknown = seq.items[i];
+    if (!isMap(old)) return doc.createNode(entry, { flow: false });
+    const map = old as YAMLMap;
+    if (equal(map.toJSON(), entry)) return map;
+    const text = map.get("text", true);
+    if (isScalar(text)) text.value = entry.text;
+    else map.set("text", entry.text);
+    if (!equal(plain(map.get("at", true)), entry.at)) map.set("at", doc.createNode(entry.at, { flow: true }));
+    return map;
+  });
+  for (const item of items)
+    if (isMap(item)) {
+      const at = item.get("at", true);
+      if (isSeq(at)) at.flow = true;
+    }
+  fill(seq, items);
 }

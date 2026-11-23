@@ -35,6 +35,7 @@ function sample(kind: Graph["kind"] = "Pipeline"): Graph {
     })),
     links: [link("a", "b"), link("b", "c")],
     layout: { a: { x: 5, y: 6 } },
+    notes: [],
   };
 }
 
