@@ -15,4 +15,6 @@ export const smeltdKeys = {
   /** Fields a node sends, sampled from a definition text (the text is part of the key: another text, another sample). */
   fields: (definition: string, node: string, port: string | null, errors: boolean) =>
     [...smeltdKeys.all, "fields", definition, node, port, errors] as const,
+  /** Engine check of a definition text (a pure function of the text). */
+  validation: (definition: string) => [...smeltdKeys.all, "validation", definition] as const,
 };

@@ -41,7 +41,7 @@ describe("runHotkey", () => {
     runHotkey(store, "v", false);
     expect(ids(store)).toHaveLength(2);
     // Copying nothing keeps the last copy.
-    store.getState().load(START);
+    store.getState().load(START, "");
     runHotkey(store, "c", false);
     runHotkey(store, "v", false);
     expect(ids(store)).toHaveLength(2);

@@ -2,7 +2,7 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ReactFlowProvider, useReactFlow } from "@xyflow/react";
-import { Redo2, Save, Undo2 } from "lucide-react";
+import { FileCode2, Redo2, Save, Undo2 } from "lucide-react";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useStore } from "zustand";
@@ -14,24 +14,26 @@ import { errorMessage } from "@/lib/smeltd/http";
 import { smeltdKeys } from "@/lib/smeltd/query-keys";
 
 import { Canvas, middleOf } from "./canvas";
-import { type CanvasStore, createCanvasStore, reloadCanvas } from "./canvas-store";
+import { type CanvasStore, createCanvasStore, isDirty, reloadCanvas } from "./canvas-store";
 import type { Graph } from "./graph";
 import { Palette } from "./palette";
 import { PropertiesPanel } from "./properties-panel";
+import { YamlPane } from "./yaml-pane";
 import { writeGraph } from "./yaml-model";
 
 /** What a save sends: the graph written into the text it was read from, and that text's ETag. */
 type SaveRequest = { graph: Graph; source: string; etag: string | null };
 
 /**
- * Editor for one Pipeline or Workflow file: palette on the left, canvas on
- * the right, a toolbar with undo/redo and save (⌘/Ctrl+S). `graph` is what
- * `file` holds. Saving writes the graph back into the file's own text, so
+ * Editor for one Pipeline or Workflow file: palette on the left, canvas in
+ * the middle, the YAML beside it on demand, a toolbar with undo/redo and
+ * save (⌘/Ctrl+S). `graph` is what `file` holds. Saving writes the graph
+ * back into the text (the file's, or the one typed in the YAML pane), so
  * comments and untouched entries stay as written, and only if the file is
  * still the version read (otherwise it says so and keeps the edits).
  */
 export function CanvasEditor({ path, file, graph }: { path: string; file: FileContent; graph: Graph }) {
-  const [store] = useState(() => createCanvasStore(graph));
+  const [store] = useState(() => createCanvasStore(graph, file.content));
   // ETag of the version the canvas shows. A save from here moves it along
   // (the canvas already shows that graph, and keeps its undo history); any
   // other new version replaces the canvas, unless there are unsaved edits.
@@ -40,28 +42,29 @@ export function CanvasEditor({ path, file, graph }: { path: string; file: FileCo
   useEffect(() => {
     if (shown.current === file.etag) return;
     shown.current = file.etag;
-    if (store.getState().graph === store.getState().saved) reloadCanvas(store, graph);
-  }, [file.etag, graph, store]);
+    if (!isDirty(store.getState())) reloadCanvas(store, graph, file.content);
+  }, [file.etag, file.content, graph, store]);
 
   return (
     <ReactFlowProvider>
-      <EditorBody path={path} source={file.content} store={store} save={save} />
+      <EditorBody path={path} store={store} save={save} />
     </ReactFlowProvider>
   );
 }
 
 /**
  * The editor inside the canvas provider (it needs the viewport to place
- * steps): palette, canvas, and the selected step's properties. `source` is
- * the file text, which the properties panel samples upstream fields with.
+ * steps): palette, canvas, the YAML pane when open, and the selected
+ * step's properties.
  */
-function EditorBody({ path, source, store, save }: { path: string; source: string; store: CanvasStore; save: ReturnType<typeof useSave> }) {
+function EditorBody({ path, store, save }: { path: string; store: CanvasStore; save: ReturnType<typeof useSave> }) {
+  const [showYaml, setShowYaml] = useState(false);
   const box = useRef<HTMLDivElement | null>(null);
   const { screenToFlowPosition } = useReactFlow();
   const kind = useStore(store, (s) => s.graph.kind);
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <Toolbar path={path} store={store} saving={save.isPending} onSave={() => save.mutate()} />
+      <Toolbar path={path} store={store} saving={save.isPending} onSave={() => save.mutate()} showYaml={showYaml} onToggleYaml={() => setShowYaml((v) => !v)} />
       <div className="flex min-h-0 flex-1" onKeyDown={(e) => saveKey(e, () => save.mutate())}>
         <aside className="w-56 flex-none overflow-hidden border-r">
           <Palette kind={kind} onPick={(type) => store.getState().add(type, middleOf(box.current, screenToFlowPosition))} />
@@ -69,7 +72,8 @@ function EditorBody({ path, source, store, save }: { path: string; source: strin
         <div ref={box} className="min-h-0 min-w-0 flex-1">
           <Canvas store={store} label={`Canvas of ${path}`} />
         </div>
-        <PropertiesPanel store={store} source={source} />
+        {showYaml && <YamlPane path={path} store={store} />}
+        <PropertiesPanel store={store} />
       </div>
     </div>
   );
@@ -94,12 +98,12 @@ function useSave(path: string, file: FileContent, store: CanvasStore, onSaved: (
   const client = useQueryClient();
   return useMutation({
     mutationFn: async (): Promise<SaveRequest & { written: WrittenFile; text: string }> => {
-      const req = { graph: store.getState().graph, source: file.content, etag: file.etag };
+      const req = { graph: store.getState().graph, source: store.getState().source, etag: file.etag };
       const text = writeGraph(req.source, req.graph);
       return { ...req, text, written: await saveFile(path, text, req.etag) };
     },
-    onSuccess: ({ graph, text, written }) => {
-      store.getState().markSaved(graph);
+    onSuccess: ({ graph, source, text, written }) => {
+      store.getState().markSaved(graph, source);
       onSaved(written.etag);
       client.setQueryData<FileContent>(smeltdKeys.file(path), { content: text, etag: written.etag });
       toast.success(`Saved ${path}`);
@@ -116,9 +120,25 @@ export function saveError(err: unknown): string {
     : `Couldn't save: ${errorMessage(err)}`;
 }
 
-/** Undo, redo and save buttons, with an "unsaved" badge while edits are pending. */
-function Toolbar({ path, store, saving, onSave }: { path: string; store: CanvasStore; saving: boolean; onSave: () => void }) {
-  const dirty = useStore(store, (s) => s.graph !== s.saved);
+/** Props of {@link Toolbar}. */
+type ToolbarProps = {
+  path: string;
+  store: CanvasStore;
+  saving: boolean;
+  onSave: () => void;
+  /** Whether the YAML pane is open. */
+  showYaml: boolean;
+  onToggleYaml: () => void;
+};
+
+/**
+ * Undo, redo, YAML and save buttons, with an "unsaved" badge while edits are
+ * pending. Save waits while the typed YAML can't be read: the canvas would
+ * write the last text that could, not what is on screen.
+ */
+function Toolbar({ path, store, saving, onSave, showYaml, onToggleYaml }: ToolbarProps) {
+  const dirty = useStore(store, isDirty);
+  const unreadable = useStore(store, (s) => s.draftError !== null);
   const canUndo = useStore(store.temporal, (t) => t.pastStates.length > 0);
   const canRedo = useStore(store.temporal, (t) => t.futureStates.length > 0);
   return (
@@ -131,7 +151,16 @@ function Toolbar({ path, store, saving, onSave }: { path: string; store: CanvasS
       </Button>
       <span className="flex-1" />
       {dirty && <Badge variant="secondary">Unsaved</Badge>}
-      <Button variant="ghost" size="sm" disabled={!dirty || saving} onClick={onSave} title="Save (Ctrl+S)">
+      <Button variant={showYaml ? "secondary" : "ghost"} size="sm" aria-pressed={showYaml} onClick={onToggleYaml} title="Show the file's YAML beside the canvas">
+        <FileCode2 /> YAML
+      </Button>
+      <Button
+        variant="ghost"
+        size="sm"
+        disabled={!dirty || saving || unreadable}
+        onClick={onSave}
+        title={unreadable ? "Fix the YAML first: it can't be read" : "Save (Ctrl+S)"}
+      >
         <Save /> {saving ? "Saving…" : "Save"}
       </Button>
     </div>

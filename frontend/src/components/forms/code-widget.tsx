@@ -11,7 +11,7 @@ import type { WidgetProps } from "@rjsf/utils";
 import CodeMirror, { EditorView } from "@uiw/react-codemirror";
 import { useMemo } from "react";
 
-import { editorTheme } from "./editor-theme";
+import { editorTheme } from "@/components/code/editor-theme";
 import { contextOf } from "./form-context";
 
 /** Editor features kept: only what helps a short query (no line numbers or folding). */

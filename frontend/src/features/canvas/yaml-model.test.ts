@@ -115,6 +115,13 @@ describe("writeGraph", () => {
     expect(writeGraph(HELLO, graphOf(HELLO))).toBe(HELLO);
   });
 
+  it("keeps the comment of a position that didn't move", () => {
+    const src = "apiVersion: smeltd/v1\nkind: Pipeline\nname: x\nnodes:\n  - id: a\n    type: generate_rows\nlinks: []\nlayout:\n  a: [0, 0] # start\n";
+    const out = writeGraph(src, addStep(graphOf(src), "filter_records", { x: 10, y: 20 }).graph);
+    expect(out).toMatch(/ {2}a: \[ ?0, 0 ?\] # start\n/);
+    expect(out).toMatch(/filter_records: \[ ?10, 20 ?\]/);
+  });
+
   it("appends new steps and links, keeps comments, and writes layout", () => {
     let g = graphOf(HELLO);
     g = addStep(g, "filter_records", { x: 100.4, y: 50 }).graph;

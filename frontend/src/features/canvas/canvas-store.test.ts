@@ -1,7 +1,7 @@
 import { EdgeChangeset, NodeChangeset } from "@xyflow/react";
 import { describe, expect, it } from "vitest";
 
-import { createCanvasStore, HISTORY_LIMIT, reloadCanvas } from "./canvas-store";
+import { createCanvasStore, HISTORY_LIMIT, isDirty, reloadCanvas } from "./canvas-store";
 import type { Graph, GraphLink } from "./graph";
 
 /** A link `from` → `to` on main ports. */
@@ -89,11 +89,13 @@ describe("canvas store edits", () => {
     const { store, s, past } = setup();
     s().add("x", { x: 0, y: 0 });
     expect(s().saved).toBe(START);
-    s().markSaved(s().graph);
+    s().markSaved(s().graph, "");
     expect(s().saved).toBe(s().graph);
-    reloadCanvas(store, { ...START, steps: [] });
+    reloadCanvas(store, { ...START, steps: [] }, "kind: Pipeline\n");
     expect(s().graph.steps).toEqual([]);
     expect(s().saved).toBe(s().graph);
+    expect(s().source).toBe("kind: Pipeline\n");
+    expect(isDirty(s())).toBe(false);
     expect(s().selectedSteps).toEqual([]);
     expect(past()).toBe(0);
   });
@@ -148,5 +150,41 @@ describe("canvas store view changes", () => {
     expect(s().selectedLinks).toBe(selected);
     s().linksChanged(new EdgeChangeset([{ id: "k", type: "select", selected: true }]));
     expect(s().selectedLinks).toEqual(["k"]);
+  });
+});
+
+describe("text edits", () => {
+  it("takes typed text and its graph as one undoable edit, dropping a gone selection", () => {
+    const { s, undo, past } = setup();
+    s().selectAll();
+    const next = { ...START, steps: START.steps.slice(0, 1), links: [] };
+    s().setText("text", next);
+    expect(s()).toMatchObject({ source: "text", graph: next, selectedSteps: ["a"], selectedLinks: [] });
+    expect(isDirty(s())).toBe(true);
+    s().setText("text", START);
+    expect(past()).toBe(1);
+    undo();
+    expect(s()).toMatchObject({ source: "", graph: START });
+    expect(isDirty(s())).toBe(false);
+  });
+
+  it("is dirty while the text alone differs, until saved", () => {
+    const { s } = setup();
+    s().setText("t", START);
+    expect(isDirty(s())).toBe(true);
+    s().markSaved(START, "t");
+    expect(isDirty(s())).toBe(false);
+  });
+
+  it("records the editor's read error outside the history", () => {
+    const { s, past } = setup();
+    s().setDraftError("bad");
+    const before = s();
+    s().setDraftError("bad");
+    expect(s()).toBe(before);
+    expect(s().draftError).toBe("bad");
+    s().setDraftError(null);
+    expect(s().draftError).toBeNull();
+    expect(past()).toBe(0);
   });
 });

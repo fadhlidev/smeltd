@@ -1,5 +1,5 @@
 /**
- * Look of the code editors in config forms, from the page's theme tokens
+ * Look of Studio's code editors (config forms, YAML), from the page's theme tokens
  * only: the editor follows light/dark like everything else, with no colour
  * of its own.
  */

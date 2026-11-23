@@ -203,10 +203,15 @@ function arrange<T>(
  * Writes `graph` into definition `source` and returns the new text, in the
  * graph's order. Steps and links that still exist keep their written form
  * (comments included); gone ones are dropped, new ones added (links in flow
- * style, like `smeltd init` writes them). `layout:` is rewritten whole, one
- * `[x, y]` per step.
+ * style, like `smeltd init` writes them). `layout:` holds one `[x, y]` per
+ * step, in step order; a position that didn't change keeps its node (and
+ * so its comment).
+ * A graph equal to the one `source` holds gives `source` back byte for byte
+ * (rewriting would still respace flow lists, `[0, 0]` → `[ 0, 0 ]`).
  */
 export function writeGraph(source: string, graph: Graph): string {
+  const current = parseGraph(source);
+  if ("graph" in current && equal(current.graph, graph)) return source;
   const doc = parseDocument(source);
   const keys = KEYS[graph.kind];
 
@@ -241,14 +246,14 @@ export function writeGraph(source: string, graph: Graph): string {
     ),
   );
 
+  const old = doc.get("layout", true);
   const layout = doc.createNode({}) as YAMLMap;
   for (const s of graph.steps) {
     const p = graph.layout[s.id];
-    if (p)
-      layout.set(
-        s.id,
-        doc.createNode([Math.round(p.x), Math.round(p.y)], { flow: true }),
-      );
+    if (!p) continue;
+    const at = [Math.round(p.x), Math.round(p.y)];
+    const was = isMap(old) ? old.get(s.id, true) : undefined;
+    layout.set(s.id, equal(plain(was), at) ? was : doc.createNode(at, { flow: true }));
   }
   if (layout.items.length > 0) doc.set("layout", layout);
   else doc.delete("layout");

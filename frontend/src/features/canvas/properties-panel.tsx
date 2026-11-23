@@ -90,8 +90,9 @@ function useStepContext(graph: Graph, step: Step, entry: CatalogEntry | undefine
 }
 
 /** The panel: nothing selected, several selected, or the one step's config form. */
-export function PropertiesPanel({ store, source }: { store: CanvasStore; source: string }) {
+export function PropertiesPanel({ store }: { store: CanvasStore }) {
   const graph = useStore(store, (s) => s.graph);
+  const source = useStore(store, (s) => s.source);
   const selected = useStore(store, (s) => s.selectedSteps);
   const step = selected.length === 1 ? graph.steps.find((s) => s.id === selected[0]) : undefined;
   return (

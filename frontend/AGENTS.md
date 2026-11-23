@@ -86,7 +86,7 @@ Candidates to evaluate first:
 |---|---|
 | UI primitives, layout, toasts, command palette | shadcn/ui (`sidebar`, `resizable`, `sonner`, `command`) |
 | Graph canvas / auto-layout | `@xyflow/react`, `elkjs` or `@dagrejs/dagre` |
-| Code editors (SQL, YAML, expressions) | **chosen:** CodeMirror 6 via `@uiw/react-codemirror` (+ `@codemirror/lang-sql`, `@codemirror/lang-yaml`). Small, SSR-safe, themed from our CSS tokens; validation comes from the engine, not the editor |
+| Code editors (SQL, YAML, expressions) | **chosen:** CodeMirror 6 via `@uiw/react-codemirror` (+ `@codemirror/lang-sql`, `@codemirror/lang-yaml`, problems via `@codemirror/lint`; debounce via `use-debounce`). Small, SSR-safe, themed from our CSS tokens; validation comes from the engine, not the editor |
 | JSON-Schema forms | **chosen:** `@rjsf/core` + `@rjsf/shadcn` + `@rjsf/validator-ajv8` |
 | YAML parse/stringify keeping comments and order | `yaml` (eemeli) |
 | Data fetching / cache / server state | **fixed:** `@tanstack/react-query` + `axios` (+ `@tanstack/react-query-devtools`) |

@@ -32,6 +32,16 @@ export type CanvasState = {
   graph: Graph;
   /** The graph as last read or saved; differs from `graph` when there are unsaved edits. */
   saved: Graph;
+  /**
+   * The text the graph is written into on save: the file as read, or the
+   * text last typed in the YAML editor. It carries what the canvas doesn't
+   * show (name, params, comments).
+   */
+  source: string;
+  /** `source` as last read or saved. */
+  savedSource: string;
+  /** Why the text in the YAML editor can't be read, while it can't; the canvas shows the last text that could. */
+  draftError: string | null;
   /** Ids of the selected steps. */
   selectedSteps: string[];
   /** {@link linkKey}s of the selected links. */
@@ -40,10 +50,14 @@ export type CanvasState = {
   dragging: Record<string, Point>;
   /** Box sizes the canvas measured, by step id. */
   measured: Record<string, Size>;
-  /** Swaps in a graph read from the file, as saved (another file version). */
-  load: (graph: Graph) => void;
-  /** Records that `graph` is now what the file holds. */
-  markSaved: (graph: Graph) => void;
+  /** Swaps in a graph read from the file `source`, as saved (another file version). */
+  load: (graph: Graph, source: string) => void;
+  /** Records that `graph` written into `source` is now what the file holds. */
+  markSaved: (graph: Graph, source: string) => void;
+  /** Takes text typed in the YAML editor and the graph read from it, as one edit; the same text is a no-op. */
+  setText: (source: string, graph: Graph) => void;
+  /** Records whether the YAML editor's text can be read (`null`) or why not. */
+  setDraftError: (error: string | null) => void;
   /** Applies the canvas's node changes: drag, resize measurement and selection. */
   nodesChanged: (changes: NodeChangeset) => void;
   /** Applies the canvas's link changes: selection only. */
@@ -107,22 +121,46 @@ function readSizes(changes: NodeChangeset, measured: Record<string, Size>): Reco
   return next;
 }
 
+/** Whether there are unsaved edits: the graph or the text it goes into differ from the file's. */
+export function isDirty(s: Pick<CanvasState, "graph" | "saved" | "source" | "savedSource">): boolean {
+  return s.graph !== s.saved || s.source !== s.savedSource;
+}
+
 /**
- * A new store for one canvas, starting from `graph`. The `temporal` part
- * (zundo) records past graphs: `store.temporal.getState().undo()`.
+ * A new store for one canvas, starting from `graph` read from `source`. The
+ * `temporal` part (zundo) records past graphs and texts:
+ * `store.temporal.getState().undo()`.
  */
-export function createCanvasStore(graph: Graph) {
+export function createCanvasStore(graph: Graph, source = "") {
   return createStore<CanvasState>()(
     temporal(
       (set, get) => ({
         graph,
         saved: graph,
+        source,
+        savedSource: source,
+        draftError: null,
         selectedSteps: [],
         selectedLinks: [],
         dragging: {},
         measured: {},
-        load: (next) => set({ graph: next, saved: next, selectedSteps: [], selectedLinks: [], dragging: {} }),
-        markSaved: (next) => set({ saved: next }),
+        load: (next, text) =>
+          set({ graph: next, saved: next, source: text, savedSource: text, draftError: null, selectedSteps: [], selectedLinks: [], dragging: {} }),
+        markSaved: (next, text) => set({ saved: next, savedSource: text }),
+        setText: (text, next) => {
+          if (text === get().source) return;
+          const ids = new Set(next.steps.map((st) => st.id));
+          const keys = new Set(next.links.map(linkKey));
+          set((s) => ({
+            source: text,
+            graph: next,
+            selectedSteps: s.selectedSteps.filter((id) => ids.has(id)),
+            selectedLinks: s.selectedLinks.filter((k) => keys.has(k)),
+          }));
+        },
+        setDraftError: (error) => {
+          if (error !== get().draftError) set({ draftError: error });
+        },
         nodesChanged: (changes) => {
           const s = get();
           const { next, ended } = readDrag(changes, s.dragging);
@@ -170,9 +208,9 @@ export function createCanvasStore(graph: Graph) {
         },
       }),
       {
-        // Only the graph is history; equal graphs (selection, drags) add no step.
-        partialize: (s) => ({ graph: s.graph }),
-        equality: (a, b) => a.graph === b.graph,
+        // Only the graph and its text are history; selection and drags add no step.
+        partialize: (s) => ({ graph: s.graph, source: s.source }),
+        equality: (a, b) => a.graph === b.graph && a.source === b.source,
         limit: HISTORY_LIMIT,
       },
     ),
@@ -183,10 +221,11 @@ export function createCanvasStore(graph: Graph) {
 export type CanvasStore = ReturnType<typeof createCanvasStore>;
 
 /**
- * Loads `graph` (the file changed underneath, e.g. saved from elsewhere) and
- * starts a fresh history, since old steps belong to another version.
+ * Loads `graph` read from `source` (the file changed underneath, e.g. saved
+ * from elsewhere) and starts a fresh history, since old steps belong to
+ * another version.
  */
-export function reloadCanvas(store: CanvasStore, graph: Graph): void {
-  store.getState().load(graph);
+export function reloadCanvas(store: CanvasStore, graph: Graph, source: string): void {
+  store.getState().load(graph, source);
   store.temporal.getState().clear();
 }

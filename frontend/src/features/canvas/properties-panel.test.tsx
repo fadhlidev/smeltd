@@ -72,9 +72,9 @@ function serve() {
 /** The panel on a store of {@link GRAPH} with `selected` selected. */
 function open(selected: string[]) {
   const bodies = serve();
-  const store = createCanvasStore(GRAPH);
+  const store = createCanvasStore(GRAPH, SOURCE);
   store.setState({ selectedSteps: selected });
-  const view = renderWithQuery(<PropertiesPanel store={store} source={SOURCE} />, testClient());
+  const view = renderWithQuery(<PropertiesPanel store={store} />, testClient());
   return { store, bodies, ...view };
 }
 
