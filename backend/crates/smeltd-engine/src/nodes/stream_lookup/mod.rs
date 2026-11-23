@@ -52,6 +52,7 @@ pub struct StreamLookup;
 #[serde(deny_unknown_fields)]
 pub struct KeyField {
     /// Field of the records to enrich.
+    #[schemars(extend("x-smeltd-widget" = "field"))]
     pub name: String,
     /// Field of the lookup records; `name` when left out.
     #[serde(default)]

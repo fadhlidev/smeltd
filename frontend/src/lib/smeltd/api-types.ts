@@ -1215,7 +1215,12 @@ export interface components {
         StepInfo: {
             /** @description Palette group. */
             category: components["schemas"]["Category"];
-            /** @description JSON Schema (draft 2020-12) of the config keys. */
+            /**
+             * @description JSON Schema (draft 2020-12) of the config keys. Keys that need more
+             *     than a text box carry `x-smeltd-widget`: `field` (one incoming field),
+             *     `fields` (a list of them), `sql`, `expression` (SQL over the record)
+             *     or `connection` (a connection name).
+             */
             config_schema: Record<string, never>;
             /** @description One-paragraph summary. */
             description: string;

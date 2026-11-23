@@ -54,9 +54,11 @@ pub struct Calculation {
     /// What to compute.
     pub op: Op,
     /// First operand: a field name.
+    #[schemars(extend("x-smeltd-widget" = "field"))]
     pub a: String,
     /// Second operand as a field name, for ops that take two.
     #[serde(default)]
+    #[schemars(extend("x-smeltd-widget" = "field"))]
     pub b: Option<String>,
     /// Second operand as a fixed value, instead of `b`.
     #[serde(default)]

@@ -101,6 +101,7 @@ pub struct TableInputConfig {
     #[serde(default)]
     pub sslmode: Option<SslMode>,
     /// The query to run: one statement returning rows.
+    #[schemars(extend("x-smeltd-widget" = "sql"))]
     pub sql: String,
 }
 

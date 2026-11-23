@@ -1302,7 +1302,7 @@
             "description": "Palette group."
           },
           "config_schema": {
-            "description": "JSON Schema (draft 2020-12) of the config keys.",
+            "description": "JSON Schema (draft 2020-12) of the config keys. Keys that need more\nthan a text box carry `x-smeltd-widget`: `field` (one incoming field),\n`fields` (a list of them), `sql`, `expression` (SQL over the record)\nor `connection` (a connection name).",
             "type": "object"
           },
           "description": {

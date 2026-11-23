@@ -55,7 +55,10 @@ pub struct StepInfo {
     pub single_copy: bool,
     /// YAML snippet of one step entry.
     pub example: &'static str,
-    /// JSON Schema (draft 2020-12) of the config keys.
+    /// JSON Schema (draft 2020-12) of the config keys. Keys that need more
+    /// than a text box carry `x-smeltd-widget`: `field` (one incoming field),
+    /// `fields` (a list of them), `sql`, `expression` (SQL over the record)
+    /// or `connection` (a connection name).
     #[schema(value_type = Object)]
     pub config_schema: serde_json::Value,
 }
@@ -215,6 +218,46 @@ mod tests {
             echo.config_schema["properties"]["prefix"]["description"],
             "Text put before each message."
         );
+    }
+
+    /// The `x-smeltd-widget` value at `pointer` in `step`'s config schema
+    /// (`$ref`s to `$defs` included, since the pointer names them).
+    fn widget(r: &Registry, kind: StepKind, step: &str, pointer: &str) -> serde_json::Value {
+        let info = r.describe(kind, step).expect(step);
+        info.config_schema
+            .pointer(&format!("{pointer}/x-smeltd-widget"))
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// Keys Studio shows with a special editor say which one, through
+    /// `x-smeltd-widget`; plain keys carry none.
+    #[test]
+    fn config_keys_carry_widget_hints() {
+        let r = Registry::builtin();
+        let (n, t) = (StepKind::Node, StepKind::Task);
+        assert_eq!(widget(&r, n, "table_input", "/properties/sql"), "sql");
+        assert_eq!(
+            widget(&r, n, "sort", "/$defs/SortKey/properties/name"),
+            "field"
+        );
+        assert_eq!(
+            widget(&r, n, "concat_fields", "/properties/fields"),
+            "fields"
+        );
+        let formula = "/$defs/FormulaField/properties/expression";
+        assert_eq!(widget(&r, n, "formula", formula), "expression");
+        assert_eq!(
+            widget(&r, n, "filter_records", "/$defs/Condition/properties/other"),
+            "field"
+        );
+        assert_eq!(
+            widget(&r, n, "table_input", "/$defs/ConnectionRef"),
+            "connection"
+        );
+        assert_eq!(widget(&r, t, "sql", "/properties/sql"), "sql");
+        assert_eq!(widget(&r, t, "sql", "/$defs/ConnectionRef"), "connection");
+        assert!(widget(&r, n, "sort", "/properties/memory_mb").is_null());
     }
 
     /// Tasks live in their own namespace.

@@ -2,6 +2,9 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
+/* The config form theme ships its classes in its own files; scan them too. */
+@source "../../node_modules/@rjsf/shadcn/lib";
+
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {

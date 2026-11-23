@@ -12,6 +12,7 @@ use super::plan::Pick;
 #[serde(deny_unknown_fields)]
 pub struct FieldColumn {
     /// Incoming field.
+    #[schemars(extend("x-smeltd-widget" = "field"))]
     pub name: String,
     /// Column it goes to; the field's name when left out.
     #[serde(default)]

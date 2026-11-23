@@ -46,6 +46,7 @@ pub struct StringOperationsConfig {
 #[serde(deny_unknown_fields)]
 pub struct FieldOps {
     /// Incoming text field.
+    #[schemars(extend("x-smeltd-widget" = "field"))]
     pub field: String,
     /// New field for the result. Left out: `field` is changed in place.
     #[serde(default)]

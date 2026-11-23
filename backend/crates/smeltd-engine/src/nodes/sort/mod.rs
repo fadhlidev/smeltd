@@ -47,6 +47,7 @@ pub struct SortConfig {
 #[serde(deny_unknown_fields)]
 pub struct SortKey {
     /// Field to sort by.
+    #[schemars(extend("x-smeltd-widget" = "field"))]
     pub name: String,
     /// Direction.
     #[serde(default)]

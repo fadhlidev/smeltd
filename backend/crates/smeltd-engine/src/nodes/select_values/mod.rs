@@ -49,6 +49,7 @@ pub struct SelectValuesConfig {
     pub keep_rest: bool,
     /// Fields never sent.
     #[serde(default)]
+    #[schemars(extend("x-smeltd-widget" = "fields"))]
     pub remove: Vec<String>,
 }
 
@@ -57,6 +58,7 @@ pub struct SelectValuesConfig {
 #[serde(deny_unknown_fields)]
 pub struct Pick {
     /// Incoming field name.
+    #[schemars(extend("x-smeltd-widget" = "field"))]
     pub name: String,
     /// Name in the output. Defaults to `name`.
     #[serde(default)]

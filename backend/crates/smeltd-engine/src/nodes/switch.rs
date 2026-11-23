@@ -38,6 +38,7 @@ pub struct Switch;
 #[serde(deny_unknown_fields)]
 pub struct SwitchConfig {
     /// Field whose value picks the case.
+    #[schemars(extend("x-smeltd-widget" = "field"))]
     pub field: String,
     /// Cases, checked in order; the first match wins.
     pub cases: Vec<Case>,

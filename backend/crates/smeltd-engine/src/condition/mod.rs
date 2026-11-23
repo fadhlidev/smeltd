@@ -43,6 +43,7 @@ pub struct Condition {
     pub not: Option<Box<Condition>>,
     /// Field the comparison reads.
     #[serde(default)]
+    #[schemars(extend("x-smeltd-widget" = "field"))]
     pub field: Option<String>,
     /// How the field is compared.
     #[serde(default)]
@@ -53,6 +54,7 @@ pub struct Condition {
     pub value: Option<serde_json::Value>,
     /// Other field to compare with, instead of `value`.
     #[serde(default)]
+    #[schemars(extend("x-smeltd-widget" = "field"))]
     pub other: Option<String>,
     /// How a text `value` is read, e.g. `mask: "%d/%m/%Y"` for dates.
     #[serde(default)]

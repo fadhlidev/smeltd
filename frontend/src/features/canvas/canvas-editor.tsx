@@ -17,6 +17,7 @@ import { Canvas, middleOf } from "./canvas";
 import { type CanvasStore, createCanvasStore, reloadCanvas } from "./canvas-store";
 import type { Graph } from "./graph";
 import { Palette } from "./palette";
+import { PropertiesPanel } from "./properties-panel";
 import { writeGraph } from "./yaml-model";
 
 /** What a save sends: the graph written into the text it was read from, and that text's ETag. */
@@ -44,26 +45,31 @@ export function CanvasEditor({ path, file, graph }: { path: string; file: FileCo
 
   return (
     <ReactFlowProvider>
-      <EditorBody path={path} store={store} save={save} />
+      <EditorBody path={path} source={file.content} store={store} save={save} />
     </ReactFlowProvider>
   );
 }
 
-/** The editor inside the canvas provider (it needs the viewport to place steps). */
-function EditorBody({ path, store, save }: { path: string; store: CanvasStore; save: ReturnType<typeof useSave> }) {
+/**
+ * The editor inside the canvas provider (it needs the viewport to place
+ * steps): palette, canvas, and the selected step's properties. `source` is
+ * the file text, which the properties panel samples upstream fields with.
+ */
+function EditorBody({ path, source, store, save }: { path: string; source: string; store: CanvasStore; save: ReturnType<typeof useSave> }) {
   const box = useRef<HTMLDivElement | null>(null);
   const { screenToFlowPosition } = useReactFlow();
   const kind = useStore(store, (s) => s.graph.kind);
   return (
     <div className="flex h-full min-h-0 flex-col">
       <Toolbar path={path} store={store} saving={save.isPending} onSave={() => save.mutate()} />
-      <div className="flex min-h-0 flex-1">
+      <div className="flex min-h-0 flex-1" onKeyDown={(e) => saveKey(e, () => save.mutate())}>
         <aside className="w-56 flex-none overflow-hidden border-r">
           <Palette kind={kind} onPick={(type) => store.getState().add(type, middleOf(box.current, screenToFlowPosition))} />
         </aside>
-        <div ref={box} className="min-h-0 min-w-0 flex-1" onKeyDown={(e) => saveKey(e, () => save.mutate())}>
+        <div ref={box} className="min-h-0 min-w-0 flex-1">
           <Canvas store={store} label={`Canvas of ${path}`} />
         </div>
+        <PropertiesPanel store={store} source={source} />
       </div>
     </div>
   );

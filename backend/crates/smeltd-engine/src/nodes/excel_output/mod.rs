@@ -105,6 +105,7 @@ pub struct ExcelOutputConfig {
 #[serde(deny_unknown_fields)]
 pub struct OutField {
     /// Incoming field name.
+    #[schemars(extend("x-smeltd-widget" = "field"))]
     pub name: String,
     /// Column title it is written under. Defaults to `name`.
     #[serde(default)]

@@ -43,6 +43,7 @@ pub struct SqlConfig {
     pub connection: ConnectionRef,
     /// The statements, separated by `;`. Give this or `file`.
     #[serde(default)]
+    #[schemars(extend("x-smeltd-widget" = "sql"))]
     pub sql: Option<String>,
     /// File holding the statements (UTF-8), relative to the workflow's
     /// folder. Give this or `sql`.

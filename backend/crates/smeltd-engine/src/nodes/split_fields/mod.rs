@@ -41,6 +41,7 @@ pub struct SplitFields;
 #[serde(deny_unknown_fields)]
 pub struct SplitFieldsConfig {
     /// Text field to split.
+    #[schemars(extend("x-smeltd-widget" = "field"))]
     pub field: String,
     /// Text between parts.
     pub separator: String,

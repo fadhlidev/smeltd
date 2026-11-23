@@ -55,6 +55,7 @@ pub struct FormulaField {
     /// Name of the new field.
     pub name: String,
     /// SQL expression over the record's fields.
+    #[schemars(extend("x-smeltd-widget" = "expression"))]
     pub expression: String,
     /// Type to convert the result to. Defaults to the expression's type.
     #[serde(rename = "type", default)]

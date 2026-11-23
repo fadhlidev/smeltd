@@ -41,3 +41,7 @@ class NoopResizeObserver {
 }
 globalThis.ResizeObserver ??= NoopResizeObserver;
 Element.prototype.scrollIntoView ??= () => {};
+
+// jsdom does no layout; the code editor measures text ranges, so give them empty boxes.
+Range.prototype.getClientRects ??= () => ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] }) as unknown as DOMRectList;
+Range.prototype.getBoundingClientRect ??= () => new DOMRect();

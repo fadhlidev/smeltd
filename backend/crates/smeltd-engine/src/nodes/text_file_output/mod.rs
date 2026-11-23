@@ -96,6 +96,7 @@ pub struct TextFileOutputConfig {
 #[serde(deny_unknown_fields)]
 pub struct OutField {
     /// Incoming field name.
+    #[schemars(extend("x-smeltd-widget" = "field"))]
     pub name: String,
     /// How a number or date is written, e.g. `mask: "%d/%m/%Y"`.
     #[serde(default)]

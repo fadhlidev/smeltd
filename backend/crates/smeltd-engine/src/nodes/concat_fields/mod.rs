@@ -46,6 +46,7 @@ pub struct ConcatFieldsConfig {
     /// Name of the new text field.
     pub target: String,
     /// Fields to join, in order. A field may appear more than once.
+    #[schemars(extend("x-smeltd-widget" = "fields"))]
     pub fields: Vec<String>,
     /// Text put between values. Defaults to nothing.
     #[serde(default)]

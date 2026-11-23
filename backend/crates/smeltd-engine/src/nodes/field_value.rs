@@ -21,6 +21,7 @@ use crate::types::{self, BadValueOr, Converter, Format};
 #[serde(deny_unknown_fields)]
 pub struct FieldValue {
     /// Incoming field.
+    #[schemars(extend("x-smeltd-widget" = "field"))]
     pub field: String,
     /// The constant, written as text (numbers and `true`/`false` also work).
     /// It is read as the field's type.

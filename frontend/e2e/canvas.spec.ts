@@ -97,4 +97,36 @@ test.describe("Canvas", () => {
     expect(saved).toMatch(/from: gen, to: log, kind: error/);
     expect(saved).toContain("copies: 2");
   });
+
+  /**
+   * Selecting a step opens its settings form; typing there (Backspace
+   * included) edits the config, not the canvas, and saving writes only that
+   * key, comments intact.
+   */
+  test("edits a step's settings in the properties panel", async ({ page, request, folder }) => {
+    const path = `${folder}/config.pipeline.yaml`;
+    await writeFile(request, path, PIPELINE.replace("limit: 1", "limit: 1 # how many"));
+    await page.goto("/projects");
+    await page.getByRole("tree", { name: "Project files" }).getByRole("treeitem", { name: folder, exact: true }).click();
+    await page.getByRole("treeitem", { name: "config.pipeline.yaml", exact: true }).click();
+
+    const canvas = page.getByRole("group", { name: `Canvas of ${path}` });
+    const panel = page.getByRole("complementary", { name: "Properties" });
+    await expect(panel).toContainText("Select a step to edit its settings.");
+    await canvas.getByRole("group", { name: "gen (generate_records)" }).click();
+    const limit = panel.getByRole("spinbutton", { name: /limit/ });
+    await expect(limit).toHaveValue("1");
+
+    await limit.press("Backspace");
+    await limit.pressSequentially("7");
+    await expect(canvas.getByRole("group", { name: "gen (generate_records)" })).toBeVisible();
+    await expect(page.getByText("Unsaved")).toBeVisible();
+
+    await page.getByRole("button", { name: /Save/ }).click();
+    await expect(page.getByText(`Saved ${path}`)).toBeVisible();
+    const saved = await (await request.get(`/api/smeltd/files/${path}`)).text();
+    expect(saved).toContain("    limit: 7 # how many\n");
+    expect(saved).toContain("# the steps");
+    expect(saved).not.toContain("fields:");
+  });
 });

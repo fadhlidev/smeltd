@@ -164,6 +164,7 @@ pub struct EvaluateRecordsNumberConfig {
     pub table: Option<String>,
     /// Query whose rows are counted. Give this or `table`.
     #[serde(default)]
+    #[schemars(extend("x-smeltd-widget" = "sql"))]
     pub sql: Option<String>,
     /// Condition on the count, a field named `rows`. Default: `rows > 0`.
     #[serde(default)]

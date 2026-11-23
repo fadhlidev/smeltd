@@ -10,4 +10,9 @@ export const smeltdKeys = {
   fileTree: () => [...smeltdKeys.files(), "tree"] as const,
   file: (path: string) => [...smeltdKeys.files(), "content", path] as const,
   catalog: (path: "/nodes" | "/tasks") => [...smeltdKeys.all, "catalog", path] as const,
+  connections: () => [...smeltdKeys.all, "connections"] as const,
+  tables: (connection: string) => [...smeltdKeys.connections(), "tables", connection] as const,
+  /** Fields a node sends, sampled from a definition text (the text is part of the key: another text, another sample). */
+  fields: (definition: string, node: string, port: string | null, errors: boolean) =>
+    [...smeltdKeys.all, "fields", definition, node, port, errors] as const,
 };

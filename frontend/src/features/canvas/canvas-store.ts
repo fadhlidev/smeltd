@@ -8,7 +8,20 @@ import type { EdgeChangeset, NodeChangeset } from "@xyflow/react";
 import { temporal } from "zundo";
 import { createStore } from "zustand";
 
-import { addStep, type Clip, connect, copy, type Graph, type GraphLink, linkKey, move, paste, type Point, remove } from "./graph";
+import {
+  addStep,
+  type Clip,
+  connect,
+  copy,
+  type Graph,
+  type GraphLink,
+  linkKey,
+  move,
+  paste,
+  type Point,
+  remove,
+  setConfig,
+} from "./graph";
 
 /** Width and height a step's box was measured at. */
 export type Size = { width: number; height: number };
@@ -47,6 +60,8 @@ export type CanvasState = {
   copySelection: () => Clip | null;
   /** Pastes `clip` and selects what was pasted. */
   paste: (clip: Clip) => void;
+  /** Sets the config keys of step `id` (the config form's edits); a no-op edit adds no undo step. */
+  configure: (id: string, config: Record<string, unknown>) => void;
 };
 
 /** How many edits undo can go back. */
@@ -148,6 +163,10 @@ export function createCanvasStore(graph: Graph) {
         paste: (clip) => {
           const { graph: next, ids } = paste(get().graph, clip);
           set({ graph: next, selectedSteps: ids, selectedLinks: [] });
+        },
+        configure: (id, config) => {
+          const next = setConfig(get().graph, id, config);
+          if (next !== get().graph) set({ graph: next });
         },
       }),
       {

@@ -26,7 +26,7 @@ Use only Smeltd vocabulary in UI text and code: Pipeline, Workflow, Node, Task, 
 - Package manager: **bun** (`bun.lock`). Do not add npm/yarn/pnpm lockfiles.
 - **UI kit: shadcn/ui** (mandatory). Tailwind v4. **Icons: `lucide-react` only** (shadcn's default set). No other icon packs, emoji-as-icon, or inline SVG copies. See "UI: shadcn/ui only" below.
 - **Server state + API calls: TanStack Query v5 + axios** (mandatory), with `@tanstack/react-query-devtools` in development. See "Data layer: TanStack Query + axios" below.
-- Planned (add when the phase needs them, after the research check below): `@xyflow/react` (canvas), `@tanstack/react-table` + `@tanstack/react-virtual` (preview grids), `@monaco-editor/react` (SQL/expression/YAML), `openapi-typescript` (generated API types for axios), `zod` (client-side validation).
+- Planned (add when the phase needs them, after the research check below): `@xyflow/react` (canvas), `@tanstack/react-table` + `@tanstack/react-virtual` (preview grids), `openapi-typescript` (generated API types for axios), `zod` (client-side validation).
 
 ## UI: shadcn/ui only
 
@@ -37,7 +37,7 @@ Use only Smeltd vocabulary in UI text and code: Pipeline, Workflow, Node, Task, 
   ```
 - Components land in `src/components/ui/`. They are generated code we own, but keep edits minimal: style through the theme tokens in `globals.css`, and use `cn()` from `src/lib/utils.ts` (created by init). Before writing a bigger composition yourself (app shell, login, data table, settings page), check the shadcn **blocks**, the shadcn docs examples, and the registry directory first.
 - Theming: shadcn CSS variables only (dark mode via `next-themes` and the `.dark` class). No hard-coded colors.
-- Forms: shadcn `Form` (react-hook-form + zod resolver). Node config forms are generated from JSON Schema, so first look for a maintained JSON-Schema form renderer with a shadcn theme (for example an `@rjsf` shadcn theme or `@jsonforms`). Only if none is mature enough, write a thin renderer that maps schema types to shadcn inputs.
+- Forms: shadcn `Form` (react-hook-form + zod resolver). Node and task config forms are generated from the type's JSON Schema with `@rjsf/core` + `@rjsf/shadcn` (validator `@rjsf/validator-ajv8` on `ajv/dist/2020`), wrapped in `src/components/forms/`. The engine marks special keys with `x-smeltd-widget` (`field`, `fields`, `sql`, `expression`, `connection`); map those to our widgets there, never by key name. Required keys come first, optional ones sit under a collapsed "Advanced".
 - Canvas nodes (`@xyflow/react`) are built from shadcn primitives (Card, Badge, Tooltip, ContextMenu), and xyflow's own UI components are the first place to look.
 
 ## UX: zero-thinking UI (most important rule in this file)
@@ -86,7 +86,8 @@ Candidates to evaluate first:
 |---|---|
 | UI primitives, layout, toasts, command palette | shadcn/ui (`sidebar`, `resizable`, `sonner`, `command`) |
 | Graph canvas / auto-layout | `@xyflow/react`, `elkjs` or `@dagrejs/dagre` |
-| Code editors (SQL, YAML, expressions) | `@monaco-editor/react` (+ `monaco-yaml` for schema-validated YAML) |
+| Code editors (SQL, YAML, expressions) | **chosen:** CodeMirror 6 via `@uiw/react-codemirror` (+ `@codemirror/lang-sql`, `@codemirror/lang-yaml`). Small, SSR-safe, themed from our CSS tokens; validation comes from the engine, not the editor |
+| JSON-Schema forms | **chosen:** `@rjsf/core` + `@rjsf/shadcn` + `@rjsf/validator-ajv8` |
 | YAML parse/stringify keeping comments and order | `yaml` (eemeli) |
 | Data fetching / cache / server state | **fixed:** `@tanstack/react-query` + `axios` (+ `@tanstack/react-query-devtools`) |
 | WebSocket (run events) | `partysocket` or native `WebSocket`, pushing into the query cache via `queryClient.setQueryData` |

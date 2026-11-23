@@ -101,6 +101,7 @@ pub struct ExecuteSqlScript;
 #[serde(deny_unknown_fields)]
 pub struct Param {
     /// Incoming field.
+    #[schemars(extend("x-smeltd-widget" = "field"))]
     pub name: String,
 }
 
@@ -133,6 +134,7 @@ pub struct ExecuteSqlScriptConfig {
     #[serde(default)]
     pub sslmode: Option<SslMode>,
     /// The statements to run.
+    #[schemars(extend("x-smeltd-widget" = "sql"))]
     pub sql: String,
     /// Run the SQL once per incoming record instead of once per run.
     #[serde(default)]

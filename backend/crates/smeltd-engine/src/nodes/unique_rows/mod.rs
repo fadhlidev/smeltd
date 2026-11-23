@@ -50,6 +50,7 @@ pub struct UniqueRowsSorted;
 pub struct UniqueRowsSortedConfig {
     /// Fields that make a record unique. Default: every field.
     #[serde(default)]
+    #[schemars(extend("x-smeltd-widget" = "fields"))]
     pub fields: Option<Vec<String>>,
     /// New field holding how many records (itself included) each kept
     /// record stands for.
@@ -96,6 +97,7 @@ pub struct UniqueRowsHash;
 pub struct UniqueRowsHashConfig {
     /// Fields that make a record unique. Default: every field.
     #[serde(default)]
+    #[schemars(extend("x-smeltd-widget" = "fields"))]
     pub fields: Option<Vec<String>>,
     /// Send duplicates to the error link instead of dropping them.
     #[serde(default)]

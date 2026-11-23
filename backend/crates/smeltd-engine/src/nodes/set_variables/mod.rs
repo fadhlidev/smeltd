@@ -48,6 +48,7 @@ pub struct SetVariablesConfig {
 #[serde(deny_unknown_fields)]
 pub struct SetVariable {
     /// Incoming field holding the value.
+    #[schemars(extend("x-smeltd-widget" = "field"))]
     pub field: String,
     /// Variable name, without `${}`, e.g. `LAST_ID`.
     pub variable: String,

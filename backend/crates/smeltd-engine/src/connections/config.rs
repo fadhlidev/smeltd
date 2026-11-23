@@ -249,6 +249,7 @@ impl JsonSchema for ConnectionRef {
         let whole = generator.subschema_for::<Connection>();
         json_schema!({
             "description": "Name of a connection file in the project's `connections/` folder.",
+            "x-smeltd-widget": "connection",
             "anyOf": [
                 { "type": "string", "pattern": "^[A-Za-z0-9_][A-Za-z0-9_-]*$" },
                 whole

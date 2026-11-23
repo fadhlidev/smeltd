@@ -3,6 +3,7 @@
  * pure operations on it. Every edit returns a new graph (never mutates), so
  * undo history can keep old ones as they are.
  */
+import equal from "fast-deep-equal";
 
 /** Which kind of definition: a Pipeline has nodes and links, a Workflow tasks and edges. */
 export type GraphKind = "Pipeline" | "Workflow";
@@ -55,6 +56,51 @@ export type Clip = {
 
 /** Gap between steps placed automatically, and the offset of a paste. */
 const GRID = { x: 220, y: 120, paste: 40 };
+
+/**
+ * Keys of a step entry that belong to the step itself, not to its type's
+ * config: the config form leaves them alone, since its schema doesn't list them.
+ */
+const STEP_KEYS: Record<GraphKind, readonly string[]> = {
+  Pipeline: ["id", "type", "copies", "movement"],
+  Workflow: ["id", "type", "for_each_record", "timeout", "retry"],
+};
+
+/** The config keys of `step` (its entry without {@link STEP_KEYS}), what the config form edits. */
+export function configOf(kind: GraphKind, step: Step): Record<string, unknown> {
+  const own = new Set(STEP_KEYS[kind]);
+  return Object.fromEntries(Object.entries(step.entry).filter(([k]) => !own.has(k)));
+}
+
+/** `value` as JSON would carry it: `undefined` entries gone (a cleared input means "leave the key out"). */
+function jsonOnly(value: Record<string, unknown>): Record<string, unknown> {
+  return JSON.parse(JSON.stringify(value)) as Record<string, unknown>;
+}
+
+/**
+ * Sets the config keys of step `id` to `config`, keeping its step keys
+ * ({@link STEP_KEYS}) as they were; config keys can't overwrite them. Keys
+ * keep their place in the entry, new ones go last, so the file diff stays small.
+ * Returns `graph` itself when the step is missing or nothing changes, so a
+ * no-op edit adds no undo step.
+ */
+export function setConfig(graph: Graph, id: string, config: Record<string, unknown>): Graph {
+  const at = graph.steps.findIndex((s) => s.id === id);
+  if (at < 0) return graph;
+  const step = graph.steps[at];
+  const own = new Set(STEP_KEYS[graph.kind]);
+  const wanted = jsonOnly(config);
+  const entry: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(step.entry)) {
+    if (own.has(k)) entry[k] = v;
+    else if (k in wanted) entry[k] = wanted[k];
+  }
+  for (const [k, v] of Object.entries(wanted)) if (!own.has(k) && !(k in entry)) entry[k] = v;
+  if (equal(entry, step.entry)) return graph;
+  const steps = [...graph.steps];
+  steps[at] = { ...step, entry };
+  return { ...graph, steps };
+}
 
 /**
  * Identity of a link: two links with the same ends, port, input and kind

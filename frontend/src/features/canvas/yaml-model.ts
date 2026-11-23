@@ -4,9 +4,12 @@
  * so writing edits the parsed document in place: comments, key order and the
  * entries the canvas didn't touch come out as they were.
  */
+import equal from "fast-deep-equal";
 import {
   type Document,
   isMap,
+  isNode,
+  isScalar,
   isSeq,
   parseDocument,
   type YAMLMap,
@@ -125,9 +128,32 @@ function fill(seq: YAMLSeq, items: unknown[]): void {
   seq.items = items;
 }
 
-/** Plain value of a sequence item (a parsed node or a raw value). */
+/** Plain value of a sequence item or map value (a parsed node of any kind, or a raw value). */
 function plain(item: unknown): unknown {
-  return isMap(item) || isSeq(item) ? (item as YAMLMap | YAMLSeq).toJSON() : item;
+  return isNode(item) ? item.toJSON() : item;
+}
+
+/**
+ * Makes the step entry `item` hold `entry`, in place: keys with an equal
+ * value keep their node (and comments), changed ones get a new value, gone
+ * ones are dropped, new ones go last. A flow-style entry (`{ id: a }`) that
+ * gains a nested value turns block style, so it stays readable.
+ */
+function syncEntry(doc: Document, item: unknown, entry: Record<string, unknown>): unknown {
+  if (!isMap(item)) return doc.createNode(entry);
+  const map = item as YAMLMap;
+  if (equal(map.toJSON(), entry)) return map;
+  for (const key of Object.keys(map.toJSON() as Record<string, unknown>))
+    if (!(key in entry)) map.delete(key);
+  for (const [key, value] of Object.entries(entry)) {
+    const old = map.get(key, true);
+    if (equal(plain(old), value)) continue;
+    // A scalar staying a scalar keeps its node, so a comment after it stays too.
+    if (isScalar(old) && (value === null || typeof value !== "object")) old.value = value;
+    else map.set(key, doc.createNode(value));
+  }
+  if (map.flow && Object.values(entry).some((v) => typeof v === "object" && v !== null)) map.flow = false;
+  return map;
 }
 
 /** Writes a link back as its entry: `from`, `to`, then `port`/`input` when set, then the rest. */
@@ -185,15 +211,19 @@ export function writeGraph(source: string, graph: Graph): string {
   const keys = KEYS[graph.kind];
 
   const steps = seqAt(doc, keys.steps);
+  const byId = new Map(graph.steps.map((s) => [s.id, s]));
   fill(
     steps,
     arrange(
       steps.items,
       graph.steps.map((s) => s.id),
       (item) => readStep(plain(item))?.id ?? null,
-      (id) =>
-        doc.createNode((graph.steps.find((s) => s.id === id) as Step).entry),
-    ),
+      (id) => doc.createNode((byId.get(id) as Step).entry),
+    ).map((item) => {
+      const id = readStep(plain(item))?.id;
+      const step = id === undefined ? undefined : byId.get(id);
+      return step ? syncEntry(doc, item, step.entry) : item;
+    }),
   );
   const links = seqAt(doc, keys.links);
   const byKey = new Map(graph.links.map((l) => [linkKey(l), l]));

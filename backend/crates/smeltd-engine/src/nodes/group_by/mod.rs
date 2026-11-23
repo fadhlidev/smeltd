@@ -57,6 +57,7 @@ pub struct MemoryGroupBy;
 pub struct GroupConfig {
     /// Fields whose values make a group. Empty: one group for everything.
     #[serde(default)]
+    #[schemars(extend("x-smeltd-widget" = "fields"))]
     pub group: Vec<String>,
     /// Values computed per group.
     pub aggregates: Vec<Aggregate>,
@@ -79,6 +80,7 @@ pub struct Aggregate {
     pub op: Op,
     /// Field it is computed over; every op but `count_rows` needs one.
     #[serde(default)]
+    #[schemars(extend("x-smeltd-widget" = "field"))]
     pub field: Option<String>,
     /// Text between values for `concat`. Default `", "`.
     #[serde(default)]

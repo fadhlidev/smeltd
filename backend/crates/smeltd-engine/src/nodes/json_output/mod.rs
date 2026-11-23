@@ -87,6 +87,7 @@ pub struct JsonOutputConfig {
 #[serde(deny_unknown_fields)]
 pub struct OutField {
     /// Incoming field name.
+    #[schemars(extend("x-smeltd-widget" = "field"))]
     pub name: String,
     /// Key it is written under. Defaults to `name`.
     #[serde(default)]
