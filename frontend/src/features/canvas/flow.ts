@@ -7,7 +7,17 @@ import type { Connection, Edge, Node } from "@xyflow/react";
 
 import type { Size } from "./canvas-store";
 import type { CatalogEntry } from "./catalog";
-import { type Graph, type GraphLink, linkKey, type Point, positionOf } from "./graph";
+import { type Graph, type GraphKind, type GraphLink, linkKey, type Point, positionOf } from "./graph";
+import {
+  copiesOf,
+  ERROR_HANDLE,
+  errorRest,
+  fanOut,
+  isErrorLink,
+  linkLabel,
+  linkStyle,
+  movementOf,
+} from "./link-style";
 
 /** What a drawn step shows: its type, catalog entry and connection points. */
 export type StepData = {
@@ -19,6 +29,10 @@ export type StepData = {
   ports: string[];
   /** Named info inputs, drawn besides the main input. */
   inputs: string[];
+  /** How many copies of the step run (`copies:`); above 1 shows an `xN` badge. */
+  copies: number;
+  /** Name of the failure output: `error` (pipeline) or `on failure` (workflow). */
+  failure: string;
 };
 
 /** A drawn step. */
@@ -53,13 +67,20 @@ export function toNodes(graph: Graph, view: View, catalog: ReadonlyMap<string, C
   const selected = new Set(view.selectedSteps);
   return graph.steps.map((s) => {
     const info = catalog.get(s.type) ?? null;
-    const out = graph.links.filter((l) => l.from === s.id).map((l) => l.port);
+    const out = graph.links.filter((l) => l.from === s.id && !isErrorLink(graph.kind, l)).map((l) => l.port);
     const into = graph.links.filter((l) => l.to === s.id).map((l) => l.input);
     return {
       id: s.id,
       type: "step",
       position: view.dragging[s.id] ?? positionOf(graph, s.id),
-      data: { type: s.type, info, ports: union(info?.outputs ?? [], out), inputs: union(info?.inputs ?? [], into) },
+      data: {
+        type: s.type,
+        info,
+        ports: union(info?.outputs ?? [], out),
+        inputs: union(info?.inputs ?? [], into),
+        copies: copiesOf(s),
+        failure: graph.kind === "Pipeline" ? "error" : "on failure",
+      },
       selected: selected.has(s.id),
       measured: view.measured[s.id],
       ariaLabel: `${s.id} (${s.type})`,
@@ -67,24 +88,47 @@ export function toNodes(graph: Graph, view: View, catalog: ReadonlyMap<string, C
   });
 }
 
-/** The links as xyflow edges, keyed by {@link linkKey}; a named port or input is the handle id. */
+/**
+ * The links as xyflow edges, keyed by {@link linkKey}. A named port or input
+ * is the handle id, and failure links leave from {@link ERROR_HANDLE}. The
+ * class says what the link carries (`smeltd-link-main|error|yes|no`) and,
+ * when its output feeds several links, how records are shared
+ * (`smeltd-link-copy|distribute`); the label says the same in words.
+ */
 export function toEdges(graph: Graph, view: View): Edge[] {
   const selected = new Set(view.selectedLinks);
+  const steps = new Map(graph.steps.map((s) => [s.id, s]));
   return graph.links.map((l) => {
     const id = linkKey(l);
+    const style = linkStyle(graph.kind, l);
+    const shared =
+      graph.kind === "Pipeline" && fanOut(graph.kind, graph.links, l) > 1 ? movementOf(steps.get(l.from)) : null;
+    const label = linkLabel(style, graph.kind, l, shared);
     return {
       id,
       source: l.from,
       target: l.to,
-      sourceHandle: l.port,
+      sourceHandle: isErrorLink(graph.kind, l) ? ERROR_HANDLE : l.port,
       targetHandle: l.input,
-      label: l.port ?? undefined,
+      label: label === "" ? undefined : label,
+      className: ["smeltd-link", `smeltd-link-${style}`, shared ? `smeltd-link-${shared}` : null].filter(Boolean).join(" "),
       selected: selected.has(id),
     };
   });
 }
 
-/** The link a drawn connection asks for: handle ids are the port and input names. */
-export function connectionToLink(c: Connection | Edge): GraphLink {
-  return { from: c.source, to: c.target, port: c.sourceHandle ?? null, input: c.targetHandle ?? null, rest: {} };
+/**
+ * The link a drawn connection asks for: handle ids are the port and input
+ * names, and one drawn from {@link ERROR_HANDLE} is a failure link of `kind`
+ * (no port, `kind: error` or `when: on_failure`).
+ */
+export function connectionToLink(kind: GraphKind, c: Connection | Edge): GraphLink {
+  const failure = c.sourceHandle === ERROR_HANDLE;
+  return {
+    from: c.source,
+    to: c.target,
+    port: failure ? null : (c.sourceHandle ?? null),
+    input: c.targetHandle ?? null,
+    rest: failure ? errorRest(kind) : {},
+  };
 }

@@ -6,6 +6,7 @@ import { testClient } from "@/test/query";
 import { catalogQuery, groupCatalog } from "./catalog";
 import { connectionToLink, toEdges, toNodes, type View } from "./flow";
 import type { Graph } from "./graph";
+import { ERROR_HANDLE } from "./link-style";
 import { entry, NODES, serveCatalog } from "./test-utils";
 
 startMswServer();
@@ -44,11 +45,19 @@ describe("toNodes", () => {
     ]);
   });
 
-  it("adds the ports and inputs links use to the declared ones, once", () => {
+  it("adds the ports and inputs links use to the declared ones, once; error links use no port", () => {
     const [, filter, log, lk] = toNodes(GRAPH, VIEW, BY_TYPE);
-    expect(filter.data.ports).toEqual(["true", "false", "custom"]);
+    expect(filter.data.ports).toEqual(["true", "false"]);
     expect(log.data).toMatchObject({ ports: [], inputs: [] });
     expect(lk.data.inputs).toEqual(["lookup", "side"]);
+    const custom = { ...GRAPH, links: [{ from: "filter", to: "log", port: "custom", input: null, rest: {} }] };
+    expect(toNodes(custom, VIEW, BY_TYPE)[1].data.ports).toEqual(["true", "false", "custom"]);
+  });
+
+  it("carries copies and names the failure output per kind", () => {
+    const g: Graph = { ...GRAPH, steps: [{ id: "gen", type: "generate_rows", entry: { copies: 3 } }, GRAPH.steps[1]] };
+    expect(toNodes(g, VIEW, BY_TYPE).map((n) => [n.data.copies, n.data.failure])).toEqual([[3, "error"], [1, "error"]]);
+    expect(toNodes({ ...g, kind: "Workflow" }, VIEW, BY_TYPE)[0].data.failure).toBe("on failure");
   });
 
   it("shows drag positions, selection and measured sizes", () => {
@@ -62,13 +71,59 @@ describe("toNodes", () => {
 describe("toEdges and connectionToLink", () => {
   it("keys edges by link and maps ports and inputs to handles", () => {
     const edges = toEdges(GRAPH, { ...VIEW, selectedLinks: [JSON.stringify(["gen", "filter", "", "", ""])] });
-    expect(edges[0]).toMatchObject({ source: "gen", target: "filter", sourceHandle: null, targetHandle: null, label: undefined, selected: true });
-    expect(edges[2]).toMatchObject({ id: JSON.stringify(["filter", "lk", "custom", "side", "error"]), sourceHandle: "custom", targetHandle: "side", label: "custom", selected: false });
+    expect(edges[0]).toMatchObject({ source: "gen", target: "filter", sourceHandle: null, targetHandle: null, label: undefined, selected: true, className: "smeltd-link smeltd-link-main" });
+    expect(edges[1]).toMatchObject({ sourceHandle: "true", label: "✓ true", className: "smeltd-link smeltd-link-yes" });
+    expect(edges[2]).toMatchObject({ id: JSON.stringify(["filter", "lk", "custom", "side", "error"]), sourceHandle: ERROR_HANDLE, targetHandle: "side", label: "✕ error", className: "smeltd-link smeltd-link-error", selected: false });
+  });
+
+  it("marks main links sharing an output with the source's movement", () => {
+    const fan: Graph = {
+      kind: "Pipeline",
+      steps: [{ id: "a", type: "x", entry: { movement: "distribute" } }, { id: "b", type: "x", entry: {} }, { id: "c", type: "x", entry: {} }],
+      links: [
+        { from: "a", to: "b", port: null, input: null, rest: {} },
+        { from: "a", to: "c", port: null, input: null, rest: {} },
+        { from: "b", to: "c", port: null, input: null, rest: {} },
+      ],
+      layout: {},
+    };
+    const edges = toEdges(fan, VIEW);
+    expect(edges.map((e) => [e.label, e.className])).toEqual([
+      ["distribute", "smeltd-link smeltd-link-main smeltd-link-distribute"],
+      ["distribute", "smeltd-link smeltd-link-main smeltd-link-distribute"],
+      [undefined, "smeltd-link smeltd-link-main"],
+    ]);
+    const copied = toEdges({ ...fan, steps: fan.steps.map((s) => ({ ...s, entry: {} })) }, VIEW);
+    expect(copied[0]).toMatchObject({ label: "copy", className: "smeltd-link smeltd-link-main smeltd-link-copy" });
+  });
+
+  it("styles workflow edges by when, never as shared", () => {
+    const wf: Graph = {
+      kind: "Workflow",
+      steps: [],
+      links: [
+        { from: "a", to: "b", port: null, input: null, rest: { when: "on_success" } },
+        { from: "a", to: "c", port: null, input: null, rest: { when: "on_failure" } },
+        { from: "a", to: "d", port: null, input: null, rest: {} },
+      ],
+      layout: {},
+    };
+    expect(toEdges(wf, VIEW).map((e) => [e.sourceHandle, e.label, e.className])).toEqual([
+      [null, "✓ on success", "smeltd-link smeltd-link-yes"],
+      [ERROR_HANDLE, "✕ on failure", "smeltd-link smeltd-link-error"],
+      [null, undefined, "smeltd-link smeltd-link-main"],
+    ]);
   });
 
   it("turns a drawn connection into a link", () => {
-    expect(connectionToLink({ source: "a", target: "b", sourceHandle: "true", targetHandle: null })).toEqual({ from: "a", to: "b", port: "true", input: null, rest: {} });
-    expect(connectionToLink({ id: "x", source: "a", target: "b" })).toEqual({ from: "a", to: "b", port: null, input: null, rest: {} });
+    expect(connectionToLink("Pipeline", { source: "a", target: "b", sourceHandle: "true", targetHandle: null })).toEqual({ from: "a", to: "b", port: "true", input: null, rest: {} });
+    expect(connectionToLink("Pipeline", { id: "x", source: "a", target: "b" })).toEqual({ from: "a", to: "b", port: null, input: null, rest: {} });
+  });
+
+  it("turns a connection from the failure output into an error link", () => {
+    const c = { source: "a", target: "b", sourceHandle: ERROR_HANDLE, targetHandle: "lookup" };
+    expect(connectionToLink("Pipeline", c)).toEqual({ from: "a", to: "b", port: null, input: "lookup", rest: { kind: "error" } });
+    expect(connectionToLink("Workflow", c)).toEqual({ from: "a", to: "b", port: null, input: "lookup", rest: { when: "on_failure" } });
   });
 });
 

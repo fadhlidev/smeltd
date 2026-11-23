@@ -31,3 +31,37 @@
   outline-offset: 2px;
   border-radius: var(--radius);
 }
+
+/*
+ * Link styles (link-style.ts). Colour and dash both carry the meaning, and
+ * every non-plain link has a label, so it reads without colour too.
+ * Rejected records / failed tasks: red, dashed.
+ */
+.smeltd-canvas .smeltd-link-error {
+  --xy-edge-stroke: var(--destructive);
+  --xy-edge-label-color: var(--destructive);
+}
+.smeltd-canvas .smeltd-link-error .react-flow__edge-path {
+  stroke-dasharray: 6 4;
+}
+
+/* The true side of a test, or a task that succeeded: strong and solid. */
+.smeltd-canvas .smeltd-link-yes {
+  --xy-edge-stroke: var(--foreground);
+  --xy-edge-label-color: var(--foreground);
+}
+
+/* The false side of a test: faint and dotted. */
+.smeltd-canvas .smeltd-link-no .react-flow__edge-path {
+  stroke-dasharray: 2 4;
+}
+
+/* An output shared out in turns (distribute) instead of copied to every link. */
+.smeltd-canvas .smeltd-link-distribute .react-flow__edge-path {
+  stroke-dasharray: 10 3 2 3;
+}
+
+/* The failure output of a step, at its bottom. */
+.smeltd-canvas .smeltd-handle-error {
+  --xy-handle-background-color: var(--destructive);
+}

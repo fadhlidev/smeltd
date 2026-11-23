@@ -76,6 +76,17 @@ describe("DefinitionEditor", () => {
     expect(screen.getByRole("button", { name: /Save/ })).toBeDisabled();
   });
 
+  it("shows copies as a badge and styles error links, with a failure output on every step", async () => {
+    const styled = PIPELINE.replace("rows: 3", "rows: 3\n    copies: 4").replace("{ from: gen, to: log }", "{ from: gen, to: log, kind: error }");
+    const { container } = open(styled);
+    const gen = await screen.findByRole("group", { name: "gen (generate_rows)" });
+    expect(within(gen).getByText("x4")).toHaveAttribute("title", "4 copies run side by side");
+    expect(within(screen.getByRole("group", { name: "log (log_rows)" })).queryByText(/^x\d/)).not.toBeInTheDocument();
+    expect(within(gen).getByLabelText("gen error")).toHaveClass("smeltd-handle-error");
+    await waitFor(() => expect(container.querySelector(".react-flow__edge.smeltd-link-error")).not.toBeNull());
+    expect(container.querySelector(".react-flow__edge")).toHaveTextContent("✕ error");
+  });
+
   it("adds a picked type, undoes and redoes it", async () => {
     const user = userEvent.setup();
     open();

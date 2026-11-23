@@ -115,8 +115,8 @@ export function Canvas({ store, label }: { store: CanvasStore; label: string }) 
         nodeTypes={NODE_TYPES}
         onNodesChange={store.getState().nodesChanged}
         onEdgesChange={store.getState().linksChanged}
-        onConnect={(c: Connection) => store.getState().link(connectionToLink(c))}
-        isValidConnection={(c) => linkProblem(store.getState().graph, connectionToLink(c)) === null}
+        onConnect={(c: Connection) => store.getState().link(connectionToLink(store.getState().graph.kind, c))}
+        isValidConnection={(c) => linkProblem(store.getState().graph, connectionToLink(store.getState().graph.kind, c)) === null}
         onDelete={onDelete}
         deleteKeyCode={["Backspace", "Delete"]}
         fitView

@@ -70,4 +70,31 @@ test.describe("Canvas", () => {
     await page.getByRole("button", { name: "Redo" }).click();
     await expect(canvas.getByRole("group", { name: /\(write_to_log\)$/ })).toHaveCount(2);
   });
+
+  /**
+   * A link drawn from a step's failure output becomes `kind: error`, drawn
+   * red and labelled; `copies:` shows as an `xN` badge on the step.
+   */
+  test("draws an error link and a copies badge", async ({ page, request, folder }) => {
+    const path = `${folder}/styled.pipeline.yaml`;
+    await writeFile(request, path, PIPELINE.replace("limit: 1", "limit: 1\n    copies: 2"));
+    await page.goto("/projects");
+    await page.getByRole("tree", { name: "Project files" }).getByRole("treeitem", { name: folder, exact: true }).click();
+    await page.getByRole("treeitem", { name: "styled.pipeline.yaml", exact: true }).click();
+
+    const canvas = page.getByRole("group", { name: `Canvas of ${path}` });
+    const gen = canvas.getByRole("group", { name: "gen (generate_records)" });
+    await expect(gen.getByText("x2")).toBeVisible();
+
+    await canvas.getByLabel("gen error").dragTo(canvas.getByLabel("log input"));
+    const edge = canvas.locator(".react-flow__edge.smeltd-link-error");
+    await expect(edge).toHaveCount(1);
+    await expect(edge).toContainText("✕ error");
+
+    await page.getByRole("button", { name: /Save/ }).click();
+    await expect(page.getByText(`Saved ${path}`)).toBeVisible();
+    const saved = await (await request.get(`/api/smeltd/files/${path}`)).text();
+    expect(saved).toMatch(/from: gen, to: log, kind: error/);
+    expect(saved).toContain("copies: 2");
+  });
 });
