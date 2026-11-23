@@ -32,11 +32,6 @@ export function movedPath(path: string, from: string, to: string): string {
   return isUnder(path, from) ? to + path.slice(from.length) : path;
 }
 
-/** URL of `path` under `/files`, each part encoded but the slashes kept. */
-export function filesUrl(path: string): string {
-  return `/files/${path.split("/").map(encodeURIComponent).join("/")}`;
-}
-
 /**
  * Why the API would refuse `path`, or `null` when it is fine. Mirrors the
  * server's rules so the form can say so before sending: relative, one `/`

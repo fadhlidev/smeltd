@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { API, server, startMswServer } from "@/test/msw";
 
-import { createFile, deletePath, fileQuery, fileTreeQuery, movePath } from "./api";
+import { createFile, deletePath, fileTreeQuery, movePath } from "./api";
 import { PROJECT, apiError, serveTree, testClient } from "./test-utils";
 
 startMswServer();
@@ -17,22 +17,6 @@ describe("fileTreeQuery", () => {
   it("rejects with the server's message", async () => {
     server.use(http.get(`${API}/files`, () => apiError(500, "disk on fire")));
     await expect(testClient().fetchQuery(fileTreeQuery)).rejects.toMatchObject({ response: { status: 500 } });
-  });
-});
-
-describe("fileQuery", () => {
-  it("reads the raw text and its ETag, even when it looks like JSON", async () => {
-    server.use(
-      http.get(`${API}/files/a%20b/x.json`, () =>
-        new HttpResponse('{"a":1}', { headers: { etag: '"e1"', "content-type": "application/octet-stream" } }),
-      ),
-    );
-    await expect(testClient().fetchQuery(fileQuery("a b/x.json"))).resolves.toEqual({ content: '{"a":1}', etag: '"e1"' });
-  });
-
-  it("has a null ETag when none came back", async () => {
-    server.use(http.get(`${API}/files/x.yaml`, () => new HttpResponse("k: v")));
-    await expect(testClient().fetchQuery(fileQuery("x.yaml"))).resolves.toEqual({ content: "k: v", etag: null });
   });
 });
 

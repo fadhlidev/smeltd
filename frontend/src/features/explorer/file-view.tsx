@@ -3,13 +3,13 @@
 import { useQuery } from "@tanstack/react-query";
 
 import { Skeleton } from "@/components/ui/skeleton";
+import { DefinitionEditor, isDefinitionPath } from "@/features/canvas";
+import { fileQuery } from "@/lib/smeltd/files";
 import { errorMessage } from "@/lib/smeltd/http";
 
-import { fileQuery } from "./api";
-
 /**
- * The text of the file `path`, read-only. Editing comes with the canvas and
- * YAML editor; until then this shows what is on disk.
+ * The file `path`: Pipeline and Workflow definitions open in the canvas
+ * editor; any other file shows its text, read-only.
  */
 export function FileView({ path }: { path: string }) {
   const { data, error, isPending } = useQuery(fileQuery(path));
@@ -28,6 +28,7 @@ export function FileView({ path }: { path: string }) {
       </p>
     );
   }
+  if (isDefinitionPath(path)) return <DefinitionEditor path={path} file={data} />;
   if (!data.content) return <p className="p-4 text-sm text-muted-foreground">This file is empty.</p>;
   return (
     <pre aria-label={`Content of ${path}`} className="p-4 font-mono text-sm whitespace-pre">

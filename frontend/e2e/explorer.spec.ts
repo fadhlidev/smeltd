@@ -1,7 +1,7 @@
 import { expect, fileTree, projectPaths, row, test, writeFile } from "./fixtures";
 
 test.describe("Project explorer", () => {
-  /** The project made by `smeltd init` shows up, and a file opens in a tab with its text. */
+  /** The project made by `smeltd init` shows up, and a definition opens in a tab on its canvas. */
   test("lists the project and opens a file in a tab", async ({ page }) => {
     await page.goto("/projects");
     await expect(row(page, "smeltd.yaml")).toBeVisible();
@@ -9,7 +9,8 @@ test.describe("Project explorer", () => {
     await row(page, "hello.pipeline.yaml").click();
 
     await expect(page.getByRole("tab", { name: "hello.pipeline.yaml" })).toHaveAttribute("aria-selected", "true");
-    await expect(page.getByLabel("Content of pipelines/hello.pipeline.yaml")).toContainText("kind: Pipeline");
+    const canvas = page.getByRole("group", { name: "Canvas of pipelines/hello.pipeline.yaml" });
+    await expect(canvas.getByRole("group", { name: "gen (generate_records)" })).toBeVisible();
 
     await page.getByRole("button", { name: "Close hello.pipeline.yaml" }).click();
     await expect(page.getByRole("tab", { name: "hello.pipeline.yaml" })).toHaveCount(0);

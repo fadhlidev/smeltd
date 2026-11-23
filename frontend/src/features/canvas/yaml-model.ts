@@ -1,0 +1,226 @@
+/**
+ * Canvas ⇄ YAML: reads a definition file into a {@link Graph} and writes a
+ * changed graph back into the same text. The file stays the source of truth,
+ * so writing edits the parsed document in place: comments, key order and the
+ * entries the canvas didn't touch come out as they were.
+ */
+import {
+  type Document,
+  isMap,
+  isSeq,
+  parseDocument,
+  type YAMLMap,
+  type YAMLSeq,
+} from "yaml";
+
+import type { Graph, GraphKind, GraphLink, Point, Step } from "./graph";
+import { linkKey } from "./graph";
+
+/** Keys of a pipeline vs a workflow: its steps, its links. */
+const KEYS: Record<GraphKind, { steps: string; links: string }> = {
+  Pipeline: { steps: "nodes", links: "links" },
+  Workflow: { steps: "tasks", links: "edges" },
+};
+
+/** Either the graph a file describes, or why the canvas can't show it. */
+export type ParsedGraph = { graph: Graph } | { error: string };
+
+/** A plain object, not an array or null. */
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+/** `v` when it is a non-empty string, else `null`. */
+function text(v: unknown): string | null {
+  return typeof v === "string" && v !== "" ? v : null;
+}
+
+/** Reads one `nodes:`/`tasks:` entry; entries without an id or type can't be drawn. */
+function readStep(entry: unknown): Step | null {
+  if (!isRecord(entry)) return null;
+  const id = text(entry.id);
+  const type = text(entry.type);
+  return id && type ? { id, type, entry } : null;
+}
+
+/** Reads one `links:`/`edges:` entry; entries without both ends can't be drawn. */
+function readLink(entry: unknown): GraphLink | null {
+  if (!isRecord(entry)) return null;
+  const { from, to, port, input, ...rest } = entry;
+  const a = text(from);
+  const b = text(to);
+  return a && b
+    ? { from: a, to: b, port: text(port), input: text(input), rest }
+    : null;
+}
+
+/** Reads `layout:` (id → `[x, y]`), skipping entries that aren't two numbers. */
+function readLayout(raw: unknown): Record<string, Point> {
+  const layout: Record<string, Point> = {};
+  if (!isRecord(raw)) return layout;
+  for (const [id, p] of Object.entries(raw)) {
+    if (
+      Array.isArray(p) &&
+      p.length === 2 &&
+      typeof p[0] === "number" &&
+      typeof p[1] === "number"
+    ) {
+      layout[id] = { x: p[0], y: p[1] };
+    }
+  }
+  return layout;
+}
+
+/**
+ * Parses definition `source` into the graph the canvas draws. Fails with a
+ * message when the text isn't YAML or isn't a Pipeline or Workflow; deeper
+ * checks are the engine's (`/validate`), so odd entries are skipped, not refused.
+ */
+export function parseGraph(source: string): ParsedGraph {
+  const doc = parseDocument(source);
+  if (doc.errors.length > 0)
+    return { error: `The YAML can't be read: ${doc.errors[0].message}` };
+  const root: unknown = doc.toJS();
+  const kind = isRecord(root) ? root.kind : undefined;
+  if (!isRecord(root) || (kind !== "Pipeline" && kind !== "Workflow")) {
+    return {
+      error:
+        "This file isn't a Pipeline or Workflow (its `kind:` says neither).",
+    };
+  }
+  const keys = KEYS[kind];
+  /** `v` when it is a list, else none. */
+  const list = (v: unknown) => (Array.isArray(v) ? v : []);
+  return {
+    graph: {
+      kind,
+      steps: list(root[keys.steps])
+        .map(readStep)
+        .filter((s): s is Step => s !== null),
+      links: list(root[keys.links])
+        .map(readLink)
+        .filter((l): l is GraphLink => l !== null),
+      layout: readLayout(root.layout),
+    },
+  };
+}
+
+/** The sequence under `key`, created (block style) when missing or not a sequence. */
+function seqAt(doc: Document, key: string): YAMLSeq {
+  const node = doc.get(key, true);
+  if (isSeq(node)) return node;
+  const seq = doc.createNode([]) as YAMLSeq;
+  doc.set(key, seq);
+  return seq;
+}
+
+/**
+ * Sets `seq`'s entries. An empty list is written `[]`; a list that was
+ * empty and now isn't becomes a block list, which reads better than
+ * `[ { … }, { … } ]` on one line.
+ */
+function fill(seq: YAMLSeq, items: unknown[]): void {
+  if (items.length === 0) seq.flow = true;
+  else if (seq.items.length === 0) seq.flow = false;
+  seq.items = items;
+}
+
+/** Plain value of a sequence item (a parsed node or a raw value). */
+function plain(item: unknown): unknown {
+  return isMap(item) || isSeq(item) ? (item as YAMLMap | YAMLSeq).toJSON() : item;
+}
+
+/** Writes a link back as its entry: `from`, `to`, then `port`/`input` when set, then the rest. */
+function linkEntry(link: GraphLink): Record<string, unknown> {
+  return {
+    from: link.from,
+    to: link.to,
+    ...(link.port === null ? {} : { port: link.port }),
+    ...(link.input === null ? {} : { input: link.input }),
+    ...link.rest,
+  };
+}
+
+/**
+ * The entries of a list after an edit: `wanted` keys in that order, each
+ * the existing item when the list had one (first wins, so its comments
+ * stay) or a new one from `create`. Items `keyOf` can't read (no id, no
+ * ends) are the engine's to report, so they stay, right after the item
+ * that preceded them.
+ */
+function arrange<T>(
+  items: T[],
+  wanted: string[],
+  keyOf: (item: T) => string | null,
+  create: (key: string) => T,
+): T[] {
+  const rank = new Map(wanted.map((k, i) => [k, i]));
+  const found = new Map<string, T>();
+  const loose = new Map<number, T[]>();
+  let last = -1;
+  for (const item of items) {
+    const key = keyOf(item);
+    if (key === null) loose.set(last, [...(loose.get(last) ?? []), item]);
+    else if (rank.has(key) && !found.has(key)) {
+      found.set(key, item);
+      last = rank.get(key) as number;
+    }
+  }
+  const out = [...(loose.get(-1) ?? [])];
+  wanted.forEach((key, i) =>
+    out.push(found.get(key) ?? create(key), ...(loose.get(i) ?? [])),
+  );
+  return out;
+}
+
+/**
+ * Writes `graph` into definition `source` and returns the new text, in the
+ * graph's order. Steps and links that still exist keep their written form
+ * (comments included); gone ones are dropped, new ones added (links in flow
+ * style, like `smeltd init` writes them). `layout:` is rewritten whole, one
+ * `[x, y]` per step.
+ */
+export function writeGraph(source: string, graph: Graph): string {
+  const doc = parseDocument(source);
+  const keys = KEYS[graph.kind];
+
+  const steps = seqAt(doc, keys.steps);
+  fill(
+    steps,
+    arrange(
+      steps.items,
+      graph.steps.map((s) => s.id),
+      (item) => readStep(plain(item))?.id ?? null,
+      (id) =>
+        doc.createNode((graph.steps.find((s) => s.id === id) as Step).entry),
+    ),
+  );
+  const links = seqAt(doc, keys.links);
+  const byKey = new Map(graph.links.map((l) => [linkKey(l), l]));
+  fill(
+    links,
+    arrange(
+      links.items,
+      [...byKey.keys()],
+      (item) => {
+        const link = readLink(plain(item));
+        return link === null ? null : linkKey(link);
+      },
+      (key) =>
+        doc.createNode(linkEntry(byKey.get(key) as GraphLink), { flow: true }),
+    ),
+  );
+
+  const layout = doc.createNode({}) as YAMLMap;
+  for (const s of graph.steps) {
+    const p = graph.layout[s.id];
+    if (p)
+      layout.set(
+        s.id,
+        doc.createNode([Math.round(p.x), Math.round(p.y)], { flow: true }),
+      );
+  }
+  if (layout.items.length > 0) doc.set("layout", layout);
+  else doc.delete("layout");
+  return doc.toString();
+}

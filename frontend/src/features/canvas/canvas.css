@@ -1,0 +1,33 @@
+/*
+ * Canvas colours from the theme tokens, so it matches the rest of Studio in
+ * light and dark. The library reads these `--xy-*` variables first and only
+ * falls back to its own defaults when one is unset.
+ */
+.smeltd-canvas .react-flow {
+  --xy-background-color: var(--background);
+  --xy-background-pattern-dots-color: var(--border);
+  --xy-edge-stroke: var(--muted-foreground);
+  --xy-edge-stroke-selected: var(--primary);
+  --xy-connectionline-stroke: var(--ring);
+  --xy-handle-background-color: var(--muted-foreground);
+  --xy-handle-border-color: var(--card);
+  --xy-selection-background-color: color-mix(in oklch, var(--ring) 15%, transparent);
+  --xy-selection-border: 1px dashed var(--ring);
+  --xy-edge-label-background-color: var(--background);
+  --xy-edge-label-color: var(--muted-foreground);
+  --xy-minimap-background-color: var(--card);
+  --xy-minimap-mask-background-color: color-mix(in oklch, var(--muted) 60%, transparent);
+  --xy-minimap-node-background-color: var(--muted-foreground);
+  --xy-controls-button-background-color: var(--card);
+  --xy-controls-button-background-color-hover: var(--accent);
+  --xy-controls-button-color: var(--foreground);
+  --xy-controls-button-color-hover: var(--accent-foreground);
+  --xy-controls-button-border-color: var(--border);
+}
+
+/* Steps draw their own box (step-node.tsx); show where keyboard focus is. */
+.smeltd-canvas .react-flow__node-step:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  border-radius: var(--radius);
+}

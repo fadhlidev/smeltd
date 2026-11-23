@@ -9,4 +9,5 @@ export const smeltdKeys = {
   files: () => [...smeltdKeys.all, "files"] as const,
   fileTree: () => [...smeltdKeys.files(), "tree"] as const,
   file: (path: string) => [...smeltdKeys.files(), "content", path] as const,
+  catalog: (path: "/nodes" | "/tasks") => [...smeltdKeys.all, "catalog", path] as const,
 };

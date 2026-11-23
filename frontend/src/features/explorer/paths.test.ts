@@ -5,7 +5,6 @@ import {
   baseName,
   checkName,
   checkPath,
-  filesUrl,
   isUnder,
   joinPath,
   movedPath,
@@ -41,12 +40,6 @@ describe("isUnder / movedPath", () => {
     expect(movedPath("a", "a", "z")).toBe("z");
     expect(movedPath("a/b/c.yaml", "a", "z/y")).toBe("z/y/b/c.yaml");
     expect(movedPath("ab/c.yaml", "a", "z")).toBe("ab/c.yaml");
-  });
-});
-
-describe("filesUrl", () => {
-  it("encodes each part but keeps the slashes", () => {
-    expect(filesUrl("my dir/a#1.yaml")).toBe("/files/my%20dir/a%231.yaml");
   });
 });
 

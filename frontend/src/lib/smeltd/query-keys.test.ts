@@ -7,5 +7,7 @@ describe("smeltdKeys", () => {
     expect(smeltdKeys.all).toEqual(["smeltd"]);
     expect(smeltdKeys.system()).toEqual(["smeltd", "system"]);
     expect(smeltdKeys.version()).toEqual(["smeltd", "system", "version"]);
+    expect(smeltdKeys.file("a.yaml")).toEqual(["smeltd", "files", "content", "a.yaml"]);
+    expect(smeltdKeys.catalog("/nodes")).toEqual(["smeltd", "catalog", "/nodes"]);
   });
 });
