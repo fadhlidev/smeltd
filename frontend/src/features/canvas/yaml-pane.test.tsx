@@ -98,13 +98,15 @@ describe("YAML pane", () => {
         return HttpResponse.json({ path: "p.pipeline.yaml", etag: '"e2"', size: 1 });
       }),
     );
-    const { pane } = await openWithYaml();
+    const { pane, checked } = await openWithYaml();
     typeText(pane, PIPELINE.replace("name: hello", "name: renamed # typed"));
     await userEvent.click(screen.getByRole("button", { name: "filter_rows" }));
     await userEvent.click(screen.getByRole("button", { name: /Save/ }));
     await waitFor(() => expect(seen).toHaveLength(1));
     expect(seen[0]).toContain("name: renamed # typed");
     expect(seen[0]).toContain("- id: filter_rows");
+    // The debounced check of the last text must land before the handlers reset.
+    await waitFor(() => expect(checked.at(-1)).toContain("- id: filter_rows"));
   });
 
   it("marks the engine's problems in the text", async () => {

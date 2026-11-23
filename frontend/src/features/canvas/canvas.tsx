@@ -22,6 +22,7 @@ import { useShallow } from "zustand/react/shallow";
 import type { CanvasStore } from "./canvas-store";
 import { catalogQuery, type CatalogEntry } from "./catalog";
 import { type CanvasNode, connectionToLink, toEdges, toNodes, toNoteNodes } from "./flow";
+import type { StepProblems } from "./validation";
 import { type Clip, linkProblem, type Point } from "./graph";
 import { STEP_MIME } from "./palette";
 import { NoteNodeView } from "./note-node";
@@ -39,6 +40,9 @@ let clipboard: Clip | null = null;
 /** Empty catalog, while it loads. */
 const NO_CATALOG: ReadonlyMap<string, CatalogEntry> = new Map();
 
+/** No problems: the default while nothing has been checked. */
+const NO_PROBLEMS: ReadonlyMap<string, StepProblems> = new Map();
+
 /**
  * The graph of one definition, editable: drag steps, connect their handles,
  * select (click, Shift+drag a box), delete (Backspace/Delete), copy/paste
@@ -47,8 +51,17 @@ const NO_CATALOG: ReadonlyMap<string, CatalogEntry> = new Map();
  * under the steps and move, select and delete like them. Must sit inside a
  * `ReactFlowProvider`. Light/dark follows the page theme (the `dark` class
  * on `<html>`), and colours come from the theme tokens (`canvas.css`).
+ * `problems` (the engine's, by step id) are badged on their steps.
  */
-export function Canvas({ store, label }: { store: CanvasStore; label: string }) {
+export function Canvas({
+  store,
+  label,
+  problems = NO_PROBLEMS,
+}: {
+  store: CanvasStore;
+  label: string;
+  problems?: ReadonlyMap<string, StepProblems>;
+}) {
   const { graph, ...view } = useStore(
     store,
     useShallow((s) => ({
@@ -63,8 +76,8 @@ export function Canvas({ store, label }: { store: CanvasStore; label: string }) 
   const { data: catalog } = useQuery(catalogQuery(graph.kind));
   const byType = useMemo(() => (catalog ? new Map(catalog.map((e) => [e.type, e])) : NO_CATALOG), [catalog]);
   const nodes = useMemo<CanvasNode[]>(
-    () => [...toNoteNodes(graph, view, (i, text) => store.getState().noteText(i, text)), ...toNodes(graph, view, byType)],
-    [graph, view, byType, store],
+    () => [...toNoteNodes(graph, view, (i, text) => store.getState().noteText(i, text)), ...toNodes(graph, view, byType, problems)],
+    [graph, view, byType, store, problems],
   );
   const edges = useMemo(() => toEdges(graph, view), [graph, view]);
   const { screenToFlowPosition } = useReactFlow();

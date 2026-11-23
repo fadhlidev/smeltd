@@ -36,11 +36,17 @@ export const NODES: CatalogEntry[] = [
   entry("log_rows", "Output", { icon: "not-a-lucide-icon" }),
 ];
 
-/** Serves {@link NODES} at `GET /nodes` and `tasks` at `GET /tasks`. */
+/**
+ * Serves {@link NODES} at `GET /nodes`, `tasks` at `GET /tasks`, and a
+ * clean check at `POST /validate` (the editor checks every text it holds),
+ * and no connections at `GET /connections` (the properties panel lists them).
+ */
 export function serveCatalog(tasks: CatalogEntry[] = [entry("run_pipeline", "General", { kind: "task" })]) {
   server.use(
     http.get(`${API}/nodes`, () => HttpResponse.json(NODES)),
     http.get(`${API}/tasks`, () => HttpResponse.json(tasks)),
+    http.post(`${API}/validate`, () => HttpResponse.json({ valid: true, name: "hello", issues: [] })),
+    http.get(`${API}/connections`, () => HttpResponse.json({ connections: [] })),
   );
 }
 

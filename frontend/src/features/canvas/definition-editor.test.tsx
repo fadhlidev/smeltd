@@ -87,6 +87,32 @@ describe("DefinitionEditor", () => {
     expect(container.querySelector(".react-flow__edge")).toHaveTextContent("✕ error");
   });
 
+  it("badges each step with the engine's problems, and clears them once fixed", async () => {
+    open();
+    server.use(
+      http.post(`${API}/validate`, async ({ request }) => {
+        const text = await request.text();
+        const issues = text.includes("filter_rows")
+          ? []
+          : [
+              { severity: "error", summary: "Unknown node type.", detail: "no `log_rows`", location: { step: "log" } },
+              { severity: "warning", summary: "Never read.", location: { step: "gen" } },
+              { severity: "error", summary: "No name.", location: { line: 1 } },
+            ];
+        return HttpResponse.json({ valid: issues.length === 0, issues });
+      }),
+    );
+    const log = await screen.findByRole("group", { name: "log (log_rows)" });
+    const error = await within(log).findByRole("status");
+    expect(error).toHaveAccessibleName("1 error: Unknown node type.: no `log_rows`");
+    expect(error).toHaveTextContent("1");
+    expect(within(screen.getByRole("group", { name: "gen (generate_rows)" })).getByRole("status")).toHaveAccessibleName(
+      "1 warning: Never read.",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "filter_rows" }));
+    await waitFor(() => expect(within(log).queryByRole("status")).not.toBeInTheDocument());
+  });
+
   it("adds a picked type, undoes and redoes it", async () => {
     const user = userEvent.setup();
     open();

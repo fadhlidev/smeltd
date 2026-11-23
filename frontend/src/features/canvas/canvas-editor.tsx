@@ -3,7 +3,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ReactFlowProvider, useReactFlow } from "@xyflow/react";
 import { FileCode2, Network, Redo2, Save, StickyNote, Undo2 } from "lucide-react";
-import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useStore } from "zustand";
 
@@ -18,6 +18,7 @@ import { type CanvasStore, createCanvasStore, isDirty, reloadCanvas } from "./ca
 import { type Graph, type Point, positionOf } from "./graph";
 import { Palette } from "./palette";
 import { PropertiesPanel } from "./properties-panel";
+import { problemsByStep, useValidation } from "./validation";
 import { YamlPane } from "./yaml-pane";
 import { writeGraph } from "./yaml-model";
 
@@ -55,13 +56,20 @@ export function CanvasEditor({ path, file, graph }: { path: string; file: FileCo
 /**
  * The editor inside the canvas provider (it needs the viewport to place
  * steps): palette, canvas, the YAML pane when open, and the selected
- * step's properties.
+ * step's properties. The engine checks the text the file would hold now
+ * (debounced) and the canvas badges each step's problems.
  */
 function EditorBody({ path, store, save }: { path: string; store: CanvasStore; save: ReturnType<typeof useSave> }) {
   const [showYaml, setShowYaml] = useState(false);
   const box = useRef<HTMLDivElement | null>(null);
   const { screenToFlowPosition } = useReactFlow();
   const kind = useStore(store, (s) => s.graph.kind);
+  const source = useStore(store, (s) => s.source);
+  const graph = useStore(store, (s) => s.graph);
+  // The text the file would hold now: canvas edits reach `source` only on save.
+  const text = useMemo(() => writeGraph(source, graph), [source, graph]);
+  const validation = useValidation(text);
+  const problems = useMemo(() => problemsByStep(validation), [validation]);
   return (
     <div className="flex h-full min-h-0 flex-col">
       <Toolbar path={path} store={store} saving={save.isPending} onSave={() => save.mutate()} showYaml={showYaml} onToggleYaml={() => setShowYaml((v) => !v)} />
@@ -70,7 +78,7 @@ function EditorBody({ path, store, save }: { path: string; store: CanvasStore; s
           <Palette kind={kind} onPick={(type) => store.getState().add(type, middleOf(box.current, screenToFlowPosition))} />
         </aside>
         <div ref={box} className="min-h-0 min-w-0 flex-1">
-          <Canvas store={store} label={`Canvas of ${path}`} />
+          <Canvas store={store} label={`Canvas of ${path}`} problems={problems} />
         </div>
         {showYaml && <YamlPane path={path} store={store} />}
         <PropertiesPanel store={store} />

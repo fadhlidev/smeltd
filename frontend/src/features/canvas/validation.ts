@@ -53,3 +53,33 @@ export function problemsOf(validation: Validation | undefined): Problem[] {
   }));
 }
 
+
+/** What the canvas badges on one step: its problem count by severity, and their summaries. */
+export type StepProblems = {
+  /** Errors: the definition can't run until they are fixed. */
+  errors: number;
+  /** Warnings: the definition runs, but something looks off. */
+  warnings: number;
+  /** One line per problem (summary, then detail when there is one), errors first. */
+  messages: string[];
+};
+
+/**
+ * The problems of `validation` grouped by the step they name
+ * (`location.step`); problems about the file as a whole are left to the
+ * YAML pane. Steps without problems are absent.
+ */
+export function problemsByStep(validation: Validation | undefined): ReadonlyMap<string, StepProblems> {
+  const out = new Map<string, StepProblems>();
+  const ordered = [...(validation?.issues ?? [])].sort((a, b) => Number(a.severity !== "error") - Number(b.severity !== "error"));
+  for (const d of ordered) {
+    const step = d.location?.step;
+    if (!step) continue;
+    const at = out.get(step) ?? { errors: 0, warnings: 0, messages: [] };
+    if (d.severity === "error") at.errors += 1;
+    else at.warnings += 1;
+    at.messages.push(d.detail ? `${d.summary}: ${d.detail}` : d.summary);
+    out.set(step, at);
+  }
+  return out;
+}

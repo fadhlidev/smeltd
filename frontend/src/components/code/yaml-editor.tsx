@@ -8,8 +8,8 @@
  */
 import { yaml } from "@codemirror/lang-yaml";
 import { type Diagnostic, lintGutter, setDiagnostics } from "@codemirror/lint";
-import CodeMirror, { EditorView, type ReactCodeMirrorRef, type Text } from "@uiw/react-codemirror";
-import { useEffect, useMemo, useRef } from "react";
+import CodeMirror, { EditorView, type Text } from "@uiw/react-codemirror";
+import { useEffect, useMemo, useState } from "react";
 
 import { editorTheme } from "./editor-theme";
 
@@ -45,20 +45,23 @@ export type YamlEditorProps = {
 /** No problems: one shared empty list, so the effect below doesn't rerun for nothing. */
 const NONE: readonly Problem[] = [];
 
-/** The editor; `problems` are re-marked whenever they or the text change. */
+/**
+ * The editor; `problems` are re-marked whenever they, the text, or the view
+ * change. The view is kept in state (not a ref) because CodeMirror creates
+ * it after the first render: problems known up front must wait for it.
+ */
 export function YamlEditor({ value, onChange, problems = NONE, label }: YamlEditorProps) {
-  const ref = useRef<ReactCodeMirrorRef>(null);
+  const [view, setView] = useState<EditorView | null>(null);
   const extensions = useMemo(
     () => [yaml(), lintGutter(), EditorView.contentAttributes.of({ "aria-label": label }), ...editorTheme],
     [label],
   );
   useEffect(() => {
-    const view = ref.current?.view;
     if (view) view.dispatch(setDiagnostics(view.state, toDiagnostics(view.state.doc, problems)));
-  }, [problems, value]);
+  }, [view, problems, value]);
   return (
     <CodeMirror
-      ref={ref}
+      onCreateEditor={setView}
       className="h-full min-h-0 text-xs"
       height="100%"
       value={value}

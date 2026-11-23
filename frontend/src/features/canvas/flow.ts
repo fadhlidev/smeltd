@@ -6,6 +6,7 @@
 import type { Connection, Edge, Node } from "@xyflow/react";
 
 import { noteId, type Size } from "./canvas-store";
+import type { StepProblems } from "./validation";
 import type { CatalogEntry } from "./catalog";
 import { type Graph, type GraphKind, type GraphLink, linkKey, type Point, positionOf } from "./graph";
 import {
@@ -33,6 +34,8 @@ export type StepData = {
   copies: number;
   /** Name of the failure output: `error` (pipeline) or `on failure` (workflow). */
   failure: string;
+  /** The engine's problems with this step, badged on it; `null` when it has none. */
+  problems: StepProblems | null;
 };
 
 /** A drawn step. */
@@ -77,9 +80,15 @@ function union(declared: readonly string[], used: Iterable<string | null>): stri
  * The steps as xyflow nodes: placed (mid-drag position first), selected and
  * measured. Connection points are the catalog's plus any the file's links
  * already use (ports that depend on config, like switch cases), so every
- * link has both ends to attach to.
+ * link has both ends to attach to. `problems` (by step id) are badged on
+ * their step.
  */
-export function toNodes(graph: Graph, view: View, catalog: ReadonlyMap<string, CatalogEntry>): StepNode[] {
+export function toNodes(
+  graph: Graph,
+  view: View,
+  catalog: ReadonlyMap<string, CatalogEntry>,
+  problems: ReadonlyMap<string, StepProblems> = new Map(),
+): StepNode[] {
   const selected = new Set(view.selectedSteps);
   return graph.steps.map((s) => {
     const info = catalog.get(s.type) ?? null;
@@ -96,6 +105,7 @@ export function toNodes(graph: Graph, view: View, catalog: ReadonlyMap<string, C
         inputs: union(info?.inputs ?? [], into),
         copies: copiesOf(s),
         failure: graph.kind === "Pipeline" ? "error" : "on failure",
+        problems: problems.get(s.id) ?? null,
       },
       selected: selected.has(s.id),
       measured: view.measured[s.id],

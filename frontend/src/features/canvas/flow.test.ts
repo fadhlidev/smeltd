@@ -53,6 +53,10 @@ describe("toNodes", () => {
     expect(lk.data.inputs).toEqual(["lookup", "side"]);
     const custom = { ...GRAPH, links: [{ from: "filter", to: "log", port: "custom", input: null, rest: {} }] };
     expect(toNodes(custom, VIEW, BY_TYPE)[1].data.ports).toEqual(["true", "false", "custom"]);
+    expect(toNodes(GRAPH, VIEW, BY_TYPE).every((n) => n.data.problems === null)).toBe(true);
+    const problems = { errors: 1, warnings: 0, messages: ["Bad."] };
+    const marked = toNodes(GRAPH, VIEW, BY_TYPE, new Map([["filter", problems]]));
+    expect(marked.map((n) => n.data.problems)).toEqual([null, problems, null, null]);
   });
 
   it("carries copies and names the failure output per kind", () => {

@@ -1,12 +1,13 @@
 "use client";
 
 import { Handle, type NodeProps, Position } from "@xyflow/react";
-import { Box } from "lucide-react";
+import { Box, CircleAlert, TriangleAlert } from "lucide-react";
 import { DynamicIcon, type IconName, iconNames } from "lucide-react/dynamic";
 
 import { Badge } from "@/components/ui/badge";
 
 import type { StepNode } from "./flow";
+import type { StepProblems } from "./validation";
 import { ERROR_HANDLE } from "./link-style";
 
 /** Names lucide knows; catalog icons outside it fall back to a plain box. */
@@ -28,7 +29,8 @@ function spread(i: number, n: number): string {
  * Inputs sit on the left (main first, then named info inputs), outputs on
  * the right (one main output, or one per named port), and the failure
  * output (rejected records, or a failed task) at the bottom. More than one
- * copy shows an `xN` badge.
+ * copy shows an `xN` badge, and the engine's problems with the step as a
+ * badge with their count (errors red, warnings only muted).
  */
 export function StepNodeView({ id, data, selected }: NodeProps<StepNode>) {
   const targets: (string | null)[] = [null, ...data.inputs];
@@ -56,6 +58,7 @@ export function StepNodeView({ id, data, selected }: NodeProps<StepNode>) {
           x{data.copies}
         </Badge>
       )}
+      {data.problems && <ProblemBadge problems={data.problems} />}
       {targets.map((name, i) => (
         <Handle
           key={`in:${name ?? ""}`}
@@ -87,5 +90,29 @@ export function StepNodeView({ id, data, selected }: NodeProps<StepNode>) {
         aria-label={`${id} ${data.failure}`}
       />
     </div>
+  );
+}
+
+/**
+ * The count of the engine's problems with a step, top-left of it: errors
+ * in the destructive colour, warnings only in the muted one. Hovering shows
+ * every message; screen readers get the count and the messages as the label.
+ */
+function ProblemBadge({ problems }: { problems: StepProblems }) {
+  const errors = problems.errors > 0;
+  const count = errors ? problems.errors : problems.warnings;
+  const what = errors ? `${count} error${count === 1 ? "" : "s"}` : `${count} warning${count === 1 ? "" : "s"}`;
+  const text = problems.messages.join("\n");
+  return (
+    <Badge
+      variant={errors ? "destructive" : "outline"}
+      className="absolute -top-2 -left-2 h-4 gap-0.5 bg-card px-1 text-[10px]"
+      role="status"
+      aria-label={`${what}: ${text}`}
+      title={text}
+    >
+      {errors ? <CircleAlert aria-hidden /> : <TriangleAlert aria-hidden />}
+      {count}
+    </Badge>
   );
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { problemsOf, validationQuery } from "./validation";
+import { problemsByStep, problemsOf, validationQuery } from "./validation";
 
 describe("problemsOf", () => {
   it("turns each issue into a mark, detail after the summary", () => {
@@ -29,5 +29,29 @@ describe("validationQuery", () => {
     const q = validationQuery("kind: Pipeline");
     expect(q.queryKey).toEqual(["smeltd", "validation", "kind: Pipeline"]);
     expect(q.staleTime).toBe(Infinity);
+  });
+});
+
+describe("problemsByStep", () => {
+  it("groups by step, errors first, leaving file-wide problems out", () => {
+    const by = problemsByStep({
+      valid: false,
+      name: "p",
+      issues: [
+        { severity: "warning", summary: "Odd.", location: { step: "a" } },
+        { severity: "error", summary: "Bad.", detail: "why", location: { line: 3, step: "a" } },
+        { severity: "warning", summary: "Hm.", location: { step: "b" } },
+        { severity: "error", summary: "File.", location: { line: 1 } },
+        { severity: "error", summary: "Nowhere." },
+      ],
+    });
+    expect([...by.keys()].sort()).toEqual(["a", "b"]);
+    expect(by.get("a")).toEqual({ errors: 1, warnings: 1, messages: ["Bad.: why", "Odd."] });
+    expect(by.get("b")).toEqual({ errors: 0, warnings: 1, messages: ["Hm."] });
+  });
+
+  it("is empty before the first answer and for a clean file", () => {
+    expect(problemsByStep(undefined).size).toBe(0);
+    expect(problemsByStep({ valid: true, issues: [] }).size).toBe(0);
   });
 });
