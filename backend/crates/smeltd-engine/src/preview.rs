@@ -128,6 +128,7 @@ pub async fn preview(
         &ready.vars,
         &stop,
         &crate::observe::Quiet,
+        None,
     )
     .await?;
     steps.pop(); // the tap

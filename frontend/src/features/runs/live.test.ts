@@ -12,6 +12,7 @@ import {
   type RunEvent,
   type StepReport,
   stepMetrics,
+  withPause,
 } from "./live";
 
 /** A finished step report with overrides. */
@@ -72,10 +73,13 @@ describe("applyEvent", () => {
     expect(live.missed).toBe(5);
   });
 
-  it("changes nothing on done", () => {
+  it("changes nothing on done, paused or resumed", () => {
     const live = fold([{ type: "step_started", id: "a" }]);
     const done = { type: "done", run_id: "r", status: "succeeded", name: "p", kind: "pipeline", started_at: "t", steps: [] } as RunEvent;
     expect(applyEvent(live, done)).toBe(live);
+    expect(applyEvent(live, { type: "paused", step: "a", matched: 1, columns: [], records: [] })).toBe(live);
+    expect(applyEvent(live, { type: "resumed" })).toBe(live);
+    expect(parseEvent('{"type":"resumed"}')).toEqual({ type: "resumed" });
   });
 
   it("keeps only the latest log lines", () => {
@@ -84,6 +88,23 @@ describe("applyEvent", () => {
     expect(live.logs).toHaveLength(LOG_KEEP);
     expect(live.logs[0].message).toBe("5");
     expect(live.logs.at(-1)?.message).toBe(`${LOG_KEEP + 4}`);
+  });
+});
+
+describe("withPause", () => {
+  const run = { run_id: "r", status: "running", name: "p", kind: "pipeline", started_at: "t", steps: [] };
+  const pause = { step: "a", matched: 2, columns: [], records: [] };
+
+  it("pauses a running run and lets it go on", () => {
+    const paused = withPause(run, pause);
+    expect(paused).toEqual({ ...run, status: "paused", paused: pause });
+    expect(withPause(paused, null)).toEqual(run);
+  });
+
+  it("leaves a run that ended as it is", () => {
+    const ended = { ...run, status: "cancelled" };
+    expect(withPause(ended, pause)).toBe(ended);
+    expect(withPause(ended, null)).toBe(ended);
   });
 });
 

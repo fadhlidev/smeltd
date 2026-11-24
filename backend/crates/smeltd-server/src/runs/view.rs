@@ -5,6 +5,7 @@ use smeltd_engine::{RunReport, StepReport};
 
 use utoipa::ToSchema;
 
+use super::pause::Paused;
 use super::registry::{Run, RunState};
 use super::request::RunMeta;
 
@@ -18,8 +19,8 @@ pub struct Summary {
     pub name: String,
     /// `"pipeline"` or `"workflow"`.
     pub kind: String,
-    /// `queued` (waiting for a free slot), `running`, `cancelling` (stop
-    /// asked, steps still ending),
+    /// `queued` (waiting for a free slot), `running`, `paused` (held at a
+    /// breakpoint), `cancelling` (stop asked, steps still ending),
     /// `succeeded`, `failed`, `cancelled`, or `error` (the engine couldn't
     /// run it; see `error`).
     pub status: String,
@@ -51,6 +52,9 @@ pub struct Detail {
     /// Why the run failed or couldn't run, worded for the user.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// Where it is held while `paused`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub paused: Option<Paused>,
 }
 
 /// `run` as listed.
@@ -59,6 +63,7 @@ pub fn summary(run: &Run) -> Summary {
     let (status, finished_at, duration_ms) = match &state {
         RunState::Running if run.cancel.is_cancelled() => ("cancelling", None, None),
         RunState::Running if !run.running() => ("queued", None, None),
+        RunState::Running if run.paused() => ("paused", None, None),
         RunState::Running => ("running", None, None),
         RunState::Done(o) => {
             let (status, took) = match &o.report {
@@ -82,6 +87,12 @@ pub fn summary(run: &Run) -> Summary {
 
 /// `run` with its steps and problem.
 pub fn detail(run: &Run) -> Detail {
+    let summary = summary(run);
+    let paused = if summary.status == "paused" {
+        run.live.paused()
+    } else {
+        None
+    };
     let (steps, error) = match run.current() {
         RunState::Running => (Vec::new(), None),
         RunState::Done(o) => match &o.report {
@@ -90,10 +101,11 @@ pub fn detail(run: &Run) -> Detail {
         },
     };
     Detail {
-        summary: summary(run),
+        summary,
         meta: run.meta.clone(),
         steps,
         error,
+        paused,
     }
 }
 

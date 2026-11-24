@@ -71,6 +71,29 @@ describe("useRunEvents", () => {
     expect(result.current.state).toBe("closed");
   });
 
+  it("marks the run detail paused and running again", async () => {
+    server.use(config("http://smeltd.test:8080"));
+    const { client } = follow("r1");
+    const socket = await opened();
+    const run = { run_id: "r1", status: "running", name: "p", kind: "pipeline", started_at: "t", steps: [] };
+    client.setQueryData(smeltdKeys.run("r1"), run);
+    act(() => {
+      socket.open();
+      socket.receive('{"type":"paused","step":"gen","matched":1,"columns":[],"records":[{"a":1}]}');
+    });
+    expect(client.getQueryData(smeltdKeys.run("r1"))).toMatchObject({ status: "paused", paused: { step: "gen", records: [{ a: 1 }] } });
+    act(() => socket.receive('{"type":"resumed"}'));
+    expect(client.getQueryData(smeltdKeys.run("r1"))).toEqual(run);
+  });
+
+  it("ignores a pause before the run detail is known", async () => {
+    server.use(config("http://smeltd.test:8080"));
+    const { client } = follow("r1");
+    const socket = await opened();
+    act(() => socket.receive('{"type":"paused","step":"gen","matched":1,"columns":[],"records":[]}'));
+    expect(client.getQueryData(smeltdKeys.run("r1"))).toBeUndefined();
+  });
+
   it("closes the socket when the run changes or the view goes, and opens one for the new run", async () => {
     server.use(config("http://smeltd.test:8080"));
     const { result, rerender, unmount } = follow("r1");

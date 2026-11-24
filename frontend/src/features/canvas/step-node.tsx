@@ -1,17 +1,17 @@
 "use client";
 
 import { Handle, type NodeProps, Position } from "@xyflow/react";
-import { Box, CircleAlert, TriangleAlert } from "lucide-react";
+import { Box, CircleAlert, CirclePause, TriangleAlert } from "lucide-react";
 import { DynamicIcon, type IconName, iconNames } from "lucide-react/dynamic";
 
 import { Badge } from "@/components/ui/badge";
-import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "@/components/ui/context-menu";
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "@/components/ui/context-menu";
 import type { StepMetrics } from "@/features/runs";
 
 import type { StepNode } from "./flow";
 import type { StepProblems } from "./validation";
 import { ERROR_HANDLE } from "./link-style";
-import { useStepActions } from "./step-actions";
+import { type StepActions, useStepActions } from "./step-actions";
 
 /** Names lucide knows; catalog icons outside it fall back to a plain box. */
 const ICONS = new Set<string>(iconNames);
@@ -34,27 +34,35 @@ function spread(i: number, n: number): string {
  * output (rejected records, or a failed task) at the bottom. More than one
  * copy shows an `xN` badge, and the engine's problems with the step as a
  * badge with their count (errors red, warnings only muted). After a run,
- * its counters sit under the step. Right-click offers the editor's step
- * actions (see {@link StepMenu}).
+ * its counters sit under the step, and a breakpoint shows as a mark on
+ * its bottom-left. Right-click offers the editor's step actions (see
+ * {@link StepMenu}).
  */
 export function StepNodeView(props: NodeProps<StepNode>) {
-  const { preview } = useStepActions();
+  const actions = useStepActions();
   const box = <StepBox id={props.id} data={props.data} selected={props.selected} />;
-  if (!preview) return box;
+  if (!actions.preview && !actions.breakpoint) return box;
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>{box}</ContextMenuTrigger>
-      <StepMenu id={props.id} preview={preview} />
+      <StepMenu id={props.id} actions={actions} hasBreakpoint={props.data.breakpoint !== null} />
     </ContextMenu>
   );
 }
 
-/** The context menu of step `id`: preview what it sends or rejects. */
-function StepMenu({ id, preview }: { id: string; preview: NonNullable<ReturnType<typeof useStepActions>["preview"]> }) {
+/** Props of {@link StepMenu}. */
+type StepMenuProps = { id: string; actions: StepActions; hasBreakpoint: boolean };
+
+/** The context menu of step `id`: preview what it sends or rejects, set or edit its breakpoint. */
+function StepMenu({ id, actions: { preview, breakpoint }, hasBreakpoint }: StepMenuProps) {
   return (
     <ContextMenuContent aria-label={`Actions of ${id}`}>
-      <ContextMenuItem onSelect={() => preview(id, false)}>Preview records</ContextMenuItem>
-      <ContextMenuItem onSelect={() => preview(id, true)}>Preview rejected records</ContextMenuItem>
+      {preview && <ContextMenuItem onSelect={() => preview(id, false)}>Preview records</ContextMenuItem>}
+      {preview && <ContextMenuItem onSelect={() => preview(id, true)}>Preview rejected records</ContextMenuItem>}
+      {preview && breakpoint && <ContextMenuSeparator />}
+      {breakpoint && (
+        <ContextMenuItem onSelect={() => breakpoint(id)}>{hasBreakpoint ? "Edit breakpoint…" : "Add breakpoint…"}</ContextMenuItem>
+      )}
     </ContextMenuContent>
   );
 }
@@ -92,6 +100,7 @@ function StepBox({ id, data, selected, ...trigger }: StepBoxProps) {
       )}
       {data.problems && <ProblemBadge problems={data.problems} />}
       {data.metrics && <MetricsStrip metrics={data.metrics} />}
+      {data.breakpoint && <BreakpointMark id={id} condition={data.breakpoint} />}
       {targets.map((name, i) => (
         <Handle
           key={`in:${name ?? ""}`}
@@ -147,6 +156,16 @@ function ProblemBadge({ problems }: { problems: StepProblems }) {
       {errors ? <CircleAlert aria-hidden /> : <TriangleAlert aria-hidden />}
       {count}
     </Badge>
+  );
+}
+
+/** The mark of a step's breakpoint, bottom-left of it; the condition is its tooltip and label. */
+function BreakpointMark({ id, condition }: { id: string; condition: string }) {
+  const label = `Breakpoint on ${id}: ${condition}`;
+  return (
+    <span role="img" aria-label={label} title={label} className="absolute -bottom-2 -left-2 rounded-full bg-card text-destructive">
+      <CirclePause aria-hidden className="size-4" />
+    </span>
   );
 }
 

@@ -6,8 +6,8 @@ import { create } from "zustand";
 
 import type { PreviewRequest } from "./preview";
 
-/** Tabs of the run panel. */
-export type PanelTab = "logs" | "preview";
+/** Tabs of the run panel; `paused` shows only while the run is held at a breakpoint. */
+export type PanelTab = "logs" | "preview" | "paused";
 
 /** Run panel state. */
 export type PanelState = {

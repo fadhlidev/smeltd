@@ -7,6 +7,7 @@ use std::sync::Arc;
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use smeltd_engine::debug::{Breakpoint, Debugger};
 use smeltd_engine::secrets::{Secrets, StoreLocation};
 use smeltd_engine::{Ready, Registry, RunContext};
 use smeltd_spec::Definition;
@@ -43,6 +44,13 @@ pub struct RunRequest {
     #[serde(default)]
     #[schema(value_type = Option<String>, example = "5m")]
     pub timeout: Option<Span>,
+    /// Pause the run when a pipeline node is about to send records matching
+    /// a condition, at most one per node: `[{ "step": "adults", "condition":
+    /// { "field": "age", "op": "gt", "value": 100 } }]`. The run then shows
+    /// as `paused` until `POST /runs/{id}/resume`.
+    #[serde(default)]
+    #[schema(value_type = Vec<Object>)]
+    pub breakpoints: Vec<Breakpoint>,
 }
 
 /// What a run was asked with, kept in its history so it can be read
@@ -77,6 +85,8 @@ pub struct Prepared {
     pub meta: RunMeta,
     /// The definition's YAML as it was when the run started.
     pub src: String,
+    /// Where the run pauses, when it was given breakpoints.
+    pub debug: Option<Arc<Debugger>>,
 }
 
 /// A request's definition, parsed but not yet checked, with its values.
@@ -222,7 +232,7 @@ pub async fn load(
 ///
 /// # Errors
 /// Those of [`load`], plus 422 with every issue (and its line) when the
-/// definition or a parameter is wrong.
+/// definition, a parameter or a breakpoint is wrong.
 pub async fn prepare(
     req: &RunRequest,
     files: &Arc<Files>,
@@ -236,6 +246,11 @@ pub async fn prepare(
         src,
     } = load(req, files, secrets, project).await?;
     let ready = Ready::new(&registry, &def, &ctx).map_err(|e| with_lines(e, &src))?;
+    let debug = if req.breakpoints.is_empty() {
+        None
+    } else {
+        Some(Arc::new(ready.debugger(&req.breakpoints)?))
+    };
     let meta = RunMeta {
         path: req.path.clone(),
         env: req.env.clone(),
@@ -248,5 +263,6 @@ pub async fn prepare(
         registry,
         meta,
         src,
+        debug,
     })
 }

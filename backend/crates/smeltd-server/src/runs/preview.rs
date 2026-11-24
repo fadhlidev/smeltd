@@ -57,7 +57,7 @@ pub struct PreviewBody {
 }
 
 /// One field of the previewed records.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct Column {
     /// Field name.
     pub name: String,
@@ -108,6 +108,7 @@ pub async fn preview(
         params: body.params,
         env: body.env,
         timeout: None,
+        breakpoints: Vec::new(),
     };
     let Loaded {
         def,
@@ -141,7 +142,7 @@ pub async fn preview(
 }
 
 /// The fields of `batches` (all share one schema).
-fn columns(batches: &[RecordBatch]) -> Vec<Column> {
+pub(super) fn columns(batches: &[RecordBatch]) -> Vec<Column> {
     batches.first().map_or_else(Vec::new, |b| {
         b.schema()
             .fields()
@@ -160,7 +161,7 @@ fn columns(batches: &[RecordBatch]) -> Vec<Column> {
 ///
 /// # Errors
 /// 500 when a value can't be encoded.
-fn records(batches: &[RecordBatch]) -> Result<Vec<Value>, ApiError> {
+pub(super) fn records(batches: &[RecordBatch]) -> Result<Vec<Value>, ApiError> {
     let encode = || -> Result<Vec<Value>, Box<dyn std::error::Error>> {
         let mut w = arrow_json::WriterBuilder::new()
             .with_explicit_nulls(true)

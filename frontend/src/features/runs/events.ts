@@ -4,7 +4,8 @@
  * Follows a run over its events socket (`WS /runs/{id}/events`), straight
  * to the backend at the public API URL from `/api/config` (the proxy can't
  * carry a WebSocket). Events go into the query cache: the folded
- * {@link LiveRun} under `runLive(id)`, and `done` as the run detail.
+ * {@link LiveRun} under `runLive(id)`, `done` as the run detail, and
+ * `paused`/`resumed` as its status.
  * Without a public URL, or once the socket fails, the run detail is polled.
  */
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -13,7 +14,7 @@ import { useEffect, useState } from "react";
 import { http } from "@/lib/smeltd/http";
 import { smeltdKeys } from "@/lib/smeltd/query-keys";
 
-import { applyEvent, EMPTY_LIVE, type LiveRun, parseEvent, payload } from "./live";
+import { applyEvent, type DoneDetail, EMPTY_LIVE, type LiveRun, parseEvent, payload, withPause } from "./live";
 
 /** Studio's runtime settings. */
 export type StudioConfig = { public_api_url: string | null };
@@ -60,6 +61,11 @@ export function useRunEvents(id: string | undefined): SocketState {
       if (!event) return;
       if (event.type === "done") {
         client.setQueryData(smeltdKeys.run(id), payload(event));
+        return;
+      }
+      if (event.type === "paused" || event.type === "resumed") {
+        const pause = event.type === "paused" ? payload(event) : null;
+        client.setQueryData<DoneDetail>(smeltdKeys.run(id), (run) => run && withPause(run, pause));
         return;
       }
       client.setQueryData<LiveRun>(key, (live) => applyEvent(live ?? EMPTY_LIVE, event));

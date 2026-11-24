@@ -15,7 +15,7 @@ import { mockCanvasLayout, PIPELINE, serveCatalog } from "./test-utils";
 startMswServer();
 beforeAll(mockCanvasLayout);
 beforeEach(() => {
-  useRunStore.setState({ settings: {}, lastRun: {} });
+  useRunStore.setState({ settings: {}, lastRun: {}, breakpoints: {} });
   usePanelStore.setState({ open: false, tab: "logs", previews: {} });
 });
 
@@ -76,6 +76,33 @@ describe("step context menu", () => {
     expect(await screen.findByText("Set N in the run settings first.")).toBeInTheDocument();
     expect(usePanelStore.getState().open).toBe(false);
     await waitFor(() => expect(asked).toEqual([]));
+  });
+
+  it("adds a breakpoint from the menu, marks the step, and sends it with the next run", async () => {
+    const started: unknown[] = [];
+    server.use(
+      http.post(`${API}/runs`, async ({ request }) => {
+        started.push(await request.json());
+        return HttpResponse.json({ run_id: "r1", status: "running", name: "p", kind: "pipeline", started_at: "t" }, { status: 202 });
+      }),
+      http.get(`${API}/runs/r1`, () => HttpResponse.json({ run_id: "r1", status: "succeeded", name: "p", kind: "pipeline", started_at: "t", steps: [] })),
+      http.get("/api/config", () => HttpResponse.json({ public_api_url: null })),
+    );
+    open(PIPELINE);
+    await rightClick("gen (generate_rows)", "gen");
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Add breakpoint…" }));
+    await userEvent.type(await screen.findByLabelText("Field"), "n");
+    await userEvent.selectOptions(screen.getByLabelText("Test"), "ge");
+    await userEvent.type(screen.getByLabelText("Value"), "2");
+    await userEvent.click(screen.getByRole("button", { name: "Set breakpoint" }));
+    expect(await screen.findByRole("img", { name: "Breakpoint on gen: n ≥ 2" })).toBeInTheDocument();
+    await rightClick("gen (generate_rows)", "gen");
+    expect(await screen.findByRole("menuitem", { name: "Edit breakpoint…" })).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(screen.getByRole("button", { name: "Run" }));
+    await waitFor(() =>
+      expect(started).toEqual([expect.objectContaining({ breakpoints: [{ step: "gen", condition: { field: "n", op: "ge", value: 2 } }] })]),
+    );
   });
 
   it("offers no menu on a workflow's tasks", async () => {

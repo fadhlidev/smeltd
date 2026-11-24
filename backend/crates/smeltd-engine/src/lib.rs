@@ -1,7 +1,7 @@
 //! Execution engine, shared by the CLI (`smeltd run`) and the server
 //! (`POST /api/v1/runs`) so both paths always produce identical results.
 //!
-//! Module layout: [`condition`] evaluates record conditions, [`registry`] lists the node and task types and their configs,
+//! Module layout: [`condition`] evaluates record conditions, [`debug`] pauses runs at breakpoints, [`registry`] lists the node and task types and their configs,
 //! [`nodes`] and [`tasks`] hold the built-in types, [`pipeline`] runs
 //! pipelines, [`preview`] shows the records one node sends, [`report`] defines the run outcome types, [`vars`] gives
 //! `${...}` references their values, and this file holds the entry point.
@@ -9,6 +9,7 @@
 pub mod condition;
 pub mod connections;
 mod deadline;
+pub mod debug;
 pub mod dialect;
 pub mod nodes;
 pub mod observe;
@@ -128,6 +129,22 @@ impl Ready {
         cancel: &CancellationToken,
         obs: &dyn observe::Observer,
     ) -> Result<RunReport> {
+        self.run_debugged(registry, ctx, cancel, obs, None).await
+    }
+
+    /// [`Ready::run_observed`] pausing at the breakpoints of `debug` (see
+    /// [`debug::Debugger`], built with [`Ready::debugger`]).
+    ///
+    /// # Errors
+    /// As [`Ready::run`].
+    pub async fn run_debugged(
+        &self,
+        registry: &Registry,
+        ctx: &RunContext,
+        cancel: &CancellationToken,
+        obs: &dyn observe::Observer,
+        debug: Option<&Arc<debug::Debugger>>,
+    ) -> Result<RunReport> {
         let ready = &self.0;
         let obs = &observe::Masked { inner: obs, ready };
         let def = &ready.def;
@@ -141,7 +158,8 @@ impl Ready {
                 Definition::Pipeline(p) => {
                     let result = Arc::default();
                     let steps =
-                        run_pipeline(registry, p, ready, &result, &deadline.token, obs).await?;
+                        run_pipeline(registry, p, ready, &result, &deadline.token, obs, debug)
+                            .await?;
                     let status = RunReport::status_of(&steps);
                     (steps, status)
                 }
@@ -212,8 +230,8 @@ pub(crate) fn prepare(
 }
 
 /// Runs a prepared pipeline with `result` as its result side and logs every
-/// node; problems have secret values hidden. Also used by the
-/// `run_pipeline` task.
+/// node; problems have secret values hidden. With `debug`, nodes pause at
+/// its breakpoints. Also used by the `run_pipeline` task (no breakpoints).
 ///
 /// # Errors
 /// [`Error::InvalidDefinition`] if a node can't be built.
@@ -224,8 +242,9 @@ pub(crate) async fn run_pipeline(
     result: &Arc<result::ResultIo>,
     cancel: &CancellationToken,
     obs: &dyn observe::Observer,
+    debug: Option<&Arc<debug::Debugger>>,
 ) -> Result<Vec<StepReport>> {
-    let mut steps = pipeline::execute(registry, p, result, &ready.vars, cancel, obs).await?;
+    let mut steps = pipeline::execute(registry, p, result, &ready.vars, cancel, obs, debug).await?;
     for e in steps.iter_mut().filter_map(|s| s.error.as_mut()) {
         ready.hide_diagnostic(e);
     }

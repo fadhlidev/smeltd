@@ -9,6 +9,7 @@ use async_channel::{Receiver, Sender};
 use smeltd_core::Diagnostic;
 use smeltd_spec::Movement;
 
+use crate::debug::Watchpoint;
 use crate::result::ResultIo;
 use crate::vars::RunVars;
 
@@ -171,6 +172,8 @@ pub struct Output {
     errors: Vec<OutLink>,
     /// Counter for `records_out`.
     stats: Arc<Stats>,
+    /// Breakpoint on this node, checked before each batch goes out.
+    watch: Option<Watchpoint>,
 }
 
 impl Output {
@@ -182,7 +185,13 @@ impl Output {
             turn: 0,
             errors: Vec::new(),
             stats,
+            watch: None,
         }
+    }
+
+    /// Pauses the run before sending records that match `watch`.
+    pub(crate) fn set_watch(&mut self, watch: Option<Watchpoint>) {
+        self.watch = watch;
     }
 
     /// Adds a link leaving from `port` (`None` = the single output).
@@ -263,6 +272,12 @@ impl Output {
         if on_port == 0 {
             // End node, or nothing linked to this port: nothing to count.
             return true;
+        }
+        // Records about to go down a link; one branch when no breakpoint.
+        if let Some(w) = &mut self.watch
+            && !w.check(port, &batch).await
+        {
+            self.watch = None;
         }
         let rows = batch.num_rows();
         let delivered = match self.movement {

@@ -17,6 +17,8 @@
 //! the reads above survive restarts; retention drops old ones.
 //! - `POST /api/v1/runs/{id}/cancel`: stops a running run (202, status
 //!   `cancelling` until its steps ended); 409 when it already finished
+//! - `POST /api/v1/runs/{id}/resume`: lets a run held at one of its
+//!   `breakpoints` go on (202); 409 when it isn't paused
 //! - `POST /api/v1/preview` `{ "path" | "definition", "node", "port"?,
 //!   "errors"?, "limit"?, "params"?, "env"? }`: the first records a
 //!   node sends, running only it and what feeds it (see [`preview`])
@@ -28,6 +30,7 @@ mod fields;
 pub mod history;
 mod live;
 mod logs;
+mod pause;
 mod preview;
 mod registry;
 mod request;
@@ -53,6 +56,7 @@ pub use fields::{FieldsAnswer, FieldsBody};
 pub use history::{History, Retention};
 pub use live::{Event, LogLine, NodeMetrics};
 pub use logs::{RunLogs, layer as log_layer};
+pub use pause::Paused;
 pub(crate) use preview::preview as preview_node;
 pub use preview::{Column, PreviewAnswer, PreviewBody};
 pub use registry::{Found, Limits, MEMORY_KEEP, Outcome, QueueFull, Run, RunState, Runs, Started};
@@ -212,12 +216,41 @@ async fn cancel_run(
     Ok((StatusCode::ACCEPTED, Json(view::summary(&run))))
 }
 
+/// `POST /runs/{id}/resume`: lets a run held at a breakpoint go on; it may
+/// pause again at the next match. A run that isn't paused is a 409
+/// `run_not_paused`.
+#[utoipa::path(post, path = "/runs/{id}/resume", tag = "runs", operation_id = "resume_run",
+    params(("id" = String, Path, description = "Run id.")),
+    responses((status = 202, body = Summary)))]
+async fn resume_run(
+    State(st): State<RunsState>,
+    Path(id): Path<String>,
+) -> Result<(StatusCode, Json<Summary>), ApiError> {
+    let run = match find(&st, &id)? {
+        Found::Live(run) => Some(run),
+        Found::Stored(_) => None,
+    };
+    let resumed = run.filter(|r| {
+        matches!(r.current(), RunState::Running) && r.debug.as_ref().is_some_and(|d| d.resume())
+    });
+    let Some(run) = resumed else {
+        let msg = format!("Run \"{id}\" isn't paused.");
+        return Err(request::api_error(
+            StatusCode::CONFLICT,
+            "run_not_paused",
+            msg,
+        ));
+    };
+    Ok((StatusCode::ACCEPTED, Json(view::summary(&run))))
+}
+
 /// Routes mounted under `/api/v1`.
 pub fn routes(state: RunsState) -> OpenApiRouter {
     OpenApiRouter::new()
         .routes(routes!(create_run, list_runs))
         .routes(routes!(get_run))
         .routes(routes!(cancel_run))
+        .routes(routes!(resume_run))
         .routes(routes!(get_logs))
         .routes(routes!(get_definition))
         .routes(routes!(preview::preview))

@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use serde::Serialize;
+use smeltd_engine::debug::{Debugger, Pause};
 use smeltd_engine::{RunReport, RunStatus};
 use tokio::sync::{Semaphore, watch};
 use tokio_util::sync::CancellationToken;
@@ -94,12 +95,19 @@ pub struct Run {
     pub state: watch::Sender<RunState>,
     /// Events for `WS /runs/{id}/events`.
     pub live: Arc<Live>,
+    /// Its breakpoints, when it was given some.
+    pub debug: Option<Arc<Debugger>>,
 }
 
 impl Run {
     /// Whether the run got a slot and its steps go (or went).
     pub fn running(&self) -> bool {
         self.waited_ms.get().is_some()
+    }
+
+    /// Whether a breakpoint holds the run now.
+    pub fn paused(&self) -> bool {
+        self.debug.as_ref().is_some_and(|d| d.paused().is_some())
     }
 
     /// The state now.
@@ -131,6 +139,19 @@ fn end(run: &Run, runs: &std::sync::Weak<Runs>, report: Result<RunReport, String
     if let Some(runs) = runs.upgrade() {
         runs.finished(run);
     }
+}
+
+/// The next pause (`Some(Some)`) or resume (`Some(None)`) of a run's
+/// breakpoints; never ready without breakpoints or once they are gone.
+async fn next_pause(
+    rx: &mut Option<watch::Receiver<Option<Arc<Pause>>>>,
+) -> Option<Option<Arc<Pause>>> {
+    if let Some(rx) = rx
+        && rx.changed().await.is_ok()
+    {
+        return Some(rx.borrow_and_update().clone());
+    }
+    std::future::pending().await
 }
 
 /// The report of `run` cancelled before it left the queue: no step ran.
@@ -321,6 +342,7 @@ impl Runs {
             registry,
             meta,
             src,
+            debug,
         } = p;
         let run = Arc::new(Run {
             id: ctx.run_id.clone(),
@@ -332,6 +354,7 @@ impl Runs {
             cancel: self.shutdown.child_token(),
             state: watch::Sender::new(RunState::Running),
             live: Arc::default(),
+            debug,
         });
         if let Some(h) = &self.history {
             match h.start(&run.id, &src, &view::detail(&run)) {
@@ -376,14 +399,20 @@ impl Runs {
                 None => None,
             };
             let _logs = logs::register(&run.id, &run.live);
-            let going = ready.run_observed(&registry, &ctx, &run.cancel, &*run.live);
+            let debug = run.debug.as_ref();
+            let going = ready.run_debugged(&registry, &ctx, &run.cancel, &*run.live, debug);
             tokio::pin!(going);
+            let mut pauses = debug.map(|d| d.subscribe());
             let mut tick = tokio::time::interval(METRICS_EVERY);
             tick.tick().await; // the first tick is immediate
             let report = loop {
                 tokio::select! {
                     report = &mut going => break report,
                     _ = tick.tick() => run.live.metrics(),
+                    Some(pause) = next_pause(&mut pauses) => {
+                        run.live.metrics();
+                        run.live.pause(pause.as_deref());
+                    }
                 }
             };
             run.live.metrics();

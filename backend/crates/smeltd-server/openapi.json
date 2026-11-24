@@ -416,6 +416,17 @@
                   "null"
                 ]
               },
+              "paused": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Paused",
+                    "description": "Where it is held while `paused`."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "steps": {
                 "description": "One entry per node or task once finished; empty while running.",
                 "items": {
@@ -799,6 +810,48 @@
         ],
         "type": "object"
       },
+      "Paused": {
+        "description": "Where a run is paused and what made it stop.",
+        "properties": {
+          "columns": {
+            "description": "Fields of the records.",
+            "items": {
+              "$ref": "#/components/schemas/Column"
+            },
+            "type": "array"
+          },
+          "matched": {
+            "description": "How many records of the batch matched the condition.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "port": {
+            "description": "Its output port, absent for its single output.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "records": {
+            "description": "The first [`SHOW_MAX`] matching records, one JSON object each.",
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "step": {
+            "description": "Node that is about to send the records.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "step",
+          "matched",
+          "columns",
+          "records"
+        ],
+        "type": "object"
+      },
       "PreviewAnswer": {
         "description": "Answer of `POST /preview`. A node failing is still a 200: `error` says\nwhy and `steps` what every node did, which is what Studio shows.",
         "properties": {
@@ -1061,6 +1114,13 @@
         "additionalProperties": false,
         "description": "What to run and with which values.",
         "properties": {
+          "breakpoints": {
+            "description": "Pause the run when a pipeline node is about to send records matching\na condition, at most one per node: `[{ \"step\": \"adults\", \"condition\":\n{ \"field\": \"age\", \"op\": \"gt\", \"value\": 100 } }]`. The run then shows\nas `paused` until `POST /runs/{id}/resume`.",
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
           "definition": {
             "description": "YAML of a definition that isn't saved, e.g. a Studio draft. Relative\nfile names in its steps start at the project folder, or at the folder\nof `path` when both are given (the draft of that file, which needn't\nexist yet; the run is recorded under `path`).",
             "type": [
@@ -1505,7 +1565,7 @@
             "type": "string"
           },
           "status": {
-            "description": "`queued` (waiting for a free slot), `running`, `cancelling` (stop\nasked, steps still ending),\n`succeeded`, `failed`, `cancelled`, or `error` (the engine couldn't\nrun it; see `error`).",
+            "description": "`queued` (waiting for a free slot), `running`, `paused` (held at a\nbreakpoint), `cancelling` (stop asked, steps still ending),\n`succeeded`, `failed`, `cancelled`, or `error` (the engine couldn't\nrun it; see `error`).",
             "type": "string"
           }
         },
@@ -3118,7 +3178,7 @@
     },
     "/api/v1/runs/{id}/events": {
       "get": {
-        "description": "WebSocket. Each text message is one JSON event with a `type`: `step_started`, `step_finished`, `metrics`, `log`, `lagged` or `done` (always last; the server then closes).",
+        "description": "WebSocket. Each text message is one JSON event with a `type`: `step_started`, `step_finished`, `metrics`, `log`, `paused` (a breakpoint holds the run; same shape as a detail's `paused`), `resumed`, `lagged` or `done` (always last; the server then closes).",
         "operationId": "run_events",
         "parameters": [
           {
@@ -3171,6 +3231,37 @@
           }
         },
         "summary": "`GET /runs/{id}/logs`: stored log lines, oldest first; `[]` when none.",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/v1/runs/{id}/resume": {
+      "post": {
+        "operationId": "resume_run",
+        "parameters": [
+          {
+            "description": "Run id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Summary"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`POST /runs/{id}/resume`: lets a run held at a breakpoint go on; it may\npause again at the next match. A run that isn't paused is a 409\n`run_not_paused`.",
         "tags": [
           "runs"
         ]

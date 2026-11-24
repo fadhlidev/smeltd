@@ -31,7 +31,8 @@ describe("RunStatus", () => {
     ["error", "Failed"],
     ["cancelled", "Stopped"],
     ["timed_out", "Timed out"],
-    ["paused", "paused"],
+    ["paused", "Paused"],
+    ["later", "later"],
   ])("%s reads %s", (status, word) => {
     render(<RunStatus status={status} />);
     expect(screen.getByRole("status")).toHaveAccessibleName(word);

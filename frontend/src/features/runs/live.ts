@@ -22,12 +22,27 @@ export type NodeMetrics = {
 /** The finished run, as `done` (and `GET /runs/{id}`) carry it. */
 export type DoneDetail = Schema<"Detail">;
 
+/**
+ * `run` after a `paused` (`pause` set) or `resumed` (`null`) event: the
+ * status and the pause as `GET /runs/{id}` would now answer. A run that
+ * already ended stays as it is (a late event doesn't revive it).
+ */
+export function withPause(run: DoneDetail, pause: Schema<"Paused"> | null): DoneDetail {
+  if (run.status !== "running" && run.status !== "paused") return run;
+  if (pause) return { ...run, status: "paused", paused: pause };
+  const out = { ...run, status: "running" };
+  delete out.paused;
+  return out;
+}
+
 /** One event of the socket. */
 export type RunEvent =
   | { type: "step_started"; id: string }
   | { type: "step_finished"; step: StepReport }
   | { type: "metrics"; nodes: NodeMetrics[] }
   | ({ type: "log" } & LogLine)
+  | ({ type: "paused" } & Schema<"Paused">)
+  | { type: "resumed" }
   | { type: "lagged"; missed: number }
   | ({ type: "done" } & DoneDetail);
 
@@ -64,7 +79,7 @@ export function payload<T extends { type: string }>(event: T): Omit<T, "type"> {
 }
 
 /** Event types {@link parseEvent} accepts. */
-const TYPES = new Set(["step_started", "step_finished", "metrics", "log", "lagged", "done"]);
+const TYPES = new Set(["step_started", "step_finished", "metrics", "log", "paused", "resumed", "lagged", "done"]);
 
 /** One socket message as an event; `null` for anything else (not JSON, unknown type). */
 export function parseEvent(data: unknown): RunEvent | null {
@@ -93,8 +108,8 @@ const STARTED: StepMetrics = { status: "running", records_in: 0, records_out: 0,
 
 /**
  * `live` after `event`. Counters of a step that already ended stay as its
- * report says (a late `metrics` doesn't revive it); `done` changes nothing
- * here, the run detail carries it.
+ * report says (a late `metrics` doesn't revive it); `done`, `paused` and
+ * `resumed` change nothing here: the run detail carries them.
  */
 export function applyEvent(live: LiveRun, event: RunEvent): LiveRun {
   switch (event.type) {
@@ -117,6 +132,8 @@ export function applyEvent(live: LiveRun, event: RunEvent): LiveRun {
     }
     case "lagged":
       return { ...live, missed: live.missed + event.missed };
+    case "paused":
+    case "resumed":
     case "done":
       return live;
   }

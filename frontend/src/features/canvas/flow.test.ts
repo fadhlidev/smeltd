@@ -61,6 +61,9 @@ describe("toNodes", () => {
     const ran = { status: "succeeded" as const, records_in: 1, records_out: 1, records_error: 0, records_per_sec: 1 };
     const counted = toNodes(GRAPH, VIEW, BY_TYPE, new Map(), new Map([["log", ran]]));
     expect(counted.map((n) => n.data.metrics)).toEqual([null, null, ran, null]);
+    expect(counted.every((n) => n.data.breakpoint === null)).toBe(true);
+    const held = toNodes(GRAPH, VIEW, BY_TYPE, new Map(), new Map(), new Map([["filter", "age > 1"]]));
+    expect(held.map((n) => n.data.breakpoint)).toEqual([null, "age > 1", null, null]);
   });
 
   it("carries copies and names the failure output per kind", () => {

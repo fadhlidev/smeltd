@@ -273,7 +273,8 @@ describe("canvas ⇄ YAML round trip", () => {
         expect(writeGraph(twice, graphOf(twice))).toBe(twice);
       }),
     );
-  });
+    // A hundred YAML round trips: about a second alone, several on a loaded machine.
+  }, 20_000);
 
   it("keeps step config through moves", () => {
     fc.assert(

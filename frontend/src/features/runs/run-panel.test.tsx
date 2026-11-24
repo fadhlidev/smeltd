@@ -11,13 +11,14 @@ import { renderWithQuery, testClient } from "@/test/query";
 import type { RunDetail } from "./api";
 import { EMPTY_LIVE, type LogLine } from "./live";
 import { usePanelStore } from "./panel-store";
+import { PausedPanel } from "./paused-panel";
 import { RunPanel, RunPanelToggle } from "./run-panel";
 import { useRunStore } from "./run-store";
 
 startMswServer();
 fakeLayout();
 beforeEach(() => {
-  useRunStore.setState({ settings: {}, lastRun: {} });
+  useRunStore.setState({ settings: {}, lastRun: {}, breakpoints: {} });
   usePanelStore.setState({ open: true, tab: "logs", previews: {} });
 });
 
@@ -28,7 +29,15 @@ const TEXT = "apiVersion: smeltd/v1\nkind: Pipeline\nname: p\nnodes: []\n";
 const line = (level: string, step: string | undefined, message: string): LogLine => ({ time: "t", level, message, step });
 
 /** A run detail of `r1` in `status`. */
-const detail = (status: string): RunDetail => ({ run_id: "r1", status, name: "p", kind: "pipeline", started_at: "t", steps: [] });
+const detail = (status: string, extra: Partial<RunDetail> = {}): RunDetail => ({
+  run_id: "r1",
+  status,
+  name: "p",
+  kind: "pipeline",
+  started_at: "t",
+  steps: [],
+  ...extra,
+});
 
 /** The record rows of grid `name` as their cell texts. */
 function rows(name: string): string[][] {
@@ -93,5 +102,34 @@ describe("RunPanel", () => {
     client.setQueryData(smeltdKeys.run("r1"), detail("succeeded"));
     renderWithQuery(<RunPanel path={PATH} text={TEXT} steps={["a"]} />, client);
     await waitFor(() => expect(rows("Run log")).toEqual([["t", "WARN", "a", "stored"]]));
+  });
+
+  it("shows what paused the run, with Resume, and falls back to the log once it goes on", async () => {
+    useRunStore.setState({ lastRun: { [PATH]: "r1" } });
+    usePanelStore.setState({ tab: "paused" });
+    const resumes: string[] = [];
+    server.use(
+      http.post(`${API}/runs/r1/resume`, () => {
+        resumes.push("r1");
+        return HttpResponse.json(detail("running"), { status: 202 });
+      }),
+      http.get(`${API}/runs/r1`, () => HttpResponse.json(detail("running"))),
+    );
+    const client = testClient();
+    const pause = { step: "a", port: "yes", matched: 3, columns: [{ name: "n", type: "Int64", nullable: false }], records: JSON.parse('[{ "n": 7 }]') as never[] };
+    client.setQueryData(smeltdKeys.run("r1"), detail("paused", { paused: pause }));
+    renderWithQuery(<RunPanel path={PATH} text={TEXT} steps={["a"]} />, client);
+    expect(screen.getByRole("tab", { name: "Paused" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByText(/Paused at a \(yes\): 3 matching records, first 1 shown/)).toBeTruthy();
+    expect(rows("Records at a")).toEqual([["7"]]);
+    await userEvent.click(screen.getByRole("button", { name: "Resume" }));
+    await waitFor(() => expect(resumes).toEqual(["r1"]));
+    await waitFor(() => expect(screen.queryByRole("tab", { name: "Paused" })).toBeNull());
+    expect(screen.getByRole("tab", { name: "Log" }).getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("says when the run isn't paused", () => {
+    renderWithQuery(<PausedPanel runId={undefined} />);
+    expect(screen.getByText("The run isn't paused.")).toBeTruthy();
   });
 });

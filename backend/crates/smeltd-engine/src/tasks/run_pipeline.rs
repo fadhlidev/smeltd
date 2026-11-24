@@ -90,6 +90,7 @@ impl Task for Running {
                 &result,
                 &cx.cancel.child_token(),
                 &crate::observe::Quiet,
+                None,
             )
             .await
             .map_err(cant_run)?;

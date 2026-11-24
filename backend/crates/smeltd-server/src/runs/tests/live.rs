@@ -142,6 +142,7 @@ async fn metrics_then_done() {
         meta: crate::runs::RunMeta::default(),
         steps: vec![step("g")],
         error: None,
+        paused: None,
     };
     live.finish(&detail);
     let e: Value = serde_json::from_str(&rx.recv().await.expect("event")).expect("json");

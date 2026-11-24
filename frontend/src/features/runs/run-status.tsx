@@ -1,4 +1,4 @@
-import { Ban, CircleCheck, CircleX, Clock, Hourglass, LoaderCircle, type LucideIcon } from "lucide-react";
+import { Ban, CircleCheck, CircleX, Clock, Hourglass, LoaderCircle, type LucideIcon, Pause } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 
@@ -9,6 +9,7 @@ type Look = { icon: LucideIcon; word: string; variant: "secondary" | "destructiv
 const LOOK: Record<string, Look> = {
   queued: { icon: Hourglass, word: "Queued", variant: "outline" },
   running: { icon: LoaderCircle, word: "Running", variant: "secondary", spin: true },
+  paused: { icon: Pause, word: "Paused", variant: "outline" },
   cancelling: { icon: LoaderCircle, word: "Stopping", variant: "outline", spin: true },
   succeeded: { icon: CircleCheck, word: "Succeeded", variant: "secondary" },
   failed: { icon: CircleX, word: "Failed", variant: "destructive" },

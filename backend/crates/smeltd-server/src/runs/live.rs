@@ -8,12 +8,14 @@ use std::time::Instant;
 
 use serde::Serialize;
 use smeltd_engine::StepReport;
+use smeltd_engine::debug::Pause;
 use smeltd_engine::observe::Observer;
 use smeltd_engine::pipeline::Stats;
 use smeltd_engine::report::throughput;
 use tokio::sync::broadcast;
 
 use super::history::LogFile;
+use super::pause::Paused;
 use super::view::Detail;
 
 /// Log lines kept per run for watchers who connect late.
@@ -42,6 +44,10 @@ pub enum Event<'a> {
     },
     /// A log line written by the run.
     Log(&'a LogLine),
+    /// A breakpoint holds the run; it waits for `POST /runs/{id}/resume`.
+    Paused(&'a Paused),
+    /// The run goes on after a pause.
+    Resumed,
     /// The watcher was too slow and missed `missed` events.
     Lagged {
         /// How many.
@@ -103,6 +109,8 @@ struct State {
     logs: VecDeque<Arc<str>>,
     /// The `done` event, once the run ended.
     done: Option<Arc<str>>,
+    /// The `paused` event while a breakpoint holds the run.
+    paused: Option<(Arc<str>, Paused)>,
     /// Live counters of pipeline nodes.
     counters: Vec<(String, Arc<Stats>)>,
     /// Counter totals (in + out + error, per node) at the previous metrics
@@ -170,6 +178,9 @@ impl Live {
             });
         }
         backlog.extend(st.logs.iter().cloned());
+        if let Some((text, _)) = &st.paused {
+            backlog.push(Arc::clone(text));
+        }
         let live = match &st.done {
             Some(done) => {
                 backlog.push(Arc::clone(done));
@@ -240,10 +251,35 @@ impl Live {
         self.send(Event::Metrics { nodes: &nodes }.text());
     }
 
+    /// A breakpoint paused the run (`Some`) or let it go on (`None`): sends
+    /// `paused` or `resumed`, and keeps the pause for late watchers.
+    pub fn pause(&self, pause: Option<&Pause>) {
+        let mut st = self.lock();
+        match pause {
+            Some(p) => {
+                let shown = Paused::of(p);
+                let text = Event::Paused(&shown).text();
+                st.paused = Some((Arc::clone(&text), shown));
+                self.send(text);
+            }
+            None => {
+                if st.paused.take().is_some() {
+                    self.send(Event::Resumed.text());
+                }
+            }
+        }
+    }
+
+    /// Where the run is paused, if it is.
+    pub fn paused(&self) -> Option<Paused> {
+        self.lock().paused.as_ref().map(|(_, p)| p.clone())
+    }
+
     /// The run ended: sends `done` as the last event.
     pub fn finish(&self, detail: &Detail) {
         let text = Event::Done(detail).text();
         let mut st = self.lock();
+        st.paused = None;
         st.done = Some(Arc::clone(&text));
         if let Some(f) = st.log_file.take() {
             f.close();

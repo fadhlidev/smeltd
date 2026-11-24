@@ -581,7 +581,7 @@ export interface paths {
         };
         /**
          * Upgrades to a WebSocket streaming run `id`'s events; 404 if unknown.
-         * @description WebSocket. Each text message is one JSON event with a `type`: `step_started`, `step_finished`, `metrics`, `log`, `lagged` or `done` (always last; the server then closes).
+         * @description WebSocket. Each text message is one JSON event with a `type`: `step_started`, `step_finished`, `metrics`, `log`, `paused` (a breakpoint holds the run; same shape as a detail's `paused`), `resumed`, `lagged` or `done` (always last; the server then closes).
          */
         get: operations["run_events"];
         put?: never;
@@ -603,6 +603,27 @@ export interface paths {
         get: operations["get_run_logs"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/runs/{id}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * `POST /runs/{id}/resume`: lets a run held at a breakpoint go on; it may
+         *     pause again at the next match. A run that isn't paused is a 409
+         *     `run_not_paused`.
+         */
+        post: operations["resume_run"];
         delete?: never;
         options?: never;
         head?: never;
@@ -872,6 +893,7 @@ export interface components {
         Detail: components["schemas"]["Summary"] & components["schemas"]["RunMeta"] & {
             /** @description Why the run failed or couldn't run, worded for the user. */
             error?: string | null;
+            paused?: components["schemas"]["Paused"] | null;
             /** @description One entry per node or task once finished; empty while running. */
             steps: components["schemas"]["StepReport"][];
         };
@@ -1011,6 +1033,19 @@ export interface components {
             /** @description Switch to it afterwards. */
             switch?: boolean;
         };
+        /** @description Where a run is paused and what made it stop. */
+        Paused: {
+            /** @description Fields of the records. */
+            columns: components["schemas"]["Column"][];
+            /** @description How many records of the batch matched the condition. */
+            matched: number;
+            /** @description Its output port, absent for its single output. */
+            port?: string | null;
+            /** @description The first [`SHOW_MAX`] matching records, one JSON object each. */
+            records: Record<string, never>[];
+            /** @description Node that is about to send the records. */
+            step: string;
+        };
         /**
          * @description Answer of `POST /preview`. A node failing is still a 200: `error` says
          *     why and `steps` what every node did, which is what Studio shows.
@@ -1121,6 +1156,13 @@ export interface components {
         };
         /** @description What to run and with which values. */
         RunRequest: {
+            /**
+             * @description Pause the run when a pipeline node is about to send records matching
+             *     a condition, at most one per node: `[{ "step": "adults", "condition":
+             *     { "field": "age", "op": "gt", "value": 100 } }]`. The run then shows
+             *     as `paused` until `POST /runs/{id}/resume`.
+             */
+            breakpoints?: Record<string, never>[];
             /**
              * @description YAML of a definition that isn't saved, e.g. a Studio draft. Relative
              *     file names in its steps start at the project folder, or at the folder
@@ -1332,8 +1374,8 @@ export interface components {
             /** @description Time the run was accepted, RFC 3339 UTC. */
             started_at: string;
             /**
-             * @description `queued` (waiting for a free slot), `running`, `cancelling` (stop
-             *     asked, steps still ending),
+             * @description `queued` (waiting for a free slot), `running`, `paused` (held at a
+             *     breakpoint), `cancelling` (stop asked, steps still ending),
              *     `succeeded`, `failed`, `cancelled`, or `error` (the engine couldn't
              *     run it; see `error`).
              */
@@ -2400,6 +2442,28 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LogLine"][];
+                };
+            };
+        };
+    };
+    resume_run: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Run id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Summary"];
                 };
             };
         };

@@ -10,7 +10,19 @@ import { useStore } from "zustand";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { type FileContent, saveFile, type WrittenFile } from "@/lib/smeltd/files";
-import { NO_SETTINGS, previewRequest, RunControls, RunPanel, RunPanelToggle, usePanelStore, useRunStore, useStepMetrics } from "@/features/runs";
+import {
+  activeBreakpoints,
+  BreakpointDialog,
+  describeBreakpoint,
+  NO_SETTINGS,
+  previewRequest,
+  RunControls,
+  RunPanel,
+  RunPanelToggle,
+  usePanelStore,
+  useRunStore,
+  useStepMetrics,
+} from "@/features/runs";
 import { errorMessage } from "@/lib/smeltd/http";
 import { smeltdKeys } from "@/lib/smeltd/query-keys";
 
@@ -61,7 +73,8 @@ export function CanvasEditor({ path, file, graph }: { path: string; file: FileCo
  * step's properties. The engine checks the text the file would hold now
  * (debounced) and the canvas badges each step's problems; the last run's
  * counters show under each step, live while it runs; the run panel below
- * holds its log and node previews (right-click a step to preview it).
+ * holds its log and node previews (right-click a step to preview it, or to
+ * give it a breakpoint: the next runs pause there).
  */
 function EditorBody({ path, store, save }: { path: string; store: CanvasStore; save: ReturnType<typeof useSave> }) {
   const [showYaml, setShowYaml] = useState(false);
@@ -77,12 +90,19 @@ function EditorBody({ path, store, save }: { path: string; store: CanvasStore; s
   const blocked = firstError(validation);
   const metrics = useStepMetrics(path);
   const stepIds = useMemo(() => (kind === "Pipeline" ? graph.steps.map((s) => s.id) : null), [kind, graph]);
-  const actions = useMemo<StepActions>(() => (kind === "Pipeline" ? { preview: (id, errors) => previewStep(path, text, id, errors) } : {}), [kind, path, text]);
+  const [editing, setEditing] = useState<string | null>(null);
+  const allBreakpoints = useRunStore((s) => s.breakpoints[path]);
+  const breakpoints = useMemo(() => activeBreakpoints(allBreakpoints, stepIds), [allBreakpoints, stepIds]);
+  const marks = useMemo(() => new Map(breakpoints.map((b) => [b.step, describeBreakpoint(b)])), [breakpoints]);
+  const actions = useMemo<StepActions>(
+    () => (kind === "Pipeline" ? { preview: (id, errors) => previewStep(path, text, id, errors), breakpoint: setEditing } : {}),
+    [kind, path, text],
+  );
   return (
     <div className="flex h-full min-h-0 flex-col">
       <Toolbar path={path} store={store} saving={save.isPending} onSave={() => save.mutate()} showYaml={showYaml} onToggleYaml={() => setShowYaml((v) => !v)}>
         <RunPanelToggle />
-        <RunControls path={path} text={text} blocked={blocked} />
+        <RunControls path={path} text={text} blocked={blocked} breakpoints={breakpoints} />
       </Toolbar>
       <div className="flex min-h-0 flex-1" onKeyDown={(e) => saveKey(e, () => save.mutate())}>
         <aside className="w-56 flex-none overflow-hidden border-r">
@@ -90,13 +110,14 @@ function EditorBody({ path, store, save }: { path: string; store: CanvasStore; s
         </aside>
         <div ref={box} className="min-h-0 min-w-0 flex-1">
           <StepActionsContext value={actions}>
-            <Canvas store={store} label={`Canvas of ${path}`} problems={problems} metrics={metrics} />
+            <Canvas store={store} label={`Canvas of ${path}`} problems={problems} metrics={metrics} breakpoints={marks} />
           </StepActionsContext>
         </div>
         {showYaml && <YamlPane path={path} store={store} />}
         <PropertiesPanel store={store} />
       </div>
       <RunPanel path={path} text={text} steps={stepIds} />
+      <BreakpointDialog path={path} step={editing} onClose={() => setEditing(null)} />
     </div>
   );
 }

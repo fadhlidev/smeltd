@@ -41,6 +41,7 @@ pub use io::{InfoInputs, Input, NodeIo, Output, Stats};
 pub use node::{BATCH_ROWS, LINK_CAPACITY, Node, NodeFuture};
 pub use reject::{ERROR_CODE, ERROR_FIELD, ERROR_MESSAGE, Rejection};
 
+use crate::debug::Debugger;
 use crate::observe::Observer;
 use crate::registry::Registry;
 use crate::report::{StepReport, StepStatus, throughput};
@@ -69,7 +70,8 @@ impl Outcome {
 }
 
 /// Runs `p` to completion and returns one report per node, in file order.
-/// Every node shares `result` (see [`crate::result`]) and `vars`.
+/// Every node shares `result` (see [`crate::result`]) and `vars`; with
+/// `debug`, nodes pause at its breakpoints.
 ///
 /// # Errors
 /// [`Error::InvalidDefinition`] if a node can't be built from its config.
@@ -81,9 +83,10 @@ pub(crate) async fn execute(
     vars: &Arc<RunVars>,
     cancel: &CancellationToken,
     obs: &dyn Observer,
+    debug: Option<&Arc<Debugger>>,
 ) -> Result<Vec<StepReport>> {
     let nodes = build(registry, p)?;
-    execute_built(p, nodes, result, vars, cancel, obs).await
+    execute_built(p, nodes, result, vars, cancel, obs, debug).await
 }
 
 /// Second half of [`execute`]: runs nodes already built from `p`, one list
@@ -96,9 +99,10 @@ pub(crate) async fn execute_built(
     vars: &Arc<RunVars>,
     cancel: &CancellationToken,
     obs: &dyn Observer,
+    debug: Option<&Arc<Debugger>>,
 ) -> Result<Vec<StepReport>> {
     let stats: Vec<Arc<Stats>> = p.nodes.iter().map(|_| Arc::default()).collect();
-    let ios = wire(p, &stats, result, vars);
+    let ios = wire(p, &stats, result, vars, debug);
     let named: Vec<(String, Arc<Stats>)> = p
         .nodes
         .iter()
@@ -257,6 +261,7 @@ fn wire(
     stats: &[Arc<Stats>],
     result: &Arc<ResultIo>,
     vars: &Arc<RunVars>,
+    debug: Option<&Arc<Debugger>>,
 ) -> Vec<Vec<NodeIo>> {
     let index = |id: &str| p.nodes.iter().position(|n| n.id == id);
     let copies = |n: &smeltd_spec::Node| n.copies.max(1) as usize;
@@ -291,7 +296,11 @@ fn wire(
         .zip(stats)
         .map(|(n, s)| {
             (0..copies(n))
-                .map(|_| Output::new(n.movement, s.clone()))
+                .map(|_| {
+                    let mut out = Output::new(n.movement, s.clone());
+                    out.set_watch(debug.and_then(|d| d.watchpoint(&n.id)));
+                    out
+                })
                 .collect()
         })
         .collect();

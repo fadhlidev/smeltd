@@ -30,8 +30,8 @@ describe("Explorer: loading and states", () => {
     serveTree();
     renderWithQuery(<Explorer />);
     expect(screen.getByRole("status", { name: "Loading files" })).toBeInTheDocument();
-    await screen.findByRole("tree");
-    expect(rowNames()).toEqual(["pipelines", "smeltd.yaml"]);
+    // The tree shows before its rows are laid out; wait for the rows, not the tree.
+    await waitFor(() => expect(rowNames()).toEqual(["pipelines", "smeltd.yaml"]));
   });
 
   it("says so when the project has no files", async () => {

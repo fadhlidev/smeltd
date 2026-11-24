@@ -1,6 +1,7 @@
 //! Tests of the run routes: requests go through the router in-process and
 //! runs are awaited through the shared [`Runs`].
 
+mod debug;
 mod events;
 mod fields;
 mod history;

@@ -40,6 +40,8 @@ export type StepData = {
   problems: StepProblems | null;
   /** Counters of the step in the file's last run, shown under it; `null` before it ran. */
   metrics: StepMetrics | null;
+  /** The step's breakpoint condition in words, marked on it; `null` without one. */
+  breakpoint: string | null;
 };
 
 /** A drawn step. */
@@ -85,7 +87,8 @@ function union(declared: readonly string[], used: Iterable<string | null>): stri
  * measured. Connection points are the catalog's plus any the file's links
  * already use (ports that depend on config, like switch cases), so every
  * link has both ends to attach to. `problems` (by step id) are badged on
- * their step, and `metrics` (of the last run, by step id) shown under it.
+ * their step, `metrics` (of the last run, by step id) shown under it, and
+ * `breakpoints` (conditions in words, by step id) marked on it.
  */
 export function toNodes(
   graph: Graph,
@@ -93,6 +96,7 @@ export function toNodes(
   catalog: ReadonlyMap<string, CatalogEntry>,
   problems: ReadonlyMap<string, StepProblems> = new Map(),
   metrics: ReadonlyMap<string, StepMetrics> = new Map(),
+  breakpoints: ReadonlyMap<string, string> = new Map(),
 ): StepNode[] {
   const selected = new Set(view.selectedSteps);
   return graph.steps.map((s) => {
@@ -112,6 +116,7 @@ export function toNodes(
         failure: graph.kind === "Pipeline" ? "error" : "on failure",
         problems: problems.get(s.id) ?? null,
         metrics: metrics.get(s.id) ?? null,
+        breakpoint: breakpoints.get(s.id) ?? null,
       },
       selected: selected.has(s.id),
       measured: view.measured[s.id],

@@ -11,6 +11,8 @@ import { createContext, useContext } from "react";
 export type StepActions = {
   /** Shows the first records step `id` sends, or rejects with `errors`. */
   preview?: (id: string, errors: boolean) => void;
+  /** Opens the breakpoint of step `id` for editing. */
+  breakpoint?: (id: string) => void;
 };
 
 /** The actions in reach; none outside an editor. */

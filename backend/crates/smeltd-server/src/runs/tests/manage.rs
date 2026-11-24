@@ -138,6 +138,7 @@ fn engine_errors_show_as_error() {
             report: Err("Node \"x\" can't be built.".into()),
         }))),
         live: Arc::default(),
+        debug: None,
     };
     let d = serde_json::to_value(view::detail(&run)).expect("json");
     assert_eq!(d["status"], "error");
