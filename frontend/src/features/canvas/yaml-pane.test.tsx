@@ -57,11 +57,13 @@ function typeText(pane: HTMLElement, text: string) {
 
 describe("YAML pane", () => {
   it("shows the file and follows canvas edits", async () => {
-    const { pane } = await openWithYaml();
+    const { pane, checked } = await openWithYaml();
     expect(yamlView(pane).state.doc.toString()).toBe(PIPELINE);
     await userEvent.click(await screen.findByRole("button", { name: "filter_rows" }));
     await waitFor(() => expect(yamlView(pane).state.doc.toString()).toContain("- id: filter_rows"));
     expect(yamlView(pane).state.doc.toString()).toContain("# the nodes");
+    // The debounced check of the edit lands before the test ends.
+    await waitFor(() => expect(checked.at(-1)).toContain("- id: filter_rows"));
   });
 
   it("redraws the canvas from typed text, as one undoable edit", async () => {

@@ -45,6 +45,24 @@ async fn runs_project_file() {
     assert!(exists(&s.dir, "flows/out.csv"));
 }
 
+/// A draft of a project file (`path` plus `definition`) runs the draft, not
+/// the file, from the file's folder; the run is recorded under the path.
+#[tokio::test]
+async fn runs_a_draft_of_a_file() {
+    let s = Server::new("runs-draft");
+    let draft = "apiVersion: smeltd/v1\nkind: Pipeline\nname: d\nnodes:\n  - { id: g, type: generate_records, limit: 2 }\n  - { id: o, type: text_file_output, file: out.csv }\nlinks: [{ from: g, to: o }]\n";
+    let body = json!({ "path": "flows/new.pipeline.yaml", "definition": draft });
+    let (status, started) = s.start(&body).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{started}");
+    let id = started["run_id"].as_str().expect("id");
+    assert_eq!(s.report(id).await.status, RunStatus::Succeeded);
+    assert!(exists(&s.dir, "flows/out.csv"));
+    let (_, detail) = s
+        .call(Method::GET, &format!("/api/v1/runs/{id}"), &Value::Null)
+        .await;
+    assert_eq!(detail["path"], "flows/new.pipeline.yaml", "{detail}");
+}
+
 /// Inline definitions see the project folder as `${project.dir}` and as the
 /// start of relative file names.
 #[tokio::test]

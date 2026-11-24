@@ -104,6 +104,8 @@ describe("DefinitionEditor", () => {
     );
     const log = await screen.findByRole("group", { name: "log (log_rows)" });
     const error = await within(log).findByRole("status");
+    expect(screen.getByRole("button", { name: "Run" })).toHaveAttribute("title", "Unknown node type.");
+    expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
     expect(error).toHaveAccessibleName("1 error: Unknown node type.: no `log_rows`");
     expect(error).toHaveTextContent("1");
     expect(within(screen.getByRole("group", { name: "gen (generate_rows)" })).getByRole("status")).toHaveAccessibleName(

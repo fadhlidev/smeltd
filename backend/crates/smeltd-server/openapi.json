@@ -862,7 +862,7 @@
         "description": "Body of `POST /preview`: what to load, like `POST /runs`, plus the node.",
         "properties": {
           "definition": {
-            "description": "YAML of an unsaved pipeline (a Studio draft).",
+            "description": "YAML of an unsaved pipeline (a Studio draft); with `path`, the draft\nof that file (relative file names start at its folder).",
             "type": [
               "string",
               "null"
@@ -1062,7 +1062,7 @@
         "description": "What to run and with which values.",
         "properties": {
           "definition": {
-            "description": "YAML of a definition that isn't saved, e.g. a Studio draft. Relative\nfile names in its steps start at the project folder.",
+            "description": "YAML of a definition that isn't saved, e.g. a Studio draft. Relative\nfile names in its steps start at the project folder, or at the folder\nof `path` when both are given (the draft of that file, which needn't\nexist yet; the run is recorded under `path`).",
             "type": [
               "string",
               "null"

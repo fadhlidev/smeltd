@@ -25,7 +25,9 @@ pub struct RunRequest {
     #[serde(default)]
     pub path: Option<String>,
     /// YAML of a definition that isn't saved, e.g. a Studio draft. Relative
-    /// file names in its steps start at the project folder.
+    /// file names in its steps start at the project folder, or at the folder
+    /// of `path` when both are given (the draft of that file, which needn't
+    /// exist yet; the run is recorded under `path`).
     #[serde(default)]
     pub definition: Option<String>,
     /// Values for `${NAME}`, like `smeltd run --param`; converted to each
@@ -136,11 +138,16 @@ async fn source(
             let parent = Path::new(path).parent().unwrap_or(Path::new(""));
             Ok((src, Some(project.join(parent))))
         }
+        (Some(path), Some(src)) => {
+            crate::files::check_path(path)?;
+            let parent = Path::new(path).parent().unwrap_or(Path::new(""));
+            Ok((src.clone(), Some(project.join(parent))))
+        }
         (None, Some(src)) => Ok((src.clone(), None)),
-        _ => Err(api_error(
+        (None, None) => Err(api_error(
             StatusCode::BAD_REQUEST,
             "invalid_request",
-            "Give either \"path\" (a project file) or \"definition\" (YAML), not both.".into(),
+            "Give \"path\" (a project file) or \"definition\" (YAML).".into(),
         )),
     }
 }

@@ -53,7 +53,6 @@ export function problemsOf(validation: Validation | undefined): Problem[] {
   }));
 }
 
-
 /** What the canvas badges on one step: its problem count by severity, and their summaries. */
 export type StepProblems = {
   /** Errors: the definition can't run until they are fixed. */
@@ -82,4 +81,12 @@ export function problemsByStep(validation: Validation | undefined): ReadonlyMap<
     out.set(step, at);
   }
   return out;
+}
+
+/**
+ * Why `validation` keeps the definition from running: its first error's
+ * summary, or `null` (no error, or not checked yet: the run checks again).
+ */
+export function firstError(validation: Validation | undefined): string | null {
+  return validation?.issues.find((d) => d.severity === "error")?.summary ?? null;
 }

@@ -1,0 +1,65 @@
+/**
+ * Runs through the engine API: start one (`POST /runs`), stop it
+ * (`POST /runs/{id}/cancel`), follow it (`GET /runs/{id}`), and the
+ * environments a run can use (`GET /environments`).
+ */
+import { queryOptions } from "@tanstack/react-query";
+
+import type { Answer, Body, Schema } from "@/lib/smeltd/api";
+import { http } from "@/lib/smeltd/http";
+import { smeltdKeys } from "@/lib/smeltd/query-keys";
+
+/**
+ * What a run is asked to do: the file, its draft text, the environment and
+ * the parameter values (the API document types `params` as a bare object).
+ */
+export type RunRequest = Omit<Body<"/runs", "post">, "params"> & { params?: Record<string, unknown> };
+
+/** A run with what every step did (`GET /runs/{id}`). */
+export type RunDetail = Schema<"Detail">;
+
+/** Statuses after which a run never changes again. */
+const FINISHED = new Set(["succeeded", "failed", "cancelled", "timed_out", "error"]);
+
+/** Whether a run in `status` has ended. */
+export function isFinished(status: string): boolean {
+  return FINISHED.has(status);
+}
+
+/** Starts a run; the answer comes before it ends (202). */
+export async function startRun(body: RunRequest): Promise<Answer<"/runs", "post">> {
+  return (await http.post<Answer<"/runs", "post">>("/runs", body)).data;
+}
+
+/**
+ * Asks run `id` to stop. A run that ended meanwhile (409) is not an error:
+ * it stopped either way.
+ */
+export async function cancelRun(id: string): Promise<void> {
+  await http.post(`/runs/${encodeURIComponent(id)}/cancel`, undefined, {
+    validateStatus: (s) => (s >= 200 && s < 300) || s === 409,
+  });
+}
+
+/** How often a run that hasn't ended is read again. */
+export const RUN_POLL_MS = 1000;
+
+/**
+ * Query for run `id`, read again every {@link RUN_POLL_MS} until it ends.
+ * Polling stands in until the live event stream drives the run views.
+ */
+export function runQuery(id: string) {
+  return queryOptions({
+    queryKey: smeltdKeys.run(id),
+    queryFn: async ({ signal }) =>
+      (await http.get<RunDetail>(`/runs/${encodeURIComponent(id)}`, { signal })).data,
+    refetchInterval: (q) => (q.state.data && isFinished(q.state.data.status) ? false : RUN_POLL_MS),
+  });
+}
+
+/** Names of the project's environments (`env/<name>.yaml`), sorted. */
+export const environmentsQuery = queryOptions({
+  queryKey: smeltdKeys.environments(),
+  queryFn: async ({ signal }) =>
+    (await http.get<Answer<"/environments", "get">>("/environments", { signal })).data.environments,
+});

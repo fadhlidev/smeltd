@@ -1032,7 +1032,10 @@ export interface components {
         };
         /** @description Body of `POST /preview`: what to load, like `POST /runs`, plus the node. */
         PreviewBody: {
-            /** @description YAML of an unsaved pipeline (a Studio draft). */
+            /**
+             * @description YAML of an unsaved pipeline (a Studio draft); with `path`, the draft
+             *     of that file (relative file names start at its folder).
+             */
             definition?: string | null;
             /** @description Environment (`env/<NAME>.yaml`). */
             env?: string | null;
@@ -1120,7 +1123,9 @@ export interface components {
         RunRequest: {
             /**
              * @description YAML of a definition that isn't saved, e.g. a Studio draft. Relative
-             *     file names in its steps start at the project folder.
+             *     file names in its steps start at the project folder, or at the folder
+             *     of `path` when both are given (the draft of that file, which needn't
+             *     exist yet; the run is recorded under `path`).
              */
             definition?: string | null;
             /** @description Environment to use: reads `env/<NAME>.yaml` of the project. */

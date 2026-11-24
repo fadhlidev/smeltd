@@ -140,12 +140,13 @@ async fn rejects_bad_requests() {
     let s = Server::new("runs-bad");
     for body in [
         json!({}),
-        json!({ "path": "a.pipeline.yaml", "definition": pipeline("1") }),
+        json!({ "path": "../a.pipeline.yaml", "definition": pipeline("1") }),
     ] {
         let (status, body) = s.start(&body).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
-        assert_eq!(body["error"]["code"], "invalid_request");
     }
+    let (_, body) = s.start(&json!({})).await;
+    assert_eq!(body["error"]["code"], "invalid_request");
     let (status, _) = s.start(&json!({ "definition": "x", "nope": 1 })).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     let (status, _) = s.call(Method::POST, "/api/v1/runs", &json!("text")).await;

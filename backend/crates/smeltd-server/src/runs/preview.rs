@@ -32,7 +32,8 @@ pub struct PreviewBody {
     /// Project-relative pipeline file.
     #[serde(default)]
     pub path: Option<String>,
-    /// YAML of an unsaved pipeline (a Studio draft).
+    /// YAML of an unsaved pipeline (a Studio draft); with `path`, the draft
+    /// of that file (relative file names start at its folder).
     #[serde(default)]
     pub definition: Option<String>,
     /// Values for `${NAME}`.

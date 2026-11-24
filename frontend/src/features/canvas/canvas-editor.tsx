@@ -3,13 +3,14 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ReactFlowProvider, useReactFlow } from "@xyflow/react";
 import { FileCode2, Network, Redo2, Save, StickyNote, Undo2 } from "lucide-react";
-import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useStore } from "zustand";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { type FileContent, saveFile, type WrittenFile } from "@/lib/smeltd/files";
+import { RunControls } from "@/features/runs";
 import { errorMessage } from "@/lib/smeltd/http";
 import { smeltdKeys } from "@/lib/smeltd/query-keys";
 
@@ -18,7 +19,7 @@ import { type CanvasStore, createCanvasStore, isDirty, reloadCanvas } from "./ca
 import { type Graph, type Point, positionOf } from "./graph";
 import { Palette } from "./palette";
 import { PropertiesPanel } from "./properties-panel";
-import { problemsByStep, useValidation } from "./validation";
+import { firstError, problemsByStep, useValidation } from "./validation";
 import { YamlPane } from "./yaml-pane";
 import { writeGraph } from "./yaml-model";
 
@@ -70,9 +71,12 @@ function EditorBody({ path, store, save }: { path: string; store: CanvasStore; s
   const text = useMemo(() => writeGraph(source, graph), [source, graph]);
   const validation = useValidation(text);
   const problems = useMemo(() => problemsByStep(validation), [validation]);
+  const blocked = firstError(validation);
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <Toolbar path={path} store={store} saving={save.isPending} onSave={() => save.mutate()} showYaml={showYaml} onToggleYaml={() => setShowYaml((v) => !v)} />
+      <Toolbar path={path} store={store} saving={save.isPending} onSave={() => save.mutate()} showYaml={showYaml} onToggleYaml={() => setShowYaml((v) => !v)}>
+        <RunControls path={path} text={text} blocked={blocked} />
+      </Toolbar>
       <div className="flex min-h-0 flex-1" onKeyDown={(e) => saveKey(e, () => save.mutate())}>
         <aside className="w-56 flex-none overflow-hidden border-r">
           <Palette kind={kind} onPick={(type) => store.getState().add(type, middleOf(box.current, screenToFlowPosition))} />
@@ -137,14 +141,16 @@ type ToolbarProps = {
   /** Whether the YAML pane is open. */
   showYaml: boolean;
   onToggleYaml: () => void;
+  /** Run controls, at the end. */
+  children?: ReactNode;
 };
 
 /**
- * Undo, redo, arrange, note, YAML and save buttons, with an "unsaved" badge while edits are
+ * Undo, redo, arrange, note, YAML and save buttons, then `children` (the run controls), with an "unsaved" badge while edits are
  * pending. Save waits while the typed YAML can't be read: the canvas would
  * write the last text that could, not what is on screen.
  */
-function Toolbar({ path, store, saving, onSave, showYaml, onToggleYaml }: ToolbarProps) {
+function Toolbar({ path, store, saving, onSave, showYaml, onToggleYaml, children }: ToolbarProps) {
   const dirty = useStore(store, isDirty);
   const unreadable = useStore(store, (s) => s.draftError !== null);
   const canUndo = useStore(store.temporal, (t) => t.pastStates.length > 0);
@@ -178,6 +184,7 @@ function Toolbar({ path, store, saving, onSave, showYaml, onToggleYaml }: Toolba
       >
         <Save /> {saving ? "Saving…" : "Save"}
       </Button>
+      {children}
     </div>
   );
 }

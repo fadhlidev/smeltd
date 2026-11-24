@@ -1,0 +1,43 @@
+import { expect, test, writeFile } from "./fixtures";
+
+/** A pipeline whose record count is a required run parameter. */
+const COUNTED = `apiVersion: smeltd/v1
+kind: Pipeline
+name: counted
+params:
+  ROWS: { type: integer, required: true, description: How many records }
+nodes:
+  - id: gen
+    type: generate_records
+    limit: \${ROWS}
+  - id: log
+    type: write_to_log
+links:
+  - { from: gen, to: log }
+layout:
+  gen: [40, 80]
+  log: [360, 80]
+`;
+
+test.describe("Running from the editor", () => {
+  /** Run asks for the required parameter, then the engine runs the file and the editor shows how it ended. */
+  test("runs the open file with a parameter and shows the outcome", async ({ page, request, folder }) => {
+    const path = `${folder}/counted.pipeline.yaml`;
+    await writeFile(request, path, COUNTED);
+    await page.goto("/projects");
+    await page.getByRole("tree", { name: "Project files" }).getByRole("treeitem", { name: folder, exact: true }).click();
+    await page.getByRole("treeitem", { name: "counted.pipeline.yaml", exact: true }).click();
+
+    await page.getByRole("button", { name: "Run", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Run" });
+    await expect(dialog.getByText("How many records")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Run" })).toBeDisabled();
+    await dialog.getByLabel(/^ROWS/).fill("3");
+    await dialog.getByRole("button", { name: "Run" }).click();
+
+    await expect(page.getByRole("status", { name: /^Succeeded/ })).toBeVisible({ timeout: 30_000 });
+    const runs = await request.get("/api/smeltd/runs");
+    expect(runs.ok()).toBe(true);
+    expect(JSON.stringify(await runs.json())).toContain("counted");
+  });
+});

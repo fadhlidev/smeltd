@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { problemsByStep, problemsOf, validationQuery } from "./validation";
+import { firstError, problemsByStep, problemsOf, validationQuery } from "./validation";
 
 describe("problemsOf", () => {
   it("turns each issue into a mark, detail after the summary", () => {
@@ -29,6 +29,19 @@ describe("validationQuery", () => {
     const q = validationQuery("kind: Pipeline");
     expect(q.queryKey).toEqual(["smeltd", "validation", "kind: Pipeline"]);
     expect(q.staleTime).toBe(Infinity);
+  });
+});
+
+describe("firstError", () => {
+  it("names the first error, ignoring warnings, or nothing", () => {
+    const issues = [
+      { severity: "warning" as const, summary: "w" },
+      { severity: "error" as const, summary: "e1" },
+      { severity: "error" as const, summary: "e2" },
+    ];
+    expect(firstError({ valid: false, name: "p", issues })).toBe("e1");
+    expect(firstError({ valid: true, name: "p", issues: issues.slice(0, 1) })).toBeNull();
+    expect(firstError(undefined)).toBeNull();
   });
 });
 

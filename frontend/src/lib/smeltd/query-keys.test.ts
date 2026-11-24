@@ -12,5 +12,7 @@ describe("smeltdKeys", () => {
     expect(smeltdKeys.tables("wh")).toEqual(["smeltd", "connections", "tables", "wh"]);
     expect(smeltdKeys.fields("d", "n", null, true)).toEqual(["smeltd", "fields", "d", "n", null, true]);
     expect(smeltdKeys.validation("d")).toEqual(["smeltd", "validation", "d"]);
+    expect(smeltdKeys.environments()).toEqual(["smeltd", "environments"]);
+    expect(smeltdKeys.run("r1")).toEqual(["smeltd", "runs", "detail", "r1"]);
   });
 });

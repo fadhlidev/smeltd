@@ -17,4 +17,8 @@ export const smeltdKeys = {
     [...smeltdKeys.all, "fields", definition, node, port, errors] as const,
   /** Engine check of a definition text (a pure function of the text). */
   validation: (definition: string) => [...smeltdKeys.all, "validation", definition] as const,
+  environments: () => [...smeltdKeys.all, "environments"] as const,
+  runs: () => [...smeltdKeys.all, "runs"] as const,
+  /** One run as `GET /runs/{id}` answers it. */
+  run: (id: string) => [...smeltdKeys.runs(), "detail", id] as const,
 };
