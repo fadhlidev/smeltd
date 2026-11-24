@@ -10,7 +10,7 @@ import { useStore } from "zustand";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { type FileContent, saveFile, type WrittenFile } from "@/lib/smeltd/files";
-import { RunControls, useStepMetrics } from "@/features/runs";
+import { RunControls, RunPanel, RunPanelToggle, useStepMetrics } from "@/features/runs";
 import { errorMessage } from "@/lib/smeltd/http";
 import { smeltdKeys } from "@/lib/smeltd/query-keys";
 
@@ -59,7 +59,8 @@ export function CanvasEditor({ path, file, graph }: { path: string; file: FileCo
  * steps): palette, canvas, the YAML pane when open, and the selected
  * step's properties. The engine checks the text the file would hold now
  * (debounced) and the canvas badges each step's problems; the last run's
- * counters show under each step, live while it runs.
+ * counters show under each step, live while it runs; the run panel below
+ * holds its log and node previews.
  */
 function EditorBody({ path, store, save }: { path: string; store: CanvasStore; save: ReturnType<typeof useSave> }) {
   const [showYaml, setShowYaml] = useState(false);
@@ -74,9 +75,11 @@ function EditorBody({ path, store, save }: { path: string; store: CanvasStore; s
   const problems = useMemo(() => problemsByStep(validation), [validation]);
   const blocked = firstError(validation);
   const metrics = useStepMetrics(path);
+  const stepIds = useMemo(() => (kind === "Pipeline" ? graph.steps.map((s) => s.id) : null), [kind, graph]);
   return (
     <div className="flex h-full min-h-0 flex-col">
       <Toolbar path={path} store={store} saving={save.isPending} onSave={() => save.mutate()} showYaml={showYaml} onToggleYaml={() => setShowYaml((v) => !v)}>
+        <RunPanelToggle />
         <RunControls path={path} text={text} blocked={blocked} />
       </Toolbar>
       <div className="flex min-h-0 flex-1" onKeyDown={(e) => saveKey(e, () => save.mutate())}>
@@ -89,6 +92,7 @@ function EditorBody({ path, store, save }: { path: string; store: CanvasStore; s
         {showYaml && <YamlPane path={path} store={store} />}
         <PropertiesPanel store={store} />
       </div>
+      <RunPanel path={path} text={text} steps={stepIds} />
     </div>
   );
 }

@@ -15,6 +15,8 @@ describe("smeltdKeys", () => {
     expect(smeltdKeys.environments()).toEqual(["smeltd", "environments"]);
     expect(smeltdKeys.run("r1")).toEqual(["smeltd", "runs", "detail", "r1"]);
     expect(smeltdKeys.runLive("r1")).toEqual(["smeltd", "runs", "live", "r1"]);
+    expect(smeltdKeys.runLogs("r1")).toEqual(["smeltd", "runs", "logs", "r1"]);
+    expect(smeltdKeys.preview({ node: "a" })).toEqual(["smeltd", "preview", { node: "a" }]);
     expect(smeltdKeys.config()).toEqual(["smeltd", "config"]);
   });
 });

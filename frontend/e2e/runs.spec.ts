@@ -39,6 +39,21 @@ test.describe("Running from the editor", () => {
     // Each step shows its counters from the run (the log sink passes nothing on).
     await expect(page.getByRole("status", { name: "succeeded: 0 in, 3 out, 0 rejected" })).toBeVisible();
     await expect(page.getByRole("status", { name: "succeeded: 3 in, 0 out, 0 rejected" })).toBeVisible();
+
+    // The run's log, read back from the server once it ended; the sink logged each record.
+    await page.getByRole("button", { name: "Output", exact: true }).click();
+    const output = page.getByRole("region", { name: "Run output" });
+    await expect(output.getByText(/^\d+ of \d+ lines$/)).toBeVisible();
+    await output.getByLabel("Step").selectOption("log");
+    await expect(output.getByText(/^3 of \d+ lines$/)).toBeVisible();
+
+    // A preview runs what feeds the step, with the same parameter, and shows its first records.
+    await output.getByRole("tab", { name: "Preview" }).click();
+    await output.getByLabel("Step").selectOption("gen");
+    await output.getByRole("button", { name: "Preview" }).click();
+    await expect(output.getByText("3 records from gen")).toBeVisible({ timeout: 30_000 });
+    await expect(output.getByRole("table", { name: "Preview of gen" }).getByRole("row")).toHaveCount(4);
+
     const runs = await request.get("/api/smeltd/runs");
     expect(runs.ok()).toBe(true);
     expect(JSON.stringify(await runs.json())).toContain("counted");
