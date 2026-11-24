@@ -609,6 +609,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/runs/{id}/rerun": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * `POST /runs/{id}/rerun`: starts run `id` again with the same file,
+         *     environment, values and timeout, and the definition as it ran then (the
+         *     file as it is now when that wasn't stored). Checked like a new run, so
+         *     a secret or environment that changed since shows as a 422. 409
+         *     `definition_unavailable` when neither text nor file is there any more.
+         */
+        post: operations["rerun_run"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runs/{id}/resume": {
         parameters: {
             query?: never;
@@ -818,6 +841,23 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * @description What a run was asked with beyond what [`Summary`] shows (`path` and
+         *     `schedule` sit there, so the list can show and filter by them).
+         */
+        Asked: {
+            /** @description Environment it ran with. */
+            env?: string | null;
+            /** @description Values given for `${NAME}`, as sent. */
+            params: Record<string, never>;
+            /** @description Run this one started again, when it is a rerun. */
+            rerun_of?: string | null;
+            /**
+             * @description Run-wide timeout it was given.
+             * @example 5m
+             */
+            timeout?: string | null;
+        };
         /** @description Commit author given in `POST /git/commit`. */
         Author: {
             /** @description Email. */
@@ -949,7 +989,7 @@ export interface components {
             version?: string | null;
         };
         /** @description A run with what every step did. */
-        Detail: components["schemas"]["Summary"] & components["schemas"]["RunMeta"] & {
+        Detail: components["schemas"]["Summary"] & components["schemas"]["Asked"] & {
             /** @description Why the run failed or couldn't run, worded for the user. */
             error?: string | null;
             paused?: components["schemas"]["Paused"] | null;
@@ -1242,28 +1282,6 @@ export interface components {
             /** @description Its revisions, newest first. */
             revisions: components["schemas"]["Revision"][];
         };
-        /**
-         * @description What a run was asked with, kept in its history so it can be read
-         *     back and started again. The definition text is kept apart.
-         */
-        RunMeta: {
-            /** @description Environment it ran with. */
-            env?: string | null;
-            /** @description Values given for `${NAME}`, as sent. */
-            params?: Record<string, never>;
-            /** @description Project file it ran, absent for an inline definition. */
-            path?: string | null;
-            /**
-             * @description Schedule that started it (`schedules/<name>.yaml`); absent for runs
-             *     started by hand.
-             */
-            schedule?: string | null;
-            /**
-             * @description Run-wide timeout it was given.
-             * @example 5m
-             */
-            timeout?: string | null;
-        };
         /** @description What to run and with which values. */
         RunRequest: {
             /**
@@ -1539,6 +1557,8 @@ export interface components {
             kind: string;
             /** @description Name of the definition. */
             name: string;
+            /** @description Project file it ran; absent for an inline definition. */
+            path?: string | null;
             /**
              * Format: int64
              * @description How long it waited for a free slot; absent while queued and when
@@ -1547,6 +1567,8 @@ export interface components {
             queued_ms?: number | null;
             /** @description Run id. */
             run_id: string;
+            /** @description Schedule that started it; absent for runs started by hand. */
+            schedule?: string | null;
             /** @description Time the run was accepted, RFC 3339 UTC. */
             started_at: string;
             /**
@@ -2481,6 +2503,12 @@ export interface operations {
             query?: {
                 /** @description Only runs with this status (see [`Summary::status`]). */
                 status?: string;
+                /** @description Only runs of this project file. */
+                path?: string;
+                /** @description Only runs this schedule started. */
+                schedule?: string;
+                /** @description Only runs older than the run with this id (the next page). */
+                before?: string;
                 /** @description How many runs at most. */
                 limit?: number;
             };
@@ -2628,6 +2656,28 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LogLine"][];
+                };
+            };
+        };
+    };
+    rerun_run: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Run id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Started"];
                 };
             };
         };

@@ -6,8 +6,10 @@
 //!   checks the definition, values and environment like `smeltd run` does
 //!   (problems are a 422 with every issue and its line), then starts the run
 //!   and answers 202 with its `run_id`.
-//! - `GET /api/v1/runs[?status=S&limit=N]`: runs, newest first (default
-//!   100, max 1000), optionally only those with status `S`
+//! - `GET /api/v1/runs[?status=S&path=P&schedule=N&before=ID&limit=N]`:
+//!   runs, newest first (default 100, max 1000), optionally only those with
+//!   status `S`, of file `P`, or started by schedule `N`; `before` pages on
+//!   to the runs older than run `ID`
 //! - `GET /api/v1/runs/{id}`: one run with what every step did and what it
 //!   was asked with (`path`, `env`, `params`)
 //! - `GET /api/v1/runs/{id}/logs`: its stored log lines (JSON array)
@@ -17,6 +19,8 @@
 //! the reads above survive restarts; retention drops old ones.
 //! - `POST /api/v1/runs/{id}/cancel`: stops a running run (202, status
 //!   `cancelling` until its steps ended); 409 when it already finished
+//! - `POST /api/v1/runs/{id}/rerun`: starts run `id` again with what it
+//!   was asked with and the definition as it ran then (202, like a start)
 //! - `POST /api/v1/runs/{id}/resume`: lets a run held at one of its
 //!   `breakpoints` go on (202); 409 when it isn't paused
 //! - `POST /api/v1/preview` `{ "path" | "definition", "node", "port"?,
@@ -63,7 +67,7 @@ pub use registry::{Found, Limits, MEMORY_KEEP, Outcome, QueueFull, Run, RunState
 pub(crate) use request::context as run_context;
 pub(crate) use request::prepare as prepare_run;
 pub use request::{RunMeta, RunRequest};
-pub use view::{Detail, Summary};
+pub use view::{Asked, Detail, Summary};
 
 /// Default number of runs in `GET /runs`.
 const LIST_DEFAULT: usize = 100;
@@ -93,6 +97,15 @@ async fn create_run(
     Json(req): Json<RunRequest>,
 ) -> Result<(StatusCode, Json<Started>), ApiError> {
     let prepared = request::prepare(&req, &st.files, &st.secrets, &st.project.dir).await?;
+    launch(&st, prepared)
+}
+
+/// Starts `prepared` (or queues it): 202 with its id, 429 `queue_full`
+/// when no run may wait.
+fn launch(
+    st: &RunsState,
+    prepared: request::Prepared,
+) -> Result<(StatusCode, Json<Started>), ApiError> {
     let started = st.runs.start(prepared).map_err(|full| {
         let msg = match full.waiting {
             0 => "No run may wait for a free slot; try again once a run has finished.".to_owned(),
@@ -103,6 +116,42 @@ async fn create_run(
     Ok((StatusCode::ACCEPTED, Json(started)))
 }
 
+/// `POST /runs/{id}/rerun`: starts run `id` again with the same file,
+/// environment, values and timeout, and the definition as it ran then (the
+/// file as it is now when that wasn't stored). Checked like a new run, so
+/// a secret or environment that changed since shows as a 422. 409
+/// `definition_unavailable` when neither text nor file is there any more.
+#[utoipa::path(post, path = "/runs/{id}/rerun", tag = "runs", operation_id = "rerun_run",
+    params(("id" = String, Path, description = "Run id.")),
+    responses((status = 202, body = Started)))]
+async fn rerun(
+    State(st): State<RunsState>,
+    Path(id): Path<String>,
+) -> Result<(StatusCode, Json<Started>), ApiError> {
+    let meta = match find(&st, &id)? {
+        Found::Live(run) => run.meta.clone(),
+        // `run.json` holds the meta fields flattened; the rest is ignored.
+        Found::Stored(v) => serde_json::from_value(v).unwrap_or_default(),
+    };
+    let definition = st.runs.history().and_then(|h| h.definition(&id));
+    if definition.is_none() && meta.path.is_none() {
+        let msg = format!("The definition run \"{id}\" ran wasn't kept, so it can't run again.");
+        let code = "definition_unavailable";
+        return Err(request::api_error(StatusCode::CONFLICT, code, msg));
+    }
+    let req = RunRequest {
+        path: meta.path,
+        definition,
+        params: meta.params,
+        env: meta.env,
+        timeout: meta.timeout,
+        breakpoints: Vec::new(),
+    };
+    let mut prepared = request::prepare(&req, &st.files, &st.secrets, &st.project.dir).await?;
+    prepared.meta.rerun_of = Some(id);
+    launch(&st, prepared)
+}
+
 /// Query of `GET /runs`.
 #[derive(Debug, Default, Deserialize, IntoParams)]
 #[serde(deny_unknown_fields)]
@@ -111,6 +160,15 @@ struct ListQuery {
     /// Only runs with this status (see [`Summary::status`]).
     #[serde(default)]
     status: Option<String>,
+    /// Only runs of this project file.
+    #[serde(default)]
+    path: Option<String>,
+    /// Only runs this schedule started.
+    #[serde(default)]
+    schedule: Option<String>,
+    /// Only runs older than the run with this id (the next page).
+    #[serde(default)]
+    before: Option<String>,
     /// How many runs at most.
     #[serde(default)]
     limit: Option<usize>,
@@ -125,10 +183,25 @@ async fn list_runs(State(st): State<RunsState>, Query(q): Query<ListQuery>) -> J
         .runs
         .list()
         .into_iter()
-        .filter(|s| q.status.as_deref().is_none_or(|want| s.status == want))
+        .filter(|s| q.wants(s))
         .take(limit)
         .collect();
     Json(runs)
+}
+
+impl ListQuery {
+    /// Whether run `s` passes every filter given. Ids are UUID v7, so
+    /// "older than `before`" is "sorts before it".
+    fn wants(&self, s: &Summary) -> bool {
+        /// `want` is unset or equals `have`.
+        fn eq(want: Option<&str>, have: Option<&str>) -> bool {
+            want.is_none_or(|w| have == Some(w))
+        }
+        eq(self.status.as_deref(), Some(&s.status))
+            && eq(self.path.as_deref(), s.path.as_deref())
+            && eq(self.schedule.as_deref(), s.schedule.as_deref())
+            && self.before.as_deref().is_none_or(|b| s.run_id.as_str() < b)
+    }
 }
 
 /// 404 `run_not_found` for run `id`.
@@ -252,6 +325,7 @@ pub fn routes(state: RunsState) -> OpenApiRouter {
         .routes(routes!(get_run))
         .routes(routes!(cancel_run))
         .routes(routes!(resume_run))
+        .routes(routes!(rerun))
         .routes(routes!(get_logs))
         .routes(routes!(get_definition))
         .routes(routes!(preview::preview))

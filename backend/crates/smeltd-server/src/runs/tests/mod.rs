@@ -9,6 +9,7 @@ mod live;
 mod manage;
 mod preview;
 mod queue;
+mod rerun;
 mod start;
 
 use std::path::{Path, PathBuf};

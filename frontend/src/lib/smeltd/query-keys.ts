@@ -26,6 +26,12 @@ export const smeltdKeys = {
   runs: () => [...smeltdKeys.all, "runs"] as const,
   /** One run as `GET /runs/{id}` answers it. */
   run: (id: string) => [...smeltdKeys.runs(), "detail", id] as const,
+  /** Every page of the run history, whatever the filter. */
+  runLists: () => [...smeltdKeys.runs(), "list"] as const,
+  /** The run history under one filter (pages of `GET /runs`). */
+  runList: (filter: object) => [...smeltdKeys.runLists(), filter] as const,
+  /** The definition text a run ran (`GET /runs/{id}/definition`). */
+  runDefinition: (id: string) => [...smeltdKeys.runs(), "definition", id] as const,
   /** A node preview, by everything it ran (another text or setting, another preview). */
   preview: (request: object) => [...smeltdKeys.all, "preview", request] as const,
   /** Stored log lines of a run. */

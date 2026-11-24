@@ -75,7 +75,7 @@ describe("applyEvent", () => {
 
   it("changes nothing on done, paused or resumed", () => {
     const live = fold([{ type: "step_started", id: "a" }]);
-    const done = { type: "done", run_id: "r", status: "succeeded", name: "p", kind: "pipeline", started_at: "t", steps: [] } as RunEvent;
+    const done = { type: "done", run_id: "r", status: "succeeded", name: "p", kind: "pipeline", started_at: "t", params: {}, steps: [] } as RunEvent;
     expect(applyEvent(live, done)).toBe(live);
     expect(applyEvent(live, { type: "paused", step: "a", matched: 1, columns: [], records: [] })).toBe(live);
     expect(applyEvent(live, { type: "resumed" })).toBe(live);
@@ -92,7 +92,7 @@ describe("applyEvent", () => {
 });
 
 describe("withPause", () => {
-  const run = { run_id: "r", status: "running", name: "p", kind: "pipeline", started_at: "t", steps: [] };
+  const run = { run_id: "r", status: "running", name: "p", kind: "pipeline", started_at: "t", params: {}, steps: [] };
   const pause = { step: "a", matched: 2, columns: [], records: [] };
 
   it("pauses a running run and lets it go on", () => {
@@ -118,7 +118,7 @@ describe("payload and stepMetrics", () => {
       { type: "step_started", id: "a" },
       { type: "step_started", id: "b" },
     ]);
-    const detail = { run_id: "r", status: "failed", name: "p", kind: "pipeline", started_at: "t", steps: [report("a", { status: "failed" })] };
+    const detail = { run_id: "r", status: "failed", name: "p", kind: "pipeline", started_at: "t", params: {}, steps: [report("a", { status: "failed" })] };
     const out = stepMetrics(live, detail);
     expect(out.get("a")?.status).toBe("failed");
     expect(out.get("b")?.status).toBe("running");

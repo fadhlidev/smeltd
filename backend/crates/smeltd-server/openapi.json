@@ -1,6 +1,41 @@
 {
   "components": {
     "schemas": {
+      "Asked": {
+        "description": "What a run was asked with beyond what [`Summary`] shows (`path` and\n`schedule` sit there, so the list can show and filter by them).",
+        "properties": {
+          "env": {
+            "description": "Environment it ran with.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "params": {
+            "description": "Values given for `${NAME}`, as sent.",
+            "type": "object"
+          },
+          "rerun_of": {
+            "description": "Run this one started again, when it is a rerun.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "timeout": {
+            "description": "Run-wide timeout it was given.",
+            "example": "5m",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "params"
+        ],
+        "type": "object"
+      },
       "Author": {
         "additionalProperties": false,
         "description": "Commit author given in `POST /git/commit`.",
@@ -404,8 +439,8 @@
             "description": "Same fields as in the list."
           },
           {
-            "$ref": "#/components/schemas/RunMeta",
-            "description": "What it was asked with: `path`, `env`, `params`."
+            "$ref": "#/components/schemas/Asked",
+            "description": "What else it was asked with: `env`, `params`, `timeout`."
           },
           {
             "properties": {
@@ -1171,45 +1206,6 @@
         ],
         "type": "object"
       },
-      "RunMeta": {
-        "description": "What a run was asked with, kept in its history so it can be read\nback and started again. The definition text is kept apart.",
-        "properties": {
-          "env": {
-            "description": "Environment it ran with.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "params": {
-            "description": "Values given for `${NAME}`, as sent.",
-            "type": "object"
-          },
-          "path": {
-            "description": "Project file it ran, absent for an inline definition.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "schedule": {
-            "description": "Schedule that started it (`schedules/<name>.yaml`); absent for runs\nstarted by hand.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "timeout": {
-            "description": "Run-wide timeout it was given.",
-            "example": "5m",
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "type": "object"
-      },
       "RunRequest": {
         "additionalProperties": false,
         "description": "What to run and with which values.",
@@ -1828,6 +1824,13 @@
             "description": "Name of the definition.",
             "type": "string"
           },
+          "path": {
+            "description": "Project file it ran; absent for an inline definition.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "queued_ms": {
             "description": "How long it waited for a free slot; absent while queued and when\nit never waited.",
             "format": "int64",
@@ -1840,6 +1843,13 @@
           "run_id": {
             "description": "Run id.",
             "type": "string"
+          },
+          "schedule": {
+            "description": "Schedule that started it; absent for runs started by hand.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "started_at": {
             "description": "Time the run was accepted, RFC 3339 UTC.",
@@ -3329,6 +3339,33 @@
             }
           },
           {
+            "description": "Only runs of this project file.",
+            "in": "query",
+            "name": "path",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only runs this schedule started.",
+            "in": "query",
+            "name": "schedule",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only runs older than the run with this id (the next page).",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "description": "How many runs at most.",
             "in": "query",
             "name": "limit",
@@ -3535,6 +3572,37 @@
           }
         },
         "summary": "`GET /runs/{id}/logs`: stored log lines, oldest first; `[]` when none.",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/v1/runs/{id}/rerun": {
+      "post": {
+        "operationId": "rerun_run",
+        "parameters": [
+          {
+            "description": "Run id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Started"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`POST /runs/{id}/rerun`: starts run `id` again with the same file,\nenvironment, values and timeout, and the definition as it ran then (the\nfile as it is now when that wasn't stored). Checked like a new run, so\na secret or environment that changed since shows as a 422. 409\n`definition_unavailable` when neither text nor file is there any more.",
         "tags": [
           "runs"
         ]

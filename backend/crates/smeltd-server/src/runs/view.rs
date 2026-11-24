@@ -8,6 +8,8 @@ use utoipa::ToSchema;
 use super::pause::Paused;
 use super::registry::{Run, RunState};
 use super::request::RunMeta;
+use smeltd_spec::timing::Span;
+use std::collections::BTreeMap;
 
 /// A run as listed: where it is and how long it took. Also read back from
 /// the run history.
@@ -36,6 +38,43 @@ pub struct Summary {
     /// Wall time of the run; absent while running.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub duration_ms: Option<u64>,
+    /// Project file it ran; absent for an inline definition.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// Schedule that started it; absent for runs started by hand.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schedule: Option<String>,
+}
+
+/// What a run was asked with beyond what [`Summary`] shows (`path` and
+/// `schedule` sit there, so the list can show and filter by them).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, ToSchema)]
+pub struct Asked {
+    /// Environment it ran with.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub env: Option<String>,
+    /// Values given for `${NAME}`, as sent.
+    #[schema(value_type = Object)]
+    pub params: BTreeMap<String, serde_json::Value>,
+    /// Run-wide timeout it was given.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<String>, example = "5m")]
+    pub timeout: Option<Span>,
+    /// Run this one started again, when it is a rerun.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rerun_of: Option<String>,
+}
+
+impl From<&RunMeta> for Asked {
+    /// The part of `meta` the summary doesn't carry.
+    fn from(meta: &RunMeta) -> Self {
+        Self {
+            env: meta.env.clone(),
+            params: meta.params.clone(),
+            timeout: meta.timeout,
+            rerun_of: meta.rerun_of.clone(),
+        }
+    }
 }
 
 /// A run with what every step did.
@@ -44,9 +83,9 @@ pub struct Detail {
     /// Same fields as in the list.
     #[serde(flatten)]
     pub summary: Summary,
-    /// What it was asked with: `path`, `env`, `params`.
+    /// What else it was asked with: `env`, `params`, `timeout`.
     #[serde(flatten)]
-    pub meta: RunMeta,
+    pub asked: Asked,
     /// One entry per node or task once finished; empty while running.
     pub steps: Vec<StepReport>,
     /// Why the run failed or couldn't run, worded for the user.
@@ -82,6 +121,8 @@ pub fn summary(run: &Run) -> Summary {
         queued_ms: run.waited_ms.get().copied().filter(|ms| *ms > 0),
         finished_at,
         duration_ms,
+        path: run.meta.path.clone(),
+        schedule: run.meta.schedule.clone(),
     }
 }
 
@@ -102,7 +143,7 @@ pub fn detail(run: &Run) -> Detail {
     };
     Detail {
         summary,
-        meta: run.meta.clone(),
+        asked: Asked::from(&run.meta),
         steps,
         error,
         paused,

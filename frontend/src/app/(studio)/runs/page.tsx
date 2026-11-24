@@ -1,6 +1,16 @@
-import { SectionPage } from "@/features/shell";
+import { Suspense } from "react";
 
-/** Run history and live runs (filled in Phase 2). */
-export default function RunsPage() {
-  return <SectionPage href="/runs" empty="No runs" />;
+import { Skeleton } from "@/components/ui/skeleton";
+import { RunsPage } from "@/features/run-history";
+
+/**
+ * Runs: the run history and one run in full. The page reads its URL's
+ * query, so it renders in the browser under a Suspense boundary.
+ */
+export default function Page() {
+  return (
+    <Suspense fallback={<Skeleton className="m-4 h-8" />}>
+      <RunsPage />
+    </Suspense>
+  );
 }

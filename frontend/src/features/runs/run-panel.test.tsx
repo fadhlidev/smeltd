@@ -35,6 +35,7 @@ const detail = (status: string, extra: Partial<RunDetail> = {}): RunDetail => ({
   name: "p",
   kind: "pipeline",
   started_at: "t",
+  params: {},
   steps: [],
   ...extra,
 });

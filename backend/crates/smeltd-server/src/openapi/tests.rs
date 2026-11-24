@@ -60,6 +60,7 @@ const ROUTES: &[&str] = &[
     "POST /api/v1/runs",
     "GET /api/v1/runs/{id}",
     "POST /api/v1/runs/{id}/cancel",
+    "POST /api/v1/runs/{id}/rerun",
     "POST /api/v1/runs/{id}/resume",
     "GET /api/v1/runs/{id}/logs",
     "GET /api/v1/runs/{id}/definition",

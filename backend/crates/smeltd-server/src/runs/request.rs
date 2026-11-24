@@ -75,6 +75,9 @@ pub struct RunMeta {
     /// started by hand.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub schedule: Option<String>,
+    /// Run this one started again (`POST /runs/{id}/rerun`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rerun_of: Option<String>,
 }
 
 /// A request turned into everything a run needs.
@@ -261,6 +264,7 @@ pub async fn prepare(
         params: req.params.clone(),
         timeout: req.timeout,
         schedule: None,
+        rerun_of: None,
     };
     Ok(Prepared {
         ready,

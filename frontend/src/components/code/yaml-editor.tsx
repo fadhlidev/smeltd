@@ -34,12 +34,14 @@ export function toDiagnostics(doc: Text, problems: readonly Problem[]): Diagnost
 export type YamlEditorProps = {
   /** The text shown. */
   value: string;
-  /** Gets every edit, as the whole new text. */
-  onChange: (text: string) => void;
+  /** Gets every edit, as the whole new text (never called when `readOnly`). */
+  onChange?: (text: string) => void;
   /** Problems to mark in the text. */
   problems?: readonly Problem[];
   /** Accessible name of the text area. */
   label: string;
+  /** Shows the text without letting it be edited (a definition as it ran). */
+  readOnly?: boolean;
 };
 
 /** No problems: one shared empty list, so the effect below doesn't rerun for nothing. */
@@ -50,7 +52,7 @@ const NONE: readonly Problem[] = [];
  * change. The view is kept in state (not a ref) because CodeMirror creates
  * it after the first render: problems known up front must wait for it.
  */
-export function YamlEditor({ value, onChange, problems = NONE, label }: YamlEditorProps) {
+export function YamlEditor({ value, onChange, problems = NONE, label, readOnly = false }: YamlEditorProps) {
   const [view, setView] = useState<EditorView | null>(null);
   const extensions = useMemo(
     () => [yaml(), lintGutter(), EditorView.contentAttributes.of({ "aria-label": label }), ...editorTheme],
@@ -68,6 +70,7 @@ export function YamlEditor({ value, onChange, problems = NONE, label }: YamlEdit
       theme="none"
       extensions={extensions}
       onChange={onChange}
+      readOnly={readOnly}
     />
   );
 }
