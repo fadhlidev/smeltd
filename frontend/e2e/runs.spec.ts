@@ -54,6 +54,11 @@ test.describe("Running from the editor", () => {
     await expect(output.getByText("3 records from gen")).toBeVisible({ timeout: 30_000 });
     await expect(output.getByRole("table", { name: "Preview of gen" }).getByRole("row")).toHaveCount(4);
 
+    // Right-clicking a step previews it straight away.
+    await page.getByRole("group", { name: /^gen / }).getByText("gen", { exact: true }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Preview rejected records" }).click();
+    await expect(output.getByText("No rejected records from gen.")).toBeVisible({ timeout: 30_000 });
+
     const runs = await request.get("/api/smeltd/runs");
     expect(runs.ok()).toBe(true);
     expect(JSON.stringify(await runs.json())).toContain("counted");

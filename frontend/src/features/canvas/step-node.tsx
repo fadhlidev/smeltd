@@ -5,11 +5,13 @@ import { Box, CircleAlert, TriangleAlert } from "lucide-react";
 import { DynamicIcon, type IconName, iconNames } from "lucide-react/dynamic";
 
 import { Badge } from "@/components/ui/badge";
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "@/components/ui/context-menu";
 import type { StepMetrics } from "@/features/runs";
 
 import type { StepNode } from "./flow";
 import type { StepProblems } from "./validation";
 import { ERROR_HANDLE } from "./link-style";
+import { useStepActions } from "./step-actions";
 
 /** Names lucide knows; catalog icons outside it fall back to a plain box. */
 const ICONS = new Set<string>(iconNames);
@@ -32,13 +34,41 @@ function spread(i: number, n: number): string {
  * output (rejected records, or a failed task) at the bottom. More than one
  * copy shows an `xN` badge, and the engine's problems with the step as a
  * badge with their count (errors red, warnings only muted). After a run,
- * its counters sit under the step.
+ * its counters sit under the step. Right-click offers the editor's step
+ * actions (see {@link StepMenu}).
  */
-export function StepNodeView({ id, data, selected }: NodeProps<StepNode>) {
+export function StepNodeView(props: NodeProps<StepNode>) {
+  const { preview } = useStepActions();
+  const box = <StepBox id={props.id} data={props.data} selected={props.selected} />;
+  if (!preview) return box;
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger asChild>{box}</ContextMenuTrigger>
+      <StepMenu id={props.id} preview={preview} />
+    </ContextMenu>
+  );
+}
+
+/** The context menu of step `id`: preview what it sends or rejects. */
+function StepMenu({ id, preview }: { id: string; preview: NonNullable<ReturnType<typeof useStepActions>["preview"]> }) {
+  return (
+    <ContextMenuContent aria-label={`Actions of ${id}`}>
+      <ContextMenuItem onSelect={() => preview(id, false)}>Preview records</ContextMenuItem>
+      <ContextMenuItem onSelect={() => preview(id, true)}>Preview rejected records</ContextMenuItem>
+    </ContextMenuContent>
+  );
+}
+
+/** Props of {@link StepBox}: the step, plus what a menu trigger hands its child. */
+type StepBoxProps = Pick<NodeProps<StepNode>, "id" | "data" | "selected"> & React.ComponentProps<"div">;
+
+/** The step itself; passes a menu trigger's props (handlers, ref, state) to its box. */
+function StepBox({ id, data, selected, ...trigger }: StepBoxProps) {
   const targets: (string | null)[] = [null, ...data.inputs];
   const sources: (string | null)[] = data.ports.length > 0 ? data.ports : [null];
   return (
     <div
+      {...trigger}
       className={`relative flex min-w-36 items-center gap-2 rounded-md border bg-card px-3 py-2 text-card-foreground shadow-xs ${
         selected ? "border-primary ring-2 ring-ring/50" : "border-border"
       }`}

@@ -10,11 +10,12 @@ import { useStore } from "zustand";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { type FileContent, saveFile, type WrittenFile } from "@/lib/smeltd/files";
-import { RunControls, RunPanel, RunPanelToggle, useStepMetrics } from "@/features/runs";
+import { NO_SETTINGS, previewRequest, RunControls, RunPanel, RunPanelToggle, usePanelStore, useRunStore, useStepMetrics } from "@/features/runs";
 import { errorMessage } from "@/lib/smeltd/http";
 import { smeltdKeys } from "@/lib/smeltd/query-keys";
 
 import { Canvas, middleOf } from "./canvas";
+import { type StepActions, StepActionsContext } from "./step-actions";
 import { type CanvasStore, createCanvasStore, isDirty, reloadCanvas } from "./canvas-store";
 import { type Graph, type Point, positionOf } from "./graph";
 import { Palette } from "./palette";
@@ -60,7 +61,7 @@ export function CanvasEditor({ path, file, graph }: { path: string; file: FileCo
  * step's properties. The engine checks the text the file would hold now
  * (debounced) and the canvas badges each step's problems; the last run's
  * counters show under each step, live while it runs; the run panel below
- * holds its log and node previews.
+ * holds its log and node previews (right-click a step to preview it).
  */
 function EditorBody({ path, store, save }: { path: string; store: CanvasStore; save: ReturnType<typeof useSave> }) {
   const [showYaml, setShowYaml] = useState(false);
@@ -76,6 +77,7 @@ function EditorBody({ path, store, save }: { path: string; store: CanvasStore; s
   const blocked = firstError(validation);
   const metrics = useStepMetrics(path);
   const stepIds = useMemo(() => (kind === "Pipeline" ? graph.steps.map((s) => s.id) : null), [kind, graph]);
+  const actions = useMemo<StepActions>(() => (kind === "Pipeline" ? { preview: (id, errors) => previewStep(path, text, id, errors) } : {}), [kind, path, text]);
   return (
     <div className="flex h-full min-h-0 flex-col">
       <Toolbar path={path} store={store} saving={save.isPending} onSave={() => save.mutate()} showYaml={showYaml} onToggleYaml={() => setShowYaml((v) => !v)}>
@@ -87,7 +89,9 @@ function EditorBody({ path, store, save }: { path: string; store: CanvasStore; s
           <Palette kind={kind} onPick={(type) => store.getState().add(type, middleOf(box.current, screenToFlowPosition))} />
         </aside>
         <div ref={box} className="min-h-0 min-w-0 flex-1">
-          <Canvas store={store} label={`Canvas of ${path}`} problems={problems} metrics={metrics} />
+          <StepActionsContext value={actions}>
+            <Canvas store={store} label={`Canvas of ${path}`} problems={problems} metrics={metrics} />
+          </StepActionsContext>
         </div>
         {showYaml && <YamlPane path={path} store={store} />}
         <PropertiesPanel store={store} />
@@ -95,6 +99,20 @@ function EditorBody({ path, store, save }: { path: string; store: CanvasStore; s
       <RunPanel path={path} text={text} steps={stepIds} />
     </div>
   );
+}
+
+/**
+ * Opens the run panel on the preview of step `id` of `path` (text `text`)
+ * with the file's run settings; a toast says why when it can't (a required
+ * parameter has no value).
+ */
+function previewStep(path: string, text: string, id: string, errors: boolean) {
+  const settings = useRunStore.getState().settings[path] ?? NO_SETTINGS;
+  try {
+    usePanelStore.getState().preview(path, previewRequest(path, text, settings, id, errors));
+  } catch (err) {
+    toast.error(errorMessage(err));
+  }
 }
 
 /** Runs `save` on ⌘/Ctrl+S instead of the browser's "save page". */
