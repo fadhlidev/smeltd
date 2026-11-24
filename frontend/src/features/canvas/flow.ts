@@ -5,6 +5,8 @@
  */
 import type { Connection, Edge, Node } from "@xyflow/react";
 
+import type { StepMetrics } from "@/features/runs";
+
 import { noteId, type Size } from "./canvas-store";
 import type { StepProblems } from "./validation";
 import type { CatalogEntry } from "./catalog";
@@ -36,6 +38,8 @@ export type StepData = {
   failure: string;
   /** The engine's problems with this step, badged on it; `null` when it has none. */
   problems: StepProblems | null;
+  /** Counters of the step in the file's last run, shown under it; `null` before it ran. */
+  metrics: StepMetrics | null;
 };
 
 /** A drawn step. */
@@ -81,13 +85,14 @@ function union(declared: readonly string[], used: Iterable<string | null>): stri
  * measured. Connection points are the catalog's plus any the file's links
  * already use (ports that depend on config, like switch cases), so every
  * link has both ends to attach to. `problems` (by step id) are badged on
- * their step.
+ * their step, and `metrics` (of the last run, by step id) shown under it.
  */
 export function toNodes(
   graph: Graph,
   view: View,
   catalog: ReadonlyMap<string, CatalogEntry>,
   problems: ReadonlyMap<string, StepProblems> = new Map(),
+  metrics: ReadonlyMap<string, StepMetrics> = new Map(),
 ): StepNode[] {
   const selected = new Set(view.selectedSteps);
   return graph.steps.map((s) => {
@@ -106,6 +111,7 @@ export function toNodes(
         copies: copiesOf(s),
         failure: graph.kind === "Pipeline" ? "error" : "on failure",
         problems: problems.get(s.id) ?? null,
+        metrics: metrics.get(s.id) ?? null,
       },
       selected: selected.has(s.id),
       measured: view.measured[s.id],

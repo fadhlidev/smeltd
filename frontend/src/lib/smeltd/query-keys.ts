@@ -21,4 +21,8 @@ export const smeltdKeys = {
   runs: () => [...smeltdKeys.all, "runs"] as const,
   /** One run as `GET /runs/{id}` answers it. */
   run: (id: string) => [...smeltdKeys.runs(), "detail", id] as const,
+  /** What a run's live events told so far (written by the events socket, never fetched). */
+  runLive: (id: string) => [...smeltdKeys.runs(), "live", id] as const,
+  /** Studio's runtime settings (`/api/config`). */
+  config: () => [...smeltdKeys.all, "config"] as const,
 };

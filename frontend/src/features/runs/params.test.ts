@@ -25,6 +25,7 @@ describe("declaredParams", () => {
     expect(declaredParams("params: {\n")).toEqual([]);
     expect(declaredParams("- a\n")).toEqual([]);
     expect(declaredParams("")).toEqual([]);
+    expect(declaredParams("a: *x\n")).toEqual([]);
   });
 
   it("defaults the type to string and ignores a non-string description", () => {

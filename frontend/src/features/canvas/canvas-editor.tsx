@@ -10,7 +10,7 @@ import { useStore } from "zustand";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { type FileContent, saveFile, type WrittenFile } from "@/lib/smeltd/files";
-import { RunControls } from "@/features/runs";
+import { RunControls, useStepMetrics } from "@/features/runs";
 import { errorMessage } from "@/lib/smeltd/http";
 import { smeltdKeys } from "@/lib/smeltd/query-keys";
 
@@ -58,7 +58,8 @@ export function CanvasEditor({ path, file, graph }: { path: string; file: FileCo
  * The editor inside the canvas provider (it needs the viewport to place
  * steps): palette, canvas, the YAML pane when open, and the selected
  * step's properties. The engine checks the text the file would hold now
- * (debounced) and the canvas badges each step's problems.
+ * (debounced) and the canvas badges each step's problems; the last run's
+ * counters show under each step, live while it runs.
  */
 function EditorBody({ path, store, save }: { path: string; store: CanvasStore; save: ReturnType<typeof useSave> }) {
   const [showYaml, setShowYaml] = useState(false);
@@ -72,6 +73,7 @@ function EditorBody({ path, store, save }: { path: string; store: CanvasStore; s
   const validation = useValidation(text);
   const problems = useMemo(() => problemsByStep(validation), [validation]);
   const blocked = firstError(validation);
+  const metrics = useStepMetrics(path);
   return (
     <div className="flex h-full min-h-0 flex-col">
       <Toolbar path={path} store={store} saving={save.isPending} onSave={() => save.mutate()} showYaml={showYaml} onToggleYaml={() => setShowYaml((v) => !v)}>
@@ -82,7 +84,7 @@ function EditorBody({ path, store, save }: { path: string; store: CanvasStore; s
           <Palette kind={kind} onPick={(type) => store.getState().add(type, middleOf(box.current, screenToFlowPosition))} />
         </aside>
         <div ref={box} className="min-h-0 min-w-0 flex-1">
-          <Canvas store={store} label={`Canvas of ${path}`} problems={problems} />
+          <Canvas store={store} label={`Canvas of ${path}`} problems={problems} metrics={metrics} />
         </div>
         {showYaml && <YamlPane path={path} store={store} />}
         <PropertiesPanel store={store} />

@@ -10,6 +10,7 @@ import { errorMessage } from "@/lib/smeltd/http";
 import { smeltdKeys } from "@/lib/smeltd/query-keys";
 
 import { cancelRun, isFinished, type RunDetail, runQuery, startRun } from "./api";
+import { useRunEvents } from "./events";
 import { declaredParams, missingParams, paramValues } from "./params";
 import { RunDialog } from "./run-dialog";
 import { NO_SETTINGS, type RunSettings, useRunStore } from "./run-store";
@@ -28,8 +29,9 @@ export type RunControlsProps = {
 /**
  * Run and Stop for the file being edited, with the environment and
  * parameter values chosen in the run dialog (the gear, or Run itself when
- * a required value is missing), and the status of the last run. Runs what
- * is on screen, saved or not, from the file's folder.
+ * a required value is missing), and the status of the last run, followed
+ * over its events socket (polled when there is none). Runs what is on
+ * screen, saved or not, from the file's folder.
  */
 export function RunControls({ path, text, blocked }: RunControlsProps) {
   const [dialog, setDialog] = useState(false);
@@ -37,7 +39,8 @@ export function RunControls({ path, text, blocked }: RunControlsProps) {
   const runId = useRunStore((s) => s.lastRun[path]);
   const params = useMemo(() => declaredParams(text), [text]);
   const start = useStart(path);
-  const run = useQuery({ ...runQuery(runId ?? ""), enabled: runId !== undefined });
+  const socket = useRunEvents(runId);
+  const run = useQuery({ ...runQuery(runId ?? "", socket !== "open"), enabled: runId !== undefined });
   const live = run.data !== undefined && !isFinished(run.data.status);
   const stop = useMutation({
     mutationFn: () => cancelRun(runId ?? ""),

@@ -36,6 +36,9 @@ test.describe("Running from the editor", () => {
     await dialog.getByRole("button", { name: "Run" }).click();
 
     await expect(page.getByRole("status", { name: /^Succeeded/ })).toBeVisible({ timeout: 30_000 });
+    // Each step shows its counters from the run (the log sink passes nothing on).
+    await expect(page.getByRole("status", { name: "succeeded: 0 in, 3 out, 0 rejected" })).toBeVisible();
+    await expect(page.getByRole("status", { name: "succeeded: 3 in, 0 out, 0 rejected" })).toBeVisible();
     const runs = await request.get("/api/smeltd/runs");
     expect(runs.ok()).toBe(true);
     expect(JSON.stringify(await runs.json())).toContain("counted");

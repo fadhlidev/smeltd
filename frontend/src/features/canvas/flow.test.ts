@@ -57,6 +57,10 @@ describe("toNodes", () => {
     const problems = { errors: 1, warnings: 0, messages: ["Bad."] };
     const marked = toNodes(GRAPH, VIEW, BY_TYPE, new Map([["filter", problems]]));
     expect(marked.map((n) => n.data.problems)).toEqual([null, problems, null, null]);
+    expect(marked.every((n) => n.data.metrics === null)).toBe(true);
+    const ran = { status: "succeeded" as const, records_in: 1, records_out: 1, records_error: 0, records_per_sec: 1 };
+    const counted = toNodes(GRAPH, VIEW, BY_TYPE, new Map(), new Map([["log", ran]]));
+    expect(counted.map((n) => n.data.metrics)).toEqual([null, null, ran, null]);
   });
 
   it("carries copies and names the failure output per kind", () => {

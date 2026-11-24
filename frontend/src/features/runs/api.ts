@@ -45,15 +45,15 @@ export async function cancelRun(id: string): Promise<void> {
 export const RUN_POLL_MS = 1000;
 
 /**
- * Query for run `id`, read again every {@link RUN_POLL_MS} until it ends.
- * Polling stands in until the live event stream drives the run views.
+ * Query for run `id`. With `poll`, read again every {@link RUN_POLL_MS}
+ * until it ends: the fallback while no events socket feeds it.
  */
-export function runQuery(id: string) {
+export function runQuery(id: string, poll = true) {
   return queryOptions({
     queryKey: smeltdKeys.run(id),
     queryFn: async ({ signal }) =>
       (await http.get<RunDetail>(`/runs/${encodeURIComponent(id)}`, { signal })).data,
-    refetchInterval: (q) => (q.state.data && isFinished(q.state.data.status) ? false : RUN_POLL_MS),
+    refetchInterval: (q) => (!poll || (q.state.data && isFinished(q.state.data.status)) ? false : RUN_POLL_MS),
   });
 }
 

@@ -47,9 +47,15 @@ function declared(name: string, v: unknown): DeclaredParam {
 
 /** The parameters `source` declares, in file order; none when it can't be read. */
 export function declaredParams(source: string): DeclaredParam[] {
-  const doc = parseDocument(source);
-  if (doc.errors.length > 0) return [];
-  const root: unknown = doc.toJS();
+  let root: unknown;
+  try {
+    const doc = parseDocument(source);
+    if (doc.errors.length > 0) return [];
+    // Resolving aliases can still throw (an alias before its anchor).
+    root = doc.toJS();
+  } catch {
+    return [];
+  }
   if (!isRecord(root) || !isRecord(root.params)) return [];
   return Object.entries(root.params).map(([name, v]) => declared(name, v));
 }

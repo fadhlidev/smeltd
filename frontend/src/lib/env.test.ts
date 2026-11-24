@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { DEFAULT_SMELTD_API_URL, smeltdApiUrl } from "@/lib/env";
+import { DEFAULT_SMELTD_API_URL, smeltdApiUrl, smeltdPublicApiUrl } from "@/lib/env";
 
 describe("smeltdApiUrl", () => {
   it("falls back to the local default when unset or empty", () => {
@@ -20,5 +20,21 @@ describe("smeltdApiUrl", () => {
     expect(smeltdApiUrl()).toBe("http://a");
     vi.stubEnv("SMELTD_API_URL", "http://b");
     expect(smeltdApiUrl()).toBe("http://b");
+  });
+});
+
+describe("smeltdPublicApiUrl", () => {
+  it("is null when unset or empty", () => {
+    vi.stubEnv("SMELTD_PUBLIC_API_URL", undefined);
+    expect(smeltdPublicApiUrl()).toBeNull();
+    vi.stubEnv("SMELTD_PUBLIC_API_URL", "");
+    expect(smeltdPublicApiUrl()).toBeNull();
+    vi.stubEnv("SMELTD_PUBLIC_API_URL", "/");
+    expect(smeltdPublicApiUrl()).toBeNull();
+  });
+
+  it("uses the env value and strips trailing slashes", () => {
+    vi.stubEnv("SMELTD_PUBLIC_API_URL", "https://smeltd.example.com:8443/");
+    expect(smeltdPublicApiUrl()).toBe("https://smeltd.example.com:8443");
   });
 });

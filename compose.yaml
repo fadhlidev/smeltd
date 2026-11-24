@@ -31,6 +31,9 @@ services:
     image: localhost/smeltd/studio:dev
     environment:
       SMELTD_API_URL: http://backend:8080
+      # Where the browser reaches the API itself, for live run events
+      # (WebSocket, which the Studio's proxy can't carry). Unset: runs are polled.
+      SMELTD_PUBLIC_API_URL: http://localhost:${SMELTD_API_PORT:-8080}
     ports:
       - "${SMELTD_STUDIO_PORT:-3000}:3000"
     depends_on:

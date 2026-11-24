@@ -5,6 +5,7 @@ import { Box, CircleAlert, TriangleAlert } from "lucide-react";
 import { DynamicIcon, type IconName, iconNames } from "lucide-react/dynamic";
 
 import { Badge } from "@/components/ui/badge";
+import type { StepMetrics } from "@/features/runs";
 
 import type { StepNode } from "./flow";
 import type { StepProblems } from "./validation";
@@ -30,7 +31,8 @@ function spread(i: number, n: number): string {
  * the right (one main output, or one per named port), and the failure
  * output (rejected records, or a failed task) at the bottom. More than one
  * copy shows an `xN` badge, and the engine's problems with the step as a
- * badge with their count (errors red, warnings only muted).
+ * badge with their count (errors red, warnings only muted). After a run,
+ * its counters sit under the step.
  */
 export function StepNodeView({ id, data, selected }: NodeProps<StepNode>) {
   const targets: (string | null)[] = [null, ...data.inputs];
@@ -59,6 +61,7 @@ export function StepNodeView({ id, data, selected }: NodeProps<StepNode>) {
         </Badge>
       )}
       {data.problems && <ProblemBadge problems={data.problems} />}
+      {data.metrics && <MetricsStrip metrics={data.metrics} />}
       {targets.map((name, i) => (
         <Handle
           key={`in:${name ?? ""}`}
@@ -114,5 +117,43 @@ function ProblemBadge({ problems }: { problems: StepProblems }) {
       {errors ? <CircleAlert aria-hidden /> : <TriangleAlert aria-hidden />}
       {count}
     </Badge>
+  );
+}
+
+/** Counts like `1.2K`, `3.4M`, short enough for under a step. */
+const COMPACT = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
+
+/** Words for how a step ended (or that it runs), for the strip's label. */
+const STATUS_WORDS: Record<StepMetrics["status"], string> = {
+  running: "running",
+  succeeded: "succeeded",
+  failed: "failed",
+  cancelled: "stopped",
+  skipped: "skipped",
+};
+
+/**
+ * A step's counters in the last run, under it: records in, out, rejected
+ * (in the destructive colour when any) and the rate while it runs. The
+ * label reads them out in full with the step's status.
+ */
+export function MetricsStrip({ metrics }: { metrics: StepMetrics }) {
+  const { status, records_in, records_out, records_error, records_per_sec } = metrics;
+  const label =
+    `${STATUS_WORDS[status]}: ${records_in} in, ${records_out} out, ${records_error} rejected` +
+    (status === "running" ? `, ${records_per_sec} records/s` : "");
+  const tone = status === "failed" ? "border-destructive text-destructive" : "border-border text-muted-foreground";
+  return (
+    <div
+      role="status"
+      aria-label={label}
+      title={label}
+      className={`absolute top-full left-1/2 mt-1 flex -translate-x-1/2 items-center gap-1.5 rounded border bg-card px-1.5 font-mono text-[10px] whitespace-nowrap ${tone}`}
+    >
+      <span>in {COMPACT.format(records_in)}</span>
+      <span>out {COMPACT.format(records_out)}</span>
+      {records_error > 0 && <span className="text-destructive">err {COMPACT.format(records_error)}</span>}
+      {status === "running" && <span>{COMPACT.format(records_per_sec)}/s</span>}
+    </div>
   );
 }

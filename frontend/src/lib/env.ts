@@ -11,3 +11,13 @@ export const DEFAULT_SMELTD_API_URL = "http://127.0.0.1:8080";
 export function smeltdApiUrl(): string {
   return (process.env.SMELTD_API_URL || DEFAULT_SMELTD_API_URL).replace(/\/+$/, "");
 }
+
+/**
+ * Base URL of the smeltd API as the browser reaches it (`SMELTD_PUBLIC_API_URL`),
+ * without trailing slashes, or `null` when unset. Live run events need it:
+ * they are a WebSocket, which the same-origin proxy can't carry. Without it,
+ * Studio follows runs by polling instead.
+ */
+export function smeltdPublicApiUrl(): string | null {
+  return process.env.SMELTD_PUBLIC_API_URL?.replace(/\/+$/, "") || null;
+}

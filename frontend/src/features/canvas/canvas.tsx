@@ -19,6 +19,8 @@ import { useHotkeys } from "react-hotkeys-hook";
 import { useStore } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 
+import type { StepMetrics } from "@/features/runs";
+
 import type { CanvasStore } from "./canvas-store";
 import { catalogQuery, type CatalogEntry } from "./catalog";
 import { type CanvasNode, connectionToLink, toEdges, toNodes, toNoteNodes } from "./flow";
@@ -43,6 +45,9 @@ const NO_CATALOG: ReadonlyMap<string, CatalogEntry> = new Map();
 /** No problems: the default while nothing has been checked. */
 const NO_PROBLEMS: ReadonlyMap<string, StepProblems> = new Map();
 
+/** No metrics: the default before any run. */
+const NO_METRICS: ReadonlyMap<string, StepMetrics> = new Map();
+
 /**
  * The graph of one definition, editable: drag steps, connect their handles,
  * select (click, Shift+drag a box), delete (Backspace/Delete), copy/paste
@@ -51,16 +56,19 @@ const NO_PROBLEMS: ReadonlyMap<string, StepProblems> = new Map();
  * under the steps and move, select and delete like them. Must sit inside a
  * `ReactFlowProvider`. Light/dark follows the page theme (the `dark` class
  * on `<html>`), and colours come from the theme tokens (`canvas.css`).
- * `problems` (the engine's, by step id) are badged on their steps.
+ * `problems` (the engine's, by step id) are badged on their steps, and
+ * `metrics` (of the file's last run, by step id) shown under them.
  */
 export function Canvas({
   store,
   label,
   problems = NO_PROBLEMS,
+  metrics = NO_METRICS,
 }: {
   store: CanvasStore;
   label: string;
   problems?: ReadonlyMap<string, StepProblems>;
+  metrics?: ReadonlyMap<string, StepMetrics>;
 }) {
   const { graph, ...view } = useStore(
     store,
@@ -76,8 +84,8 @@ export function Canvas({
   const { data: catalog } = useQuery(catalogQuery(graph.kind));
   const byType = useMemo(() => (catalog ? new Map(catalog.map((e) => [e.type, e])) : NO_CATALOG), [catalog]);
   const nodes = useMemo<CanvasNode[]>(
-    () => [...toNoteNodes(graph, view, (i, text) => store.getState().noteText(i, text)), ...toNodes(graph, view, byType, problems)],
-    [graph, view, byType, store, problems],
+    () => [...toNoteNodes(graph, view, (i, text) => store.getState().noteText(i, text)), ...toNodes(graph, view, byType, problems, metrics)],
+    [graph, view, byType, store, problems, metrics],
   );
   const edges = useMemo(() => toEdges(graph, view), [graph, view]);
   const { screenToFlowPosition } = useReactFlow();

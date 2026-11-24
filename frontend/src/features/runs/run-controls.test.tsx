@@ -48,6 +48,8 @@ function serveRuns(statuses: RunDetail[]) {
       return HttpResponse.json(detail("cancelling"), { status: 202 });
     }),
     http.get(`${API}/environments`, () => HttpResponse.json({ environments: ["dev", "prod"] })),
+    // No public API URL: the run is polled.
+    http.get("/api/config", () => HttpResponse.json({ public_api_url: null })),
   );
   return { started, cancels };
 }
