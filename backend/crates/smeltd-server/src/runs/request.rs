@@ -71,6 +71,10 @@ pub struct RunMeta {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<String>, example = "5m")]
     pub timeout: Option<Span>,
+    /// Schedule that started it (`schedules/<name>.yaml`); absent for runs
+    /// started by hand.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schedule: Option<String>,
 }
 
 /// A request turned into everything a run needs.
@@ -256,6 +260,7 @@ pub async fn prepare(
         env: req.env.clone(),
         params: req.params.clone(),
         timeout: req.timeout,
+        schedule: None,
     };
     Ok(Prepared {
         ready,

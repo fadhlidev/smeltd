@@ -1,4 +1,5 @@
 /** Public surface of the runs feature: starting, stopping and following runs, their breakpoints, log and node previews. */
+export { environmentsQuery } from "./api";
 export { BreakpointDialog } from "./breakpoint-dialog";
 export { activeBreakpoints, type Breakpoint, describeBreakpoint } from "./breakpoints";
 export type { StepMetrics } from "./live";

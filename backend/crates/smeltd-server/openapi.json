@@ -681,6 +681,47 @@
         ],
         "type": "object"
       },
+      "LastFire": {
+        "description": "What a schedule last did.",
+        "properties": {
+          "error": {
+            "description": "Why the run couldn't start.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fired_at": {
+            "description": "Fire time handled last (RFC 3339 UTC): fires up to it are done,\nskipped or waiting; later ones are still to come.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "outcome": {
+            "description": "What happened at `fired_at`: `started`, `queued` (waits for the\nprevious run), `skipped` (the previous run still went), `missed`\n(fires dropped by the misfire policy), `disabled` (the schedule was\noff) or `failed` (the run couldn't start, see `error`); absent\nbefore the first fire.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pattern": {
+            "description": "Cron pattern and time zone `fired_at` was counted on; a schedule\nwhose pattern changed starts counting afresh instead of catching up.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "run_id": {
+            "description": "Run started by the last fire that started one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "Location": {
         "description": "Where a problem is. Every part is optional: fill in what is known.",
         "properties": {
@@ -753,6 +794,14 @@
         ],
         "type": "object"
       },
+      "Misfire": {
+        "description": "What fires missed while the server was down (or stalled) do.",
+        "enum": [
+          "run_once",
+          "skip"
+        ],
+        "type": "string"
+      },
       "Move": {
         "additionalProperties": false,
         "description": "Body of `PATCH /files/{path}`.",
@@ -809,6 +858,14 @@
           "name"
         ],
         "type": "object"
+      },
+      "Overlap": {
+        "description": "What a due fire does while the schedule's previous run still goes.",
+        "enum": [
+          "skip",
+          "queue"
+        ],
+        "type": "string"
       },
       "Paused": {
         "description": "Where a run is paused and what made it stop.",
@@ -968,6 +1025,42 @@
         ],
         "type": "object"
       },
+      "PreviewSchedule": {
+        "additionalProperties": false,
+        "description": "Body of `POST /schedules/preview`.",
+        "properties": {
+          "count": {
+            "description": "How many fires to list (default 5, at most 500).",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "cron": {
+            "description": "Cron pattern.",
+            "type": "string"
+          },
+          "from": {
+            "description": "List fires after this instant (RFC 3339; default now).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "timezone": {
+            "description": "IANA time zone (default `UTC`).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "cron"
+        ],
+        "type": "object"
+      },
       "Project": {
         "description": "An opened project folder.",
         "properties": {
@@ -1099,6 +1192,13 @@
               "null"
             ]
           },
+          "schedule": {
+            "description": "Schedule that started it (`schedules/<name>.yaml`); absent for runs\nstarted by hand.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "timeout": {
             "description": "Run-wide timeout it was given.",
             "example": "5m",
@@ -1221,6 +1321,24 @@
         ],
         "type": "object"
       },
+      "SavedSchedule": {
+        "description": "Answer of `PUT /schedules/{name}`.",
+        "properties": {
+          "etag": {
+            "description": "ETag of the new file.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Schedule name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "etag"
+        ],
+        "type": "object"
+      },
       "SavedSecret": {
         "description": "Answer of `PUT /secrets/{name}`: the name only, never the value.",
         "properties": {
@@ -1233,6 +1351,169 @@
           "name"
         ],
         "type": "object"
+      },
+      "Schedule": {
+        "additionalProperties": false,
+        "description": "One schedule file.",
+        "properties": {
+          "cron": {
+            "description": "Cron pattern: `minute hour day-of-month month day-of-week`, an\noptional leading seconds field, or a nickname like `@daily`.",
+            "type": "string"
+          },
+          "enabled": {
+            "default": true,
+            "description": "Whether it fires; a disabled schedule is kept but never runs.",
+            "type": "boolean"
+          },
+          "env": {
+            "description": "Environment the run uses (`env/<name>.yaml`).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "misfire": {
+            "$ref": "#/components/schemas/Misfire",
+            "description": "Fires missed while the server was down."
+          },
+          "overlap": {
+            "$ref": "#/components/schemas/Overlap",
+            "description": "Fires while the previous run still goes."
+          },
+          "params": {
+            "description": "Parameter values of the run.",
+            "type": "object"
+          },
+          "path": {
+            "description": "Project path of the pipeline or workflow to run.",
+            "type": "string"
+          },
+          "timeout": {
+            "description": "Longest the run may take.",
+            "example": "1h",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "timezone": {
+            "description": "IANA time zone the pattern is read in (default `UTC`).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "path",
+          "cron"
+        ],
+        "type": "object"
+      },
+      "ScheduleDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ScheduleSummary",
+            "description": "Name, schedule, timing and last outcome."
+          },
+          {
+            "properties": {
+              "etag": {
+                "description": "ETag of the file; send it as `If-Match` to save or delete.",
+                "type": "string"
+              },
+              "problems": {
+                "$ref": "#/components/schemas/Diagnostics",
+                "description": "Every problem, with lines; empty when it fires as written."
+              }
+            },
+            "required": [
+              "etag",
+              "problems"
+            ],
+            "type": "object"
+          }
+        ],
+        "description": "Answer of `GET /schedules/{name}`."
+      },
+      "ScheduleList": {
+        "description": "Answer of `GET /schedules`.",
+        "properties": {
+          "schedules": {
+            "description": "Every schedule file, by name.",
+            "items": {
+              "$ref": "#/components/schemas/ScheduleSummary"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "schedules"
+        ],
+        "type": "object"
+      },
+      "SchedulePreview": {
+        "description": "Answer of `POST /schedules/preview`.",
+        "properties": {
+          "description": {
+            "description": "The pattern in plain English.",
+            "type": "string"
+          },
+          "next_runs": {
+            "description": "Fire times after `from`, in the time zone (RFC 3339 with offset).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "description",
+          "next_runs"
+        ],
+        "type": "object"
+      },
+      "ScheduleSummary": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Timing",
+            "description": "When it fires next."
+          },
+          {
+            "properties": {
+              "last": {
+                "$ref": "#/components/schemas/LastFire",
+                "description": "What it last did."
+              },
+              "name": {
+                "description": "Schedule name (its file is `schedules/<name>.yaml`).",
+                "type": "string"
+              },
+              "ok": {
+                "description": "The file has no problems.",
+                "type": "boolean"
+              },
+              "schedule": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Schedule",
+                    "description": "The schedule; `null` when the file can't be read."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "name",
+              "last",
+              "ok"
+            ],
+            "type": "object"
+          }
+        ],
+        "description": "One row of `GET /schedules`."
       },
       "SecretList": {
         "description": "Answer of `GET /secrets`.",
@@ -1703,6 +1984,29 @@
           }
         ],
         "description": "Body of `POST /connections/test`: a saved connection or a draft."
+      },
+      "Timing": {
+        "description": "When a schedule fires next, as shown in the API.",
+        "properties": {
+          "description": {
+            "description": "The pattern in plain English, e.g. \"At 02:00\".",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "next_runs": {
+            "description": "Next fire times in the schedule's time zone (RFC 3339 with offset);\nempty for a disabled schedule.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "next_runs"
+        ],
+        "type": "object"
       },
       "Validation": {
         "description": "Answer of `POST /validate`.",
@@ -3267,6 +3571,184 @@
         ]
       }
     },
+    "/api/v1/schedules": {
+      "get": {
+        "operationId": "list_schedules",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduleList"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Lists the project's schedules with their next fires and last outcome.",
+        "tags": [
+          "schedules"
+        ]
+      }
+    },
+    "/api/v1/schedules/preview": {
+      "post": {
+        "operationId": "preview_schedule",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewSchedule"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SchedulePreview"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Lists when a pattern fires, without saving anything: for the editor\nand its calendar.",
+        "tags": [
+          "schedules"
+        ]
+      }
+    },
+    "/api/v1/schedules/{name}": {
+      "delete": {
+        "operationId": "delete_schedule",
+        "parameters": [
+          {
+            "description": "Schedule name.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "ETag from the last read.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted."
+          }
+        },
+        "summary": "Deletes a schedule (needs the `If-Match` ETag) and what it last did.",
+        "tags": [
+          "schedules"
+        ]
+      },
+      "get": {
+        "operationId": "get_schedule",
+        "parameters": [
+          {
+            "description": "Schedule name.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduleDetail"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Reads one schedule with its ETag and problems.",
+        "tags": [
+          "schedules"
+        ]
+      },
+      "put": {
+        "operationId": "save_schedule",
+        "parameters": [
+          {
+            "description": "Schedule name.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "ETag from the last read; needed to replace.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Schedule"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedSchedule"
+                }
+              }
+            },
+            "description": "Replaced."
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedSchedule"
+                }
+              }
+            },
+            "description": "Created."
+          }
+        },
+        "summary": "Creates or replaces a schedule. Replacing needs the `If-Match` ETag;\na schedule that can't fire as written is refused with every problem.",
+        "tags": [
+          "schedules"
+        ]
+      }
+    },
     "/api/v1/schema": {
       "get": {
         "operationId": "get_definition_schema",
@@ -3529,6 +4011,10 @@
     {
       "description": "Runs, previews and their live events.",
       "name": "runs"
+    },
+    {
+      "description": "Runs started on a cron pattern.",
+      "name": "schedules"
     }
   ]
 }

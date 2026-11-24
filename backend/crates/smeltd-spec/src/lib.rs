@@ -13,9 +13,11 @@
 //! in step configs. [`fmt`] rewrites a file in canonical form; [`version`]
 //! upgrades files written in older formats. [`project`] reads the
 //! project file `smeltd.yaml`. [`timing`] reads the `timeout` and `retry`
-//! keys of workflow tasks.
+//! keys of workflow tasks. [`document`] reads other small project YAML
+//! files into a typed value with lines; [`schedule`] reads schedule files.
 
 pub mod connection;
+pub mod document;
 pub mod env_file;
 pub mod fmt;
 mod graph;
@@ -23,6 +25,7 @@ pub mod load;
 pub mod model;
 pub mod params;
 pub mod project;
+pub mod schedule;
 pub mod shape;
 pub mod source;
 pub mod suggest;

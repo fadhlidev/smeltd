@@ -35,7 +35,7 @@ mod preview;
 mod registry;
 mod request;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 mod view;
 
 use std::sync::Arc;
@@ -61,6 +61,7 @@ pub(crate) use preview::preview as preview_node;
 pub use preview::{Column, PreviewAnswer, PreviewBody};
 pub use registry::{Found, Limits, MEMORY_KEEP, Outcome, QueueFull, Run, RunState, Runs, Started};
 pub(crate) use request::context as run_context;
+pub(crate) use request::prepare as prepare_run;
 pub use request::{RunMeta, RunRequest};
 pub use view::{Detail, Summary};
 

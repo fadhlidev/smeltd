@@ -310,6 +310,10 @@ pub enum Command {
         /// refused with 429.
         #[arg(long, env = "SMELTD_MAX_QUEUED_RUNS", default_value_t = 100)]
         max_queued_runs: usize,
+        /// Start the runs of `schedules/*.yaml` on their cron patterns;
+        /// `false` serves the API only (e.g. a second replica).
+        #[arg(long, env = "SMELTD_SCHEDULER", default_value_t = true, action = clap::ArgAction::Set)]
+        scheduler: bool,
     },
 }
 

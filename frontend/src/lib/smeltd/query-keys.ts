@@ -18,6 +18,11 @@ export const smeltdKeys = {
   /** Engine check of a definition text (a pure function of the text). */
   validation: (definition: string) => [...smeltdKeys.all, "validation", definition] as const,
   environments: () => [...smeltdKeys.all, "environments"] as const,
+  schedules: () => [...smeltdKeys.all, "schedules"] as const,
+  /** One schedule as `GET /schedules/{name}` answers it. */
+  schedule: (name: string) => [...smeltdKeys.schedules(), "detail", name] as const,
+  /** When a pattern fires, by everything the preview asked. */
+  schedulePreview: (request: object) => [...smeltdKeys.schedules(), "preview", request] as const,
   runs: () => [...smeltdKeys.all, "runs"] as const,
   /** One run as `GET /runs/{id}` answers it. */
   run: (id: string) => [...smeltdKeys.runs(), "detail", id] as const,

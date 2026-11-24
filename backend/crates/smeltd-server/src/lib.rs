@@ -22,6 +22,7 @@ pub mod names;
 pub mod openapi;
 pub mod project;
 pub mod runs;
+pub mod schedules;
 pub mod secrets;
 pub mod shutdown;
 pub mod system;
@@ -58,6 +59,9 @@ pub struct ServerConfig {
     /// Runs going at once and waiting (env `SMELTD_MAX_RUNS`,
     /// `SMELTD_MAX_QUEUED_RUNS`).
     pub limits: runs::Limits,
+    /// Starts the runs of `schedules/*.yaml` (env `SMELTD_SCHEDULER`; off
+    /// for a server that only serves the API).
+    pub scheduler: bool,
 }
 
 /// Builds the full application router. It is kept separate from [`serve`] so
@@ -111,7 +115,9 @@ fn api(
                 files,
                 runs,
             };
-            connections::routes(state.clone()).merge(runs::routes(state))
+            connections::routes(state.clone())
+                .merge(schedules::routes(state.clone()))
+                .merge(runs::routes(state))
         });
     openapi::base().nest("/api/v1", api)
 }
@@ -131,10 +137,25 @@ pub async fn serve(cfg: ServerConfig) -> smeltd_core::Result<()> {
     let history = runs::History::new(&project.dir);
     let runs = runs::Runs::with_history(history, cfg.retention)?.with_limits(cfg.limits);
     let runs = Arc::new(runs);
+    let stop = tokio_util::sync::CancellationToken::new();
+    let scheduler = cfg.scheduler.then(|| {
+        let state = runs::RunsState {
+            secrets: cfg.secrets.clone(),
+            project: Arc::clone(&project),
+            files: Arc::clone(&files),
+            runs: Arc::clone(&runs),
+        };
+        schedules::scheduler::spawn(schedules::Scheduler::new(state), stop.clone())
+    });
     let app = router(cfg.secrets, project, files, cfg.git, Arc::clone(&runs));
     let served = axum::serve(listener, app)
         .with_graceful_shutdown(shutdown::signal())
         .await;
+    // No run may start once shutdown cancels the ones going.
+    stop.cancel();
+    if let Some(task) = scheduler {
+        let _ = task.await;
+    }
     runs.stop_all().await;
     Ok(served?)
 }
@@ -280,6 +301,7 @@ mod tests {
             git: "git".into(),
             retention: crate::runs::Retention::default(),
             limits: crate::runs::Limits::default(),
+            scheduler: true,
         };
         let e = crate::serve(cfg).await.expect_err("missing project");
         assert!(e.to_string().contains("can't be opened"), "{e}");

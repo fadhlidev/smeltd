@@ -630,6 +630,65 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/schedules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lists the project's schedules with their next fires and last outcome. */
+        get: operations["list_schedules"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/schedules/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Lists when a pattern fires, without saving anything: for the editor
+         *     and its calendar.
+         */
+        post: operations["preview_schedule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/schedules/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Reads one schedule with its ETag and problems. */
+        get: operations["get_schedule"];
+        /**
+         * Creates or replaces a schedule. Replacing needs the `If-Match` ETag;
+         *     a schedule that can't fire as written is refused with every problem.
+         */
+        put: operations["save_schedule"];
+        post?: never;
+        /** Deletes a schedule (needs the `If-Match` ETag) and what it last did. */
+        delete: operations["delete_schedule"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/schema": {
         parameters: {
             query?: never;
@@ -982,6 +1041,31 @@ export interface components {
             /** @description Every file and folder, sorted by path. */
             files: components["schemas"]["Entry"][];
         };
+        /** @description What a schedule last did. */
+        LastFire: {
+            /** @description Why the run couldn't start. */
+            error?: string | null;
+            /**
+             * @description Fire time handled last (RFC 3339 UTC): fires up to it are done,
+             *     skipped or waiting; later ones are still to come.
+             */
+            fired_at?: string | null;
+            /**
+             * @description What happened at `fired_at`: `started`, `queued` (waits for the
+             *     previous run), `skipped` (the previous run still went), `missed`
+             *     (fires dropped by the misfire policy), `disabled` (the schedule was
+             *     off) or `failed` (the run couldn't start, see `error`); absent
+             *     before the first fire.
+             */
+            outcome?: string | null;
+            /**
+             * @description Cron pattern and time zone `fired_at` was counted on; a schedule
+             *     whose pattern changed starts counting afresh instead of catching up.
+             */
+            pattern?: string | null;
+            /** @description Run started by the last fire that started one. */
+            run_id?: string | null;
+        };
         /** @description Where a problem is. Every part is optional: fill in what is known. */
         Location: {
             /**
@@ -1012,6 +1096,11 @@ export interface components {
             /** @description When it was written, RFC 3339 UTC. */
             time: string;
         };
+        /**
+         * @description What fires missed while the server was down (or stalled) do.
+         * @enum {string}
+         */
+        Misfire: "run_once" | "skip";
         /** @description Body of `PATCH /files/{path}`. */
         Move: {
             /** @description New project-relative path. */
@@ -1033,6 +1122,11 @@ export interface components {
             /** @description Switch to it afterwards. */
             switch?: boolean;
         };
+        /**
+         * @description What a due fire does while the schedule's previous run still goes.
+         * @enum {string}
+         */
+        Overlap: "skip" | "queue";
         /** @description Where a run is paused and what made it stop. */
         Paused: {
             /** @description Fields of the records. */
@@ -1086,6 +1180,17 @@ export interface components {
             path?: string | null;
             /** @description Output port, for nodes with several outputs. */
             port?: string | null;
+        };
+        /** @description Body of `POST /schedules/preview`. */
+        PreviewSchedule: {
+            /** @description How many fires to list (default 5, at most 500). */
+            count?: number | null;
+            /** @description Cron pattern. */
+            cron: string;
+            /** @description List fires after this instant (RFC 3339; default now). */
+            from?: string | null;
+            /** @description IANA time zone (default `UTC`). */
+            timezone?: string | null;
         };
         /** @description An opened project folder. */
         Project: {
@@ -1149,6 +1254,11 @@ export interface components {
             /** @description Project file it ran, absent for an inline definition. */
             path?: string | null;
             /**
+             * @description Schedule that started it (`schedules/<name>.yaml`); absent for runs
+             *     started by hand.
+             */
+            schedule?: string | null;
+            /**
              * @description Run-wide timeout it was given.
              * @example 5m
              */
@@ -1210,10 +1320,76 @@ export interface components {
             /** @description Environment name. */
             name: string;
         };
+        /** @description Answer of `PUT /schedules/{name}`. */
+        SavedSchedule: {
+            /** @description ETag of the new file. */
+            etag: string;
+            /** @description Schedule name. */
+            name: string;
+        };
         /** @description Answer of `PUT /secrets/{name}`: the name only, never the value. */
         SavedSecret: {
             /** @description Secret name. */
             name: string;
+        };
+        /** @description One schedule file. */
+        Schedule: {
+            /**
+             * @description Cron pattern: `minute hour day-of-month month day-of-week`, an
+             *     optional leading seconds field, or a nickname like `@daily`.
+             */
+            cron: string;
+            /**
+             * @description Whether it fires; a disabled schedule is kept but never runs.
+             * @default true
+             */
+            enabled: boolean;
+            /** @description Environment the run uses (`env/<name>.yaml`). */
+            env?: string | null;
+            /** @description Fires missed while the server was down. */
+            misfire?: components["schemas"]["Misfire"];
+            /** @description Fires while the previous run still goes. */
+            overlap?: components["schemas"]["Overlap"];
+            /** @description Parameter values of the run. */
+            params?: Record<string, never>;
+            /** @description Project path of the pipeline or workflow to run. */
+            path: string;
+            /**
+             * @description Longest the run may take.
+             * @example 1h
+             */
+            timeout?: string | null;
+            /** @description IANA time zone the pattern is read in (default `UTC`). */
+            timezone?: string | null;
+        };
+        /** @description Answer of `GET /schedules/{name}`. */
+        ScheduleDetail: components["schemas"]["ScheduleSummary"] & {
+            /** @description ETag of the file; send it as `If-Match` to save or delete. */
+            etag: string;
+            /** @description Every problem, with lines; empty when it fires as written. */
+            problems: components["schemas"]["Diagnostics"];
+        };
+        /** @description Answer of `GET /schedules`. */
+        ScheduleList: {
+            /** @description Every schedule file, by name. */
+            schedules: components["schemas"]["ScheduleSummary"][];
+        };
+        /** @description Answer of `POST /schedules/preview`. */
+        SchedulePreview: {
+            /** @description The pattern in plain English. */
+            description: string;
+            /** @description Fire times after `from`, in the time zone (RFC 3339 with offset). */
+            next_runs: string[];
+        };
+        /** @description One row of `GET /schedules`. */
+        ScheduleSummary: components["schemas"]["Timing"] & {
+            /** @description What it last did. */
+            last: components["schemas"]["LastFire"];
+            /** @description Schedule name (its file is `schedules/<name>.yaml`). */
+            name: string;
+            /** @description The file has no problems. */
+            ok: boolean;
+            schedule?: components["schemas"]["Schedule"] | null;
         };
         /** @description Answer of `GET /secrets`. */
         SecretList: {
@@ -1420,6 +1596,16 @@ export interface components {
             keys?: Record<string, never> | null;
             /** @description A saved connection. */
             name?: string | null;
+        };
+        /** @description When a schedule fires next, as shown in the API. */
+        Timing: {
+            /** @description The pattern in plain English, e.g. "At 02:00". */
+            description?: string | null;
+            /**
+             * @description Next fire times in the schedule's time zone (RFC 3339 with offset);
+             *     empty for a disabled schedule.
+             */
+            next_runs: string[];
         };
         /** @description Answer of `POST /validate`. */
         Validation: {
@@ -2465,6 +2651,133 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Summary"];
                 };
+            };
+        };
+    };
+    list_schedules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduleList"];
+                };
+            };
+        };
+    };
+    preview_schedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewSchedule"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SchedulePreview"];
+                };
+            };
+        };
+    };
+    get_schedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Schedule name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduleDetail"];
+                };
+            };
+        };
+    };
+    save_schedule: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description ETag from the last read; needed to replace. */
+                "If-Match"?: string | null;
+            };
+            path: {
+                /** @description Schedule name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Schedule"];
+            };
+        };
+        responses: {
+            /** @description Replaced. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedSchedule"];
+                };
+            };
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedSchedule"];
+                };
+            };
+        };
+    };
+    delete_schedule: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description ETag from the last read. */
+                "If-Match"?: string | null;
+            };
+            path: {
+                /** @description Schedule name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

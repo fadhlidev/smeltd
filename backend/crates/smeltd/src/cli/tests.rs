@@ -215,6 +215,22 @@ fn parses_serve() {
             ..
         }
     ));
+    assert!(matches!(
+        parse(&["serve"]).expect("parse").command,
+        Command::Serve {
+            scheduler: true,
+            ..
+        }
+    ));
+    let cli = parse(&["serve", "--scheduler", "false"]).expect("parse");
+    assert!(matches!(
+        cli.command,
+        Command::Serve {
+            scheduler: false,
+            ..
+        }
+    ));
+    assert!(parse(&["serve", "--scheduler", "maybe"]).is_err());
     assert!(parse(&["serve", "--bind", "not-an-addr"]).is_err());
 }
 

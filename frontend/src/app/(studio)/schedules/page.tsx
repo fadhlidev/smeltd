@@ -1,6 +1,6 @@
-import { SectionPage } from "@/features/shell";
+import { SchedulesPage } from "@/features/schedules";
 
-/** Schedules (filled in Phase 2). */
-export default function SchedulesPage() {
-  return <SectionPage href="/schedules" empty="No schedules" />;
+/** Schedules: pipelines and workflows the engine runs on a cron pattern. */
+export default function Page() {
+  return <SchedulesPage />;
 }

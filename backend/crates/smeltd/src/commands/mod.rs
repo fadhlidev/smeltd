@@ -95,6 +95,7 @@ pub async fn dispatch(
             runs_max_age_days,
             max_runs,
             max_queued_runs,
+            scheduler,
         } => {
             let secrets = store.clone();
             let cfg = smeltd_server::ServerConfig {
@@ -110,6 +111,7 @@ pub async fn dispatch(
                     concurrent: max_runs,
                     queued: max_queued_runs,
                 },
+                scheduler,
             };
             match smeltd_server::serve(cfg).await {
                 Err(Error::InvalidDefinition(ds)) => {
@@ -266,6 +268,7 @@ mod tests {
             runs_max_age_days: 30,
             max_runs: 0,
             max_queued_runs: 100,
+            scheduler: true,
         };
         let (r, _, err) = capture(serve(dir.clone())).await;
         let e = r.expect_err("bad project file");
