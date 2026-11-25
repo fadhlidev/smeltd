@@ -1,0 +1,139 @@
+---
+source: crates/smeltd-import-pentaho/tests/import.rs
+expression: "i.files[0].content"
+---
+apiVersion: smeltd/v1
+kind: Pipeline
+name: Field shaping demo
+tags:
+  - imported
+nodes:
+  - id: gen
+    type: generate_records
+    fields:
+      - name: first
+        value: " ada "
+      - name: last
+        value: lovelace
+      - name: sex
+        value: F
+      - name: line
+        value: a;2;01/02/2024
+    limit: 3
+  - id: tag
+    type: add_constants
+    fields:
+      - name: source
+        value: crm
+      - name: weight
+        type: number
+        value: 1.5
+  - id: number
+    type: add_sequence
+    end: 999999999
+    field: line_no
+    start: 1
+    step: 1
+  - id: full_name
+    type: concat_fields
+    fields:
+      - first
+      - last
+    separator: " "
+    target: full_name
+  - id: fill
+    type: if_null
+    fields:
+      - field: last
+        value: unknown
+  - id: blanks
+    type: null_if
+    fields:
+      - field: sex
+        value: N/A
+  - id: sex
+    type: value_mapper
+    default: other
+    field: sex
+    map:
+      - from: F
+        to: female
+      - from: M
+        to: male
+  - id: tidy
+    type: string_operations
+    fields:
+      - case: title
+        field: first
+        trim: both
+  - id: clean
+    type: replace_in_string
+    fields:
+      - field: last
+        rules:
+          - search: lace
+            with: LACE
+  - id: parts
+    type: split_fields
+    field: line
+    into:
+      - name: code
+      - name: qty
+        type: integer
+      - format:
+          mask: "%d/%m/%Y"
+        name: day
+        type: date
+    separator: ;
+  - id: pick
+    type: select_values
+    fields:
+      - name: line_no
+      - name: full_name
+        rename: name
+      - name: qty
+        type: number
+      - name: sex
+  - id: order
+    type: sort
+    fields:
+      - name: name
+        nulls: first
+      - name: qty
+        order: descending
+  - id: distinct
+    type: unique_rows_sorted
+    count_field: dupes
+    fields:
+      - name
+  - id: seen
+    type: unique_rows_hash
+    fields:
+      - sex
+links:
+  - from: gen
+    to: tag
+  - from: tag
+    to: number
+  - from: number
+    to: full_name
+  - from: full_name
+    to: fill
+  - from: fill
+    to: blanks
+  - from: blanks
+    to: sex
+  - from: sex
+    to: tidy
+  - from: tidy
+    to: clean
+  - from: clean
+    to: parts
+  - from: parts
+    to: pick
+  - from: pick
+    to: order
+  - from: order
+    to: distinct
+  - from: distinct
+    to: seen

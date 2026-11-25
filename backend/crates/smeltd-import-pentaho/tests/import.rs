@@ -50,3 +50,14 @@ fn routing_pipeline() {
     assert_eq!(i.report.count(Code::Placeholder), 0, "{:?}", i.report);
     insta::assert_snapshot!("routing_pipeline_yaml", i.files[0].content);
 }
+
+/// Field shaping and text nodes convert without placeholders and pass the
+/// engine's full check.
+#[test]
+fn fields_pipeline() {
+    let i = fixture("fields.ktr");
+    assert_valid(&i);
+    assert_eq!(i.report.count(Code::Placeholder), 0, "{:?}", i.report);
+    insta::assert_snapshot!("fields_pipeline_yaml", i.files[0].content);
+    insta::assert_json_snapshot!("fields_pipeline_report", i.report);
+}

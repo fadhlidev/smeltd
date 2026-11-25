@@ -9,8 +9,15 @@ use crate::{fields, xml};
 
 mod condition;
 mod route;
+mod shape;
+mod text;
 
 pub use route::{abort_pipeline, append_streams, filter_records, switch};
+pub use shape::{
+    add_constants, add_sequence, concat_fields, select_values, sort, split_fields,
+    unique_rows_hash, unique_rows_sorted,
+};
+pub use text::{if_null, null_if, replace_in_string, string_operations, value_mapper};
 
 /// `dummy`: no settings.
 pub fn dummy(_: &mut Ctx<'_, '_>) {}
@@ -49,7 +56,7 @@ pub fn generate_records(c: &mut Ctx<'_, '_>) {
 
 /// One `{ name, type, value, format }` field of `generate_records`, or
 /// `None` without a name. Problems are added to `notes`.
-fn constant_field(f: roxmltree::Node<'_, '_>, notes: &mut Vec<String>) -> Option<Value> {
+pub(super) fn constant_field(f: roxmltree::Node<'_, '_>, notes: &mut Vec<String>) -> Option<Value> {
     let name = xml::trimmed(f, "name")?;
     let mut m = Map::new();
     m.insert("name".into(), name.into());

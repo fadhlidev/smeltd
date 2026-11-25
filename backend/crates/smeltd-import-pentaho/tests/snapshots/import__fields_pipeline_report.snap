@@ -1,0 +1,132 @@
+---
+source: crates/smeltd-import-pentaho/tests/import.rs
+expression: i.report
+---
+[
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "fields.ktr",
+    "step": "Gen",
+    "id": "gen",
+    "message": "Converted.",
+    "detail": "RowGenerator"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "fields.ktr",
+    "step": "Tag",
+    "id": "tag",
+    "message": "Converted.",
+    "detail": "Constant"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "fields.ktr",
+    "step": "Number",
+    "id": "number",
+    "message": "Converted.",
+    "detail": "Sequence"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "fields.ktr",
+    "step": "Full name",
+    "id": "full_name",
+    "message": "Converted.",
+    "detail": "ConcatFields"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "fields.ktr",
+    "step": "Fill",
+    "id": "fill",
+    "message": "Converted.",
+    "detail": "IfNull"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "fields.ktr",
+    "step": "Blanks",
+    "id": "blanks",
+    "message": "Converted.",
+    "detail": "NullIf"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "fields.ktr",
+    "step": "Sex",
+    "id": "sex",
+    "message": "Converted.",
+    "detail": "ValueMapper"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "fields.ktr",
+    "step": "Tidy",
+    "id": "tidy",
+    "message": "Converted.",
+    "detail": "StringOperations"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "fields.ktr",
+    "step": "Clean",
+    "id": "clean",
+    "message": "Converted.",
+    "detail": "ReplaceString"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "fields.ktr",
+    "step": "Parts",
+    "id": "parts",
+    "message": "Converted.",
+    "detail": "FieldSplitter"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "fields.ktr",
+    "step": "Pick",
+    "id": "pick",
+    "message": "Converted.",
+    "detail": "SelectValues"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "fields.ktr",
+    "step": "Order",
+    "id": "order",
+    "message": "Converted.",
+    "detail": "SortRows"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "fields.ktr",
+    "step": "Distinct",
+    "id": "distinct",
+    "message": "Converted.",
+    "detail": "Unique"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "fields.ktr",
+    "step": "Seen",
+    "id": "seen",
+    "message": "Converted.",
+    "detail": "UniqueRowsByHashSet"
+  }
+]
