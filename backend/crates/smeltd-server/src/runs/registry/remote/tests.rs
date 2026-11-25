@@ -145,6 +145,21 @@ async fn close_claims_ends_waiting() {
     assert!(later.expect("no wait").expect("known").is_none());
 }
 
+/// A worker leaving ends its own waiting claim at once as unknown, so the
+/// call it left behind doesn't hold the worker process for the full wait.
+#[tokio::test]
+async fn leaving_ends_own_claim() {
+    let s = server("remote_leave_claim");
+    let w = s.runs.register(worker("w", &["a"], 1)).worker_id;
+    let runs = Arc::clone(&s.runs);
+    let wid = w.clone();
+    let waiting = tokio::spawn(async move { runs.claim(&wid, Duration::from_secs(60)).await });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    s.runs.deregister(&w).expect("known");
+    let ended = tokio::time::timeout(Duration::from_secs(5), waiting).await;
+    assert!(ended.expect("ends at once").expect("task").is_err());
+}
+
 /// A worker takes no more runs than its slots at once.
 #[tokio::test]
 async fn slots_limit_claims() {

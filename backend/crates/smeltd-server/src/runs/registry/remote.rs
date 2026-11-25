@@ -424,6 +424,11 @@ impl Runs {
             let msg = format!("Worker \"{name}\" {why} while it ran this run.");
             end(&run, &weak, Err(msg));
         }
+        if !gone.is_empty() {
+            // Claims of the dropped workers end now as unknown; left waiting,
+            // a leaving worker's call would hold its process for the full wait.
+            self.remote.arrived.notify_waiters();
+        }
         gone
     }
 
