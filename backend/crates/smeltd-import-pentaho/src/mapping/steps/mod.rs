@@ -8,15 +8,14 @@ use crate::convert::Ctx;
 use crate::{fields, xml};
 
 mod condition;
+mod keys;
 mod route;
 mod shape;
 mod text;
 
+pub use keys::{sort, unique_rows_hash, unique_rows_sorted};
 pub use route::{abort_pipeline, append_streams, filter_records, switch};
-pub use shape::{
-    add_constants, add_sequence, concat_fields, select_values, sort, split_fields,
-    unique_rows_hash, unique_rows_sorted,
-};
+pub use shape::{add_constants, add_sequence, concat_fields, select_values, split_fields};
 pub use text::{if_null, null_if, replace_in_string, string_operations, value_mapper};
 
 /// `dummy`: no settings.
