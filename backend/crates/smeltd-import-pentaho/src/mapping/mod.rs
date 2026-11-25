@@ -1,11 +1,18 @@
 //! Which Smeltd node or task each source plugin id becomes, and how.
 //!
-//! One [`MappingEntry`] per source plugin id. A [`Status::Supported`] entry
-//! carries the converter that fills the config; a [`Status::Planned`] one
-//! becomes a `dummy` placeholder that names the phase its counterpart
-//! arrives in; a [`Status::Skip`] one is left out (with a report entry).
+//! One [`MappingEntry`] per catalog node or task id, listing the source
+//! plugin ids that become it. A [`Status::Supported`] entry carries the
+//! converter that fills the config; a [`Status::Planned`] one becomes a
+//! `dummy` placeholder that names the phase its counterpart arrives in; a
+//! [`Status::Skip`] one groups source ids that were retired upstream and
+//! will never get a counterpart (also a placeholder, with its own message).
+//!
+//! The rows live in [`nodes`](self::nodes) and [`tasks`](self::tasks); a
+//! test keeps them in step with the catalog and the engine registry.
 
+mod nodes;
 mod steps;
+mod tasks;
 
 use crate::convert::Ctx;
 
@@ -23,75 +30,82 @@ pub enum Status {
         /// Plan phase, e.g. `"3"`.
         phase: &'static str,
     },
-    /// Left out on purpose (it has no effect in Smeltd).
+    /// Retired upstream; it never gets a counterpart.
     Skip,
 }
 
 /// One row of the mapping table.
 #[derive(Debug, Clone, Copy)]
 pub struct MappingEntry {
-    /// Plugin id as written in the source `<type>` element.
-    pub plugin_id: &'static str,
-    /// Smeltd node or task type it becomes (or will become).
+    /// Plugin ids as written in the source `<type>` element. Empty when the
+    /// source id is not public; such rows document the catalog id only.
+    pub plugin_ids: &'static [&'static str],
+    /// Smeltd node or task type it becomes (or will become); `dummy` for
+    /// [`Status::Skip`] rows.
     pub smeltd_id: &'static str,
     /// How it is handled today.
     pub status: Status,
 }
 
-/// Pipeline node mappings, by source plugin id.
-const NODES: &[MappingEntry] = &[
+/// Row converted by `convert` into `smeltd_id`.
+const fn supported(
+    smeltd_id: &'static str,
+    plugin_ids: &'static [&'static str],
+    convert: Convert,
+) -> MappingEntry {
     MappingEntry {
-        plugin_id: "Dummy",
+        plugin_ids,
+        smeltd_id,
+        status: Status::Supported(convert),
+    }
+}
+
+/// Row whose counterpart `smeltd_id` arrives in plan phase `phase`.
+const fn planned(
+    smeltd_id: &'static str,
+    plugin_ids: &'static [&'static str],
+    phase: &'static str,
+) -> MappingEntry {
+    MappingEntry {
+        plugin_ids,
+        smeltd_id,
+        status: Status::Planned { phase },
+    }
+}
+
+/// Row of source ids retired upstream, with no counterpart ever.
+const fn retired(plugin_ids: &'static [&'static str]) -> MappingEntry {
+    MappingEntry {
+        plugin_ids,
         smeltd_id: "dummy",
-        status: Status::Supported(steps::dummy),
-    },
-    MappingEntry {
-        plugin_id: "RowGenerator",
-        smeltd_id: "generate_records",
-        status: Status::Supported(steps::generate_records),
-    },
-    MappingEntry {
-        plugin_id: "WriteToLog",
-        smeltd_id: "write_to_log",
-        status: Status::Supported(steps::write_to_log),
-    },
-];
+        status: Status::Skip,
+    }
+}
+
+/// The row of `table` that lists `plugin_id`, if any.
+fn find(table: &'static [MappingEntry], plugin_id: &str) -> Option<&'static MappingEntry> {
+    table.iter().find(|e| e.plugin_ids.contains(&plugin_id))
+}
 
 /// The mapping of the pipeline step plugin `plugin_id`, if it is known.
 pub fn node(plugin_id: &str) -> Option<&'static MappingEntry> {
-    NODES.iter().find(|e| e.plugin_id == plugin_id)
+    find(nodes::NODES, plugin_id)
+}
+
+/// The mapping of the workflow entry plugin `plugin_id`, if it is known.
+pub fn task(plugin_id: &str) -> Option<&'static MappingEntry> {
+    find(tasks::TASKS, plugin_id)
 }
 
 /// Every pipeline node mapping, for consistency tests and docs.
 pub fn nodes() -> &'static [MappingEntry] {
-    NODES
+    nodes::NODES
+}
+
+/// Every workflow task mapping, for consistency tests and docs.
+pub fn tasks() -> &'static [MappingEntry] {
+    tasks::TASKS
 }
 
 #[cfg(test)]
-mod tests {
-    use std::collections::BTreeSet;
-
-    use super::*;
-
-    /// Lookups find known ids and nothing else.
-    #[test]
-    fn lookup() {
-        assert_eq!(node("Dummy").map(|e| e.smeltd_id), Some("dummy"));
-        assert!(node("NoSuchStep").is_none());
-    }
-
-    /// Plugin ids are unique and every supported target exists in the
-    /// engine's registry.
-    #[test]
-    fn table_is_consistent() {
-        let reg = smeltd_engine::Registry::builtin();
-        let known: BTreeSet<&str> = reg.node_types().collect();
-        let mut seen = BTreeSet::new();
-        for e in nodes() {
-            assert!(seen.insert(e.plugin_id), "duplicate {}", e.plugin_id);
-            if matches!(e.status, Status::Supported(_)) {
-                assert!(known.contains(e.smeltd_id), "unknown node {}", e.smeltd_id);
-            }
-        }
-    }
-}
+mod tests;

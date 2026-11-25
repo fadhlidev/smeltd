@@ -149,7 +149,8 @@ fn node(
                     e.smeltd_id
                 ),
                 (_, Some(Status::Skip)) => {
-                    "Became a placeholder: it has no effect in Smeltd.".to_owned()
+                    "Became a placeholder: this step type is retired and has no counterpart."
+                        .to_owned()
                 }
                 _ => format!("Became a placeholder: step type \"{plugin}\" has no counterpart."),
             };

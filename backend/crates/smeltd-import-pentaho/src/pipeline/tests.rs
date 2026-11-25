@@ -85,6 +85,19 @@ fn placeholder_notes() {
     assert_eq!(p.layout.len(), 1);
 }
 
+/// Planned and retired steps say why they became placeholders.
+#[test]
+fn placeholder_messages() {
+    let (p, r) = conv(
+        "<step><name>a</name><type>DataGrid</type></step>\
+         <step><name>b</name><type>SAPINPUT</type></step>",
+    );
+    assert!(p.nodes.iter().all(|n| n.node_type == "dummy"));
+    let m: Vec<&str> = r.entries().iter().map(|e| e.message.as_str()).collect();
+    assert!(m[0].contains("\"data_grid\" arrives in phase 1"), "{m:?}");
+    assert!(m[1].contains("retired"), "{m:?}");
+}
+
 /// Positions read from `GUI` or plain elements; partial ones are none.
 #[test]
 fn positions() {
