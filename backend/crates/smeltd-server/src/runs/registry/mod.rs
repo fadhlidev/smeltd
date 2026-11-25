@@ -19,12 +19,16 @@ use tokio_util::task::TaskTracker;
 
 use super::history::{self, History, Retention};
 use super::live::Live;
-use super::request::{Prepared, RunMeta};
+use super::request::{Exec, Local, Prepared, RunMeta};
 use super::view::Summary;
 use super::{logs, view};
 
+mod remote;
+
+pub use remote::{HEARTBEAT, NotAssigned, TokenProblem, UnknownWorker};
+
 /// How often a running pipeline sends its record counters.
-const METRICS_EVERY: std::time::Duration = std::time::Duration::from_secs(1);
+pub(super) const METRICS_EVERY: std::time::Duration = std::time::Duration::from_secs(1);
 /// Finished runs kept in memory with their events, so late watchers still
 /// get the full story; older ones are read from the history.
 pub const MEMORY_KEEP: usize = 100;
@@ -97,6 +101,8 @@ pub struct Run {
     pub live: Arc<Live>,
     /// Its breakpoints, when it was given some.
     pub debug: Option<Arc<Debugger>>,
+    /// Name of the worker that took it, when it runs on one.
+    pub worker: OnceLock<String>,
 }
 
 impl Run {
@@ -129,12 +135,24 @@ impl Run {
 
 /// Closes `run` with `report`: sets its state, sends `done` to watchers
 /// and stores it (when the registry still exists).
+/// Only the first call ends the run; later ones (e.g. a worker reporting
+/// a run already given up on) do nothing.
 fn end(run: &Run, runs: &std::sync::Weak<Runs>, report: Result<RunReport, String>) {
-    let outcome = Outcome {
+    let outcome = Arc::new(Outcome {
         finished_at: now(),
         report,
-    };
-    run.state.send_replace(RunState::Done(Arc::new(outcome)));
+    });
+    let ended = run.state.send_if_modified(|s| {
+        if matches!(s, RunState::Running) {
+            *s = RunState::Done(Arc::clone(&outcome));
+            true
+        } else {
+            false
+        }
+    });
+    if !ended {
+        return;
+    }
     run.live.finish(&view::detail(run));
     if let Some(runs) = runs.upgrade() {
         runs.finished(run);
@@ -187,7 +205,7 @@ impl std::fmt::Debug for Hook {
 }
 
 /// Every run started by this server, by id.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Runs {
     /// Running runs and the latest [`MEMORY_KEEP`] finished ones, by id.
     all: Mutex<HashMap<String, Arc<Run>>>,
@@ -209,6 +227,28 @@ pub struct Runs {
     waiting: Arc<AtomicUsize>,
     /// Told about every run that ends.
     on_finish: Option<Hook>,
+    /// Workers and the runs waiting for one.
+    remote: remote::Remote,
+}
+
+impl Default for Runs {
+    /// In memory only, with the default [`Limits`]: runs going to workers
+    /// wait too, so the queue limit matters even without local slots.
+    fn default() -> Self {
+        Self {
+            all: Mutex::default(),
+            history: None,
+            retention: Retention::default(),
+            stored: Mutex::default(),
+            tasks: TaskTracker::default(),
+            shutdown: CancellationToken::default(),
+            slots: None,
+            queue_max: Limits::default().queued,
+            waiting: Arc::default(),
+            on_finish: None,
+            remote: remote::Remote::default(),
+        }
+    }
 }
 
 /// Short JSON form of a run, the answer to `POST /runs`.
@@ -224,6 +264,17 @@ pub struct Started {
     pub kind: &'static str,
     /// Start time, RFC 3339 UTC.
     pub started_at: String,
+}
+
+/// The answer to a start of `run`.
+fn started(run: &Run, queued: bool) -> Started {
+    Started {
+        run_id: run.id.clone(),
+        status: if queued { "queued" } else { "running" },
+        name: run.name.clone(),
+        kind: run.kind,
+        started_at: run.started_at.clone(),
+    }
 }
 
 /// A run as found by [`Runs::find`].
@@ -349,6 +400,18 @@ impl Runs {
     /// # Errors
     /// No free slot and the queue is full.
     pub fn start(self: &Arc<Self>, p: Prepared) -> Result<Started, QueueFull> {
+        let Prepared {
+            run_id,
+            name,
+            kind,
+            meta,
+            src,
+            exec,
+        } = p;
+        let local = match exec {
+            Exec::Here(local) => *local,
+            Exec::Worker => return self.start_remote(run_id, name, kind, meta, src),
+        };
         let slot = match &self.slots {
             None => None,
             Some(slots) => match Arc::clone(slots).try_acquire_owned() {
@@ -363,44 +426,18 @@ impl Runs {
                 }
             },
         };
-        let Prepared {
+        let Local {
             ready,
             ctx,
             registry,
-            meta,
-            src,
             debug,
-        } = p;
-        let run = Arc::new(Run {
-            id: ctx.run_id.clone(),
-            name: ready.name().to_owned(),
-            kind: ready.kind(),
-            started_at: now(),
-            waited_ms: OnceLock::new(),
-            meta,
-            cancel: self.shutdown.child_token(),
-            state: watch::Sender::new(RunState::Running),
-            live: Arc::default(),
-            debug,
-        });
-        if let Some(h) = &self.history {
-            match h.start(&run.id, &src, &view::detail(&run)) {
-                Ok(file) => run.live.store_logs(file),
-                Err(e) => tracing::warn!(run_id = %run.id, error = %e, "can't store the run"),
-            }
-        }
+        } = local;
+        let run = self.admit(run_id, name, kind, meta, &src, debug);
         let queued = matches!(slot, Some(Err(_)));
         if !queued {
             let _ = run.waited_ms.set(0);
         }
-        self.lock().insert(run.id.clone(), Arc::clone(&run));
-        let started = Started {
-            run_id: run.id.clone(),
-            status: if queued { "queued" } else { "running" },
-            name: run.name.clone(),
-            kind: run.kind,
-            started_at: run.started_at.clone(),
-        };
+        let started = started(&run, queued);
         // Weak: a finished run must not keep a dropped registry alive.
         let runs = Arc::downgrade(self);
         let waiting = Arc::clone(&self.waiting);
@@ -446,6 +483,39 @@ impl Runs {
             end(&run, &runs, report.map_err(|e| e.to_string()));
         });
         Ok(started)
+    }
+
+    /// A new run in memory and in the history, not going yet.
+    fn admit(
+        &self,
+        id: String,
+        name: String,
+        kind: &'static str,
+        meta: RunMeta,
+        src: &str,
+        debug: Option<Arc<Debugger>>,
+    ) -> Arc<Run> {
+        let run = Arc::new(Run {
+            id,
+            name,
+            kind,
+            started_at: now(),
+            waited_ms: OnceLock::new(),
+            meta,
+            cancel: self.shutdown.child_token(),
+            state: watch::Sender::new(RunState::Running),
+            live: Arc::default(),
+            debug,
+            worker: OnceLock::new(),
+        });
+        if let Some(h) = &self.history {
+            match h.start(&run.id, src, &view::detail(&run)) {
+                Ok(file) => run.live.store_logs(file),
+                Err(e) => tracing::warn!(run_id = %run.id, error = %e, "can't store the run"),
+            }
+        }
+        self.lock().insert(run.id.clone(), Arc::clone(&run));
+        run
     }
 
     /// A token cancelled on shutdown, for work that isn't a run (e.g. a

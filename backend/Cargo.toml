@@ -55,6 +55,9 @@ thiserror = "2"
 tokio = { version = "1.54", features = ["macros", "rt-multi-thread", "signal", "net", "sync"] }
 # Cancellation tokens shared by every task of a run.
 tokio-util = { version = "0.7", default-features = false }
+# Constant-time compare of the worker token (BSD-3-Clause, already in the
+# tree through rustls).
+subtle = { version = "2.6", default-features = false }
 # Columnar record batches: the in-memory format every pipeline node exchanges.
 arrow-array = "59.3"
 # CSV parsing straight into record batches (incremental `Decoder`); same release as arrow.

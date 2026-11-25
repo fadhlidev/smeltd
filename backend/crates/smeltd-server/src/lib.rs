@@ -27,6 +27,7 @@ pub mod schedules;
 pub mod secrets;
 pub mod shutdown;
 pub mod system;
+pub mod workers;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -63,6 +64,9 @@ pub struct ServerConfig {
     /// Starts the runs of `schedules/*.yaml` (env `SMELTD_SCHEDULER`; off
     /// for a server that only serves the API).
     pub scheduler: bool,
+    /// Token workers must send to join (env `SMELTD_WORKER_TOKEN`); none:
+    /// no worker may join.
+    pub worker_token: Option<workers::WorkerToken>,
 }
 
 /// Builds the full application router. It is kept separate from [`serve`] so
@@ -119,9 +123,25 @@ fn api(
             connections::routes(state.clone())
                 .merge(schedules::routes(state.clone()))
                 .merge(notifications::routes(state.clone()))
+                .merge(workers::routes(state.clone()))
                 .merge(runs::routes(state))
         });
     openapi::base().nest("/api/v1", api)
+}
+
+/// Works as a worker of another server (`smeltd serve --worker`) until
+/// SIGINT or SIGTERM; see [`workers::agent`].
+///
+/// # Errors
+/// As [`workers::work`].
+pub async fn serve_worker(cfg: workers::WorkerConfig) -> smeltd_core::Result<()> {
+    let stop = tokio_util::sync::CancellationToken::new();
+    let signalled = stop.clone();
+    tokio::spawn(async move {
+        shutdown::signal().await;
+        signalled.cancel();
+    });
+    workers::work(cfg, stop).await
 }
 
 /// Serves the API until SIGINT or SIGTERM, then drains in-flight requests
@@ -141,9 +161,11 @@ pub async fn serve(cfg: ServerConfig) -> smeltd_core::Result<()> {
         notifications::Notifier::new(project.dir.clone(), Arc::clone(&files), cfg.secrets.clone());
     let runs = runs::Runs::with_history(history, cfg.retention)?
         .with_limits(cfg.limits)
-        .with_on_finish(notifier.hook());
+        .with_on_finish(notifier.hook())
+        .with_worker_token(cfg.worker_token);
     let runs = Arc::new(runs);
     let stop = tokio_util::sync::CancellationToken::new();
+    let reaper = workers::spawn_reaper(Arc::clone(&runs), stop.clone());
     let scheduler = cfg.scheduler.then(|| {
         let state = runs::RunsState {
             secrets: cfg.secrets.clone(),
@@ -154,14 +176,20 @@ pub async fn serve(cfg: ServerConfig) -> smeltd_core::Result<()> {
         schedules::scheduler::spawn(schedules::Scheduler::new(state), stop.clone())
     });
     let app = router(cfg.secrets, project, files, cfg.git, Arc::clone(&runs));
+    let closing = Arc::clone(&runs);
     let served = axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown::signal())
+        .with_graceful_shutdown(async move {
+            shutdown::signal().await;
+            // Long-polling workers would otherwise hold the drain open.
+            closing.close_claims();
+        })
         .await;
     // No run may start once shutdown cancels the ones going.
     stop.cancel();
     if let Some(task) = scheduler {
         let _ = task.await;
     }
+    let _ = reaper.await;
     runs.stop_all().await;
     // Runs cancelled just now still tell their notifications.
     notifier.wait().await;
@@ -310,6 +338,7 @@ mod tests {
             retention: crate::runs::Retention::default(),
             limits: crate::runs::Limits::default(),
             scheduler: true,
+            worker_token: None,
         };
         let e = crate::serve(cfg).await.expect_err("missing project");
         assert!(e.to_string().contains("can't be opened"), "{e}");

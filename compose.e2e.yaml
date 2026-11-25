@@ -20,11 +20,33 @@ services:
     command: ["[ -e /work/e2e ] || smeltd init /work/e2e >/dev/null && exec smeltd serve"]
     environment:
       SMELTD_PROJECT: /work/e2e
+      SMELTD_WORKER_TOKEN: e2e-worker-token
 
     # Ready sooner than the 15 s default, so the Studio starts sooner too.
     healthcheck:
       interval: 2s
       start_period: 30s
+
+  # A worker of the backend: takes runs labeled `e2e` and runs them with a
+  # project of its own (inline definitions need nothing from it).
+  worker:
+    image: localhost/smeltd/backend:e2e
+    entrypoint: ["sh", "-c"]
+    command: ["[ -e /work/w ] || smeltd init /work/w >/dev/null && exec smeltd serve --worker"]
+    environment:
+      SMELTD_PROJECT: /work/w
+      SMELTD_LOG: info
+      SMELTD_CONTROL_PLANE: http://backend:8080
+      SMELTD_WORKER_TOKEN: e2e-worker-token
+      SMELTD_WORKER_NAME: e2e-worker
+      SMELTD_WORKER_LABELS: e2e
+    # It serves no port, so the image's health probe can't pass.
+    healthcheck:
+      disable: true
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
 
   frontend:
     image: localhost/smeltd/studio:e2e

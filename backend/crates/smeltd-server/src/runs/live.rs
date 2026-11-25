@@ -6,7 +6,7 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use smeltd_engine::StepReport;
 use smeltd_engine::debug::Pause;
 use smeltd_engine::observe::Observer;
@@ -68,7 +68,7 @@ impl Event<'_> {
 }
 
 /// Live counters of one pipeline node.
-#[derive(Debug, Clone, PartialEq, Serialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct NodeMetrics {
     /// Node id.
     pub id: String,
@@ -98,6 +98,43 @@ pub struct LogLine {
     #[serde(skip_serializing_if = "serde_json::Map::is_empty")]
     #[schema(value_type = Object)]
     pub fields: serde_json::Map<String, serde_json::Value>,
+}
+
+/// A [`LogLine`] as read back from a worker: the level is any text.
+#[derive(Deserialize)]
+struct LineWire {
+    /// See [`LogLine::time`].
+    time: String,
+    /// See [`LogLine::level`].
+    level: String,
+    /// See [`LogLine::step`].
+    #[serde(default)]
+    step: Option<String>,
+    /// See [`LogLine::message`].
+    message: String,
+    /// See [`LogLine::fields`].
+    #[serde(default)]
+    fields: serde_json::Map<String, serde_json::Value>,
+}
+
+impl From<LineWire> for LogLine {
+    /// Same line; an unknown level reads as `INFO`.
+    fn from(w: LineWire) -> Self {
+        let level = match w.level.as_str() {
+            "ERROR" => "ERROR",
+            "WARN" => "WARN",
+            "DEBUG" => "DEBUG",
+            "TRACE" => "TRACE",
+            _ => "INFO",
+        };
+        Self {
+            time: w.time,
+            level,
+            step: w.step,
+            message: w.message,
+            fields: w.fields,
+        }
+    }
 }
 
 /// State a late watcher is caught up with, plus counters for metrics.
@@ -273,6 +310,46 @@ impl Live {
     /// Where the run is paused, if it is.
     pub fn paused(&self) -> Option<Paused> {
         self.lock().paused.as_ref().map(|(_, p)| p.clone())
+    }
+
+    /// Sends counters measured elsewhere (by the worker running the run).
+    pub fn relay_metrics(&self, nodes: &[NodeMetrics]) {
+        let _st = self.lock();
+        self.send(Event::Metrics { nodes }.text());
+    }
+
+    /// Applies one event a worker's own [`Live`] sent (the JSON of
+    /// [`Event`]), as if the run went here: `step_started`,
+    /// `step_finished`, `log` and `metrics`; anything else (and a
+    /// malformed event) is ignored.
+    pub fn relay(&self, event: &serde_json::Value) {
+        /// A field of `event` read as `T`.
+        fn field<T: serde::de::DeserializeOwned>(v: &serde_json::Value, key: &str) -> Option<T> {
+            serde_json::from_value(v.get(key)?.clone()).ok()
+        }
+        match event.get("type").and_then(serde_json::Value::as_str) {
+            Some("step_started") => {
+                if let Some(id) = event.get("id").and_then(serde_json::Value::as_str) {
+                    self.step_started(id);
+                }
+            }
+            Some("step_finished") => {
+                if let Some(step) = field::<StepReport>(event, "step") {
+                    self.step_finished(&step);
+                }
+            }
+            Some("log") => {
+                if let Ok(line) = serde_json::from_value::<LineWire>(event.clone()) {
+                    self.log(&line.into());
+                }
+            }
+            Some("metrics") => {
+                if let Some(nodes) = field::<Vec<NodeMetrics>>(event, "nodes") {
+                    self.relay_metrics(&nodes);
+                }
+            }
+            _ => {}
+        }
     }
 
     /// The run ended: sends `done` as the last event.

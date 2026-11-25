@@ -140,6 +140,7 @@ async fn metrics_then_done() {
             duration_ms: Some(1),
             path: None,
             schedule: None,
+            worker: None,
         },
         asked: crate::runs::view::Asked::default(),
         steps: vec![step("g")],

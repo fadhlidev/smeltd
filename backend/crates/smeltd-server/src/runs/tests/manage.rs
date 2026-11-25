@@ -139,6 +139,7 @@ fn engine_errors_show_as_error() {
         }))),
         live: Arc::default(),
         debug: None,
+        worker: std::sync::OnceLock::new(),
     };
     let d = serde_json::to_value(view::detail(&run)).expect("json");
     assert_eq!(d["status"], "error");

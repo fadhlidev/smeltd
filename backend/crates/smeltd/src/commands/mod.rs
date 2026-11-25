@@ -96,7 +96,30 @@ pub async fn dispatch(
             max_runs,
             max_queued_runs,
             scheduler,
+            worker_token,
+            worker,
+            control_plane,
+            worker_name,
+            labels,
+            slots,
         } => {
+            let worker_token = worker_token.and_then(smeltd_server::workers::WorkerToken::new);
+            if worker {
+                let (Some(control_plane), Some(token)) = (control_plane, worker_token) else {
+                    let msg = "--worker needs --control-plane and --worker-token.";
+                    return Err(Failure::error(Exit::Invalid, msg));
+                };
+                let cfg = smeltd_server::workers::WorkerConfig {
+                    control_plane,
+                    token,
+                    name: worker_name.unwrap_or_else(host_name),
+                    labels,
+                    slots,
+                    project: project.clone(),
+                    secrets: store.clone(),
+                };
+                return served(smeltd_server::serve_worker(cfg).await, &project, err);
+            }
             let secrets = store.clone();
             let cfg = smeltd_server::ServerConfig {
                 bind,
@@ -112,18 +135,36 @@ pub async fn dispatch(
                     queued: max_queued_runs,
                 },
                 scheduler,
+                worker_token,
             };
-            match smeltd_server::serve(cfg).await {
-                Err(Error::InvalidDefinition(ds)) => {
-                    let file = project.join(smeltd_spec::project::FILE);
-                    render::issues(&file, &ds, err)?;
-                    let msg = format!("{} can't be used: {}", file.display(), render::counts(&ds));
-                    Err(Failure::error(Exit::Invalid, msg))
-                }
-                other => Ok(other?),
-            }
+            served(smeltd_server::serve(cfg).await, &project, err)
         }
     }
+}
+
+/// How a server or worker ended: a project file it couldn't use is shown
+/// with its problems and exits [`Exit::Invalid`], the same both ways.
+fn served(r: Result<(), Error>, project: &Path, err: &mut impl Write) -> anyhow::Result<()> {
+    match r {
+        Err(Error::InvalidDefinition(ds)) => {
+            let file = project.join(smeltd_spec::project::FILE);
+            render::issues(&file, &ds, err)?;
+            let msg = format!("{} can't be used: {}", file.display(), render::counts(&ds));
+            Err(Failure::error(Exit::Invalid, msg))
+        }
+        other => Ok(other?),
+    }
+}
+
+/// This machine's name for a worker that wasn't given one: `HOSTNAME`
+/// (set in containers), else `/etc/hostname`, else `worker`.
+fn host_name() -> String {
+    std::env::var("HOSTNAME")
+        .ok()
+        .or_else(|| std::fs::read_to_string("/etc/hostname").ok())
+        .map(|h| h.trim().to_owned())
+        .filter(|h| !h.is_empty())
+        .unwrap_or_else(|| "worker".to_owned())
 }
 
 /// Writes the completion script of `shell` for the whole command tree.
@@ -269,6 +310,12 @@ mod tests {
             max_runs: 0,
             max_queued_runs: 100,
             scheduler: true,
+            worker_token: None,
+            worker: false,
+            control_plane: None,
+            worker_name: None,
+            labels: Vec::new(),
+            slots: 1,
         };
         let (r, _, err) = capture(serve(dir.clone())).await;
         let e = r.expect_err("bad project file");
@@ -278,6 +325,36 @@ mod tests {
         let e = r.expect_err("missing folder");
         assert!(format!("{e:#}").contains("can't be opened"), "{e:#}");
         assert_eq!(crate::exit::code(&Err(e)), 1);
+        // A worker needs its server and token; its project is checked too.
+        let worker = |project: PathBuf, control_plane: Option<String>| Command::Serve {
+            bind: "127.0.0.1:0".parse().expect("addr"),
+            project,
+            git: "git".into(),
+            runs_keep: 1000,
+            runs_max_age_days: 30,
+            max_runs: 0,
+            max_queued_runs: 100,
+            scheduler: true,
+            worker_token: Some("t".into()),
+            worker: true,
+            control_plane,
+            worker_name: Some("w".into()),
+            labels: vec!["a".into()],
+            slots: 1,
+        };
+        let (r, _, _) = capture(worker(dir.clone(), None)).await;
+        let e = r.expect_err("no server");
+        assert!(format!("{e:#}").contains("--control-plane"), "{e:#}");
+        assert_eq!(crate::exit::code(&Err(e)), 2);
+        let url = Some("http://127.0.0.1:9".to_owned());
+        let (r, _, _) = capture(worker(dir.clone(), url)).await;
+        assert_eq!(crate::exit::code(&r), 2, "bad project file");
+    }
+
+    /// The worker's default name is never empty.
+    #[test]
+    fn host_name_is_set() {
+        assert!(!host_name().is_empty());
     }
 
     /// A closed output is an error, not a panic.

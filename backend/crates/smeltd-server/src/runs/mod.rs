@@ -30,6 +30,7 @@
 //!   lines and end as they happen (see [`events`])
 
 mod events;
+mod execute;
 mod fields;
 pub mod history;
 mod live;
@@ -56,19 +57,22 @@ use utoipa_axum::routes;
 use crate::error::ApiError;
 use crate::files::Files;
 use crate::project::Project;
+pub use execute::execute;
 pub use fields::{FieldsAnswer, FieldsBody};
 pub use history::{History, Retention};
-pub use live::{Event, LogLine, NodeMetrics};
+pub use live::{Event, Live, LogLine, NodeMetrics};
 pub use logs::{RunLogs, layer as log_layer};
 pub use pause::Paused;
 pub(crate) use preview::preview as preview_node;
 pub use preview::{Column, PreviewAnswer, PreviewBody};
 pub use registry::{
-    Found, Limits, MEMORY_KEEP, OnFinish, Outcome, QueueFull, Run, RunState, Runs, Started,
+    Found, HEARTBEAT, Limits, MEMORY_KEEP, NotAssigned, OnFinish, Outcome, QueueFull, Run,
+    RunState, Runs, Started, TokenProblem, UnknownWorker,
 };
 pub(crate) use request::context as run_context;
 pub(crate) use request::prepare as prepare_run;
-pub use request::{RunMeta, RunRequest};
+pub use request::prepare_job;
+pub use request::{Exec, Prepared, RunMeta, RunRequest};
 pub use view::{Asked, Detail, Summary};
 
 /// Default number of runs in `GET /runs`.
@@ -148,6 +152,7 @@ async fn rerun(
         env: meta.env,
         timeout: meta.timeout,
         breakpoints: Vec::new(),
+        labels: meta.labels,
     };
     let mut prepared = request::prepare(&req, &st.files, &st.secrets, &st.project.dir).await?;
     prepared.meta.rerun_of = Some(id);

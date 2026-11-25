@@ -2,12 +2,12 @@
 
 use std::time::Duration;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use smeltd_core::Diagnostic;
 use utoipa::ToSchema;
 
 /// Final state of a run.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum RunStatus {
     /// Every step finished without error.
@@ -21,7 +21,7 @@ pub enum RunStatus {
 }
 
 /// Final state of one step.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum StepStatus {
     /// Ran to the end.
@@ -59,7 +59,7 @@ impl StepStatus {
 }
 
 /// What one node or task did.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct StepReport {
     /// Step id from the file.
     pub id: String,
@@ -82,14 +82,14 @@ pub struct StepReport {
     pub duration_ms: u64,
     /// Workflow tasks only: how many times the task ran (loops and
     /// `for_each_record` count every run; 0 when skipped).
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runs: Option<u32>,
     /// Why the step failed, worded for the user.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<Diagnostic>,
     /// Workflow tasks with `retry` only: the failed tries that were tried
     /// again, oldest first, at most [`RETRIES_KEPT`] (the latest ones).
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub retries: Vec<Retried>,
 }
 
@@ -98,7 +98,7 @@ pub struct StepReport {
 pub const RETRIES_KEPT: usize = 50;
 
 /// One failed try of a workflow task that was tried again.
-#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct Retried {
     /// Which try of its firing (or record) it was, from 1.
     pub attempt: u32,
@@ -137,6 +137,59 @@ pub struct RunReport {
     pub duration_ms: u64,
     /// One entry per node or task, in file order.
     pub steps: Vec<StepReport>,
+}
+
+/// A [`RunReport`] as read back (e.g. from a remote worker). Serde's
+/// derive can't borrow `kind: &'static str` from owned input, so it is
+/// read as a [`Kind`] first (a derived impl would demand `'de: 'static`).
+#[derive(Deserialize)]
+struct ReportWire {
+    /// See [`RunReport::run_id`].
+    run_id: String,
+    /// See [`RunReport::name`].
+    name: String,
+    /// See [`RunReport::kind`].
+    kind: Kind,
+    /// See [`RunReport::status`].
+    status: RunStatus,
+    /// See [`RunReport::duration_ms`].
+    duration_ms: u64,
+    /// See [`RunReport::steps`].
+    steps: Vec<StepReport>,
+}
+
+/// The two kinds of definition.
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Kind {
+    /// `"pipeline"`.
+    Pipeline,
+    /// `"workflow"`.
+    Workflow,
+}
+
+impl<'de> Deserialize<'de> for RunReport {
+    /// Reads the JSON [`RunReport`] writes.
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        ReportWire::deserialize(d).map(Self::from)
+    }
+}
+
+impl From<ReportWire> for RunReport {
+    /// Same report, `kind` as its static word.
+    fn from(w: ReportWire) -> Self {
+        Self {
+            run_id: w.run_id,
+            name: w.name,
+            kind: match w.kind {
+                Kind::Pipeline => "pipeline",
+                Kind::Workflow => "workflow",
+            },
+            status: w.status,
+            duration_ms: w.duration_ms,
+            steps: w.steps,
+        }
+    }
 }
 
 impl RunReport {
@@ -178,6 +231,40 @@ mod tests {
             error: (status == StepStatus::Failed).then(|| Diagnostic::error("boom")),
             retries: Vec::new(),
         }
+    }
+
+    /// A report reads back from its JSON, retries and errors included;
+    /// an unknown kind is refused.
+    #[test]
+    fn deserialises_what_it_writes() {
+        let mut failed = step("a", StepStatus::Failed);
+        failed.runs = Some(2);
+        failed.retries = vec![Retried {
+            attempt: 1,
+            duration_ms: 4,
+            wait_ms: 5,
+            error: Diagnostic::error("first"),
+        }];
+        for kind in ["pipeline", "workflow"] {
+            let report = RunReport {
+                run_id: "r1".into(),
+                name: "demo".into(),
+                kind,
+                status: RunStatus::TimedOut,
+                duration_ms: 3,
+                steps: vec![failed.clone(), step("b", StepStatus::Skipped)],
+            };
+            let json = serde_json::to_value(&report).expect("write");
+            let back: RunReport = serde_json::from_value(json.clone()).expect("read");
+            assert_eq!(back.kind, kind);
+            assert_eq!(serde_json::to_value(&back).expect("again"), json);
+        }
+        let bad = serde_json::json!({
+            "run_id": "r", "name": "n", "kind": "job", "status": "failed",
+            "duration_ms": 0, "steps": []
+        });
+        let e = serde_json::from_value::<RunReport>(bad).expect_err("kind");
+        assert!(e.to_string().contains("job"), "{e}");
     }
 
     /// Wire shape consumed by Studio. Changing it is a breaking API change.

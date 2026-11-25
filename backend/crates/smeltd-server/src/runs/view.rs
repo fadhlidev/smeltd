@@ -44,6 +44,9 @@ pub struct Summary {
     /// Schedule that started it; absent for runs started by hand.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub schedule: Option<String>,
+    /// Worker that took it; absent for runs on the server itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worker: Option<String>,
 }
 
 /// What a run was asked with beyond what [`Summary`] shows (`path` and
@@ -63,6 +66,9 @@ pub struct Asked {
     /// Run this one started again, when it is a rerun.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rerun_of: Option<String>,
+    /// Labels a worker needed to take it; empty: it ran on the server.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub labels: Vec<String>,
 }
 
 impl From<&RunMeta> for Asked {
@@ -73,6 +79,7 @@ impl From<&RunMeta> for Asked {
             params: meta.params.clone(),
             timeout: meta.timeout,
             rerun_of: meta.rerun_of.clone(),
+            labels: meta.labels.clone(),
         }
     }
 }
@@ -123,6 +130,7 @@ pub fn summary(run: &Run) -> Summary {
         duration_ms,
         path: run.meta.path.clone(),
         schedule: run.meta.schedule.clone(),
+        worker: run.worker.get().cloned(),
     }
 }
 

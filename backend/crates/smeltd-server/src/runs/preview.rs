@@ -109,6 +109,7 @@ pub async fn preview(
         env: body.env,
         timeout: None,
         breakpoints: Vec::new(),
+        labels: Vec::new(),
     };
     let Loaded {
         def,

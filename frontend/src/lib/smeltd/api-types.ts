@@ -900,6 +900,115 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** `GET /workers`: joined workers, by name. */
+        get: operations["list_workers"];
+        put?: never;
+        /** `POST /workers`: joins; a new id every time. */
+        post: operations["register_worker"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** `DELETE /workers/{id}`: leaves; runs it still held end as `error`. */
+        delete: operations["deregister_worker"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workers/{id}/claim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * `POST /workers/{id}/claim`: the next run it fits, or 204 after the
+         *     wait.
+         */
+        post: operations["claim_run"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workers/{id}/heartbeat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** `POST /workers/{id}/heartbeat`: alive; lists its runs to stop. */
+        post: operations["worker_heartbeat"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workers/{id}/runs/{run}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * `POST /workers/{id}/runs/{run}/events`: events of a run it holds, as
+         *     sent on `WS /runs/{run}/events`.
+         */
+        post: operations["relay_run_events"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workers/{id}/runs/{run}/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** `POST /workers/{id}/runs/{run}/finish`: a run it held ended. */
+        post: operations["finish_run"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -911,6 +1020,8 @@ export interface components {
         Asked: {
             /** @description Environment it ran with. */
             env?: string | null;
+            /** @description Labels a worker needed to take it; empty: it ran on the server. */
+            labels?: string[];
             /** @description Values given for `${NAME}`, as sent. */
             params: Record<string, never>;
             /** @description Run this one started again, when it is a rerun. */
@@ -927,6 +1038,11 @@ export interface components {
             email: string;
             /** @description Name. */
             name: string;
+        };
+        /** @description The answer to a heartbeat. */
+        Beat: {
+            /** @description Runs of this worker that were cancelled and should stop. */
+            cancel: string[];
         };
         /** @description One local branch. */
         Branch: {
@@ -1170,6 +1286,24 @@ export interface components {
             /** @description Every file and folder, sorted by path. */
             files: components["schemas"]["Entry"][];
         };
+        /** @description How a run on a worker ended: its report, or why it couldn't run. */
+        Finish: {
+            /**
+             * @description Why the run couldn't run at all (e.g. the definition doesn't check
+             *     out with the worker's secrets); used when `report` is absent.
+             */
+            error?: string | null;
+            report?: components["schemas"]["RunReport"] | null;
+        };
+        /** @description A run handed to a worker. */
+        Job: {
+            /** @description What the run was asked with: file, environment, values, timeout. */
+            meta: components["schemas"]["RunMeta"];
+            /** @description Run id the server gave it; also the worker's `${run.id}`. */
+            run_id: string;
+            /** @description The definition's YAML as it was when the run started. */
+            src: string;
+        };
         /** @description What a schedule last did. */
         LastFire: {
             /** @description Why the run couldn't start. */
@@ -1381,6 +1515,32 @@ export interface components {
             /** @description Project name: `name` in `smeltd.yaml`, else the folder name. */
             name: string;
         };
+        /** @description The server's answer to a [`Registration`]. */
+        Registered: {
+            /**
+             * Format: int64
+             * @description How often to send a heartbeat, in milliseconds.
+             */
+            heartbeat_ms: number;
+            /** @description Id to use in every later call; a new one on every registration. */
+            worker_id: string;
+        };
+        /** @description What a worker says about itself when it joins. */
+        Registration: {
+            /** @description Labels it has; it takes runs whose labels are all among these. */
+            labels?: string[];
+            /** @description Name shown in Studio, e.g. the host name. */
+            name: string;
+            /** @description Runs it takes at the same time. */
+            slots?: number;
+            /** @description Smeltd version it runs. */
+            version?: string;
+        };
+        /** @description The answer to sent events. */
+        Relayed: {
+            /** @description The run was cancelled and should stop. */
+            cancel: boolean;
+        };
         /** @description One failed try of a workflow task that was tried again. */
         Retried: {
             /**
@@ -1422,6 +1582,53 @@ export interface components {
             /** @description Its revisions, newest first. */
             revisions: components["schemas"]["Revision"][];
         };
+        /**
+         * @description What a run was asked with, kept in its history so it can be read
+         *     back and started again. The definition text is kept apart.
+         */
+        RunMeta: {
+            /** @description Environment it ran with. */
+            env?: string | null;
+            /** @description Labels a worker needed to take it; empty: it ran on the server. */
+            labels?: string[];
+            /** @description Values given for `${NAME}`, as sent. */
+            params?: Record<string, never>;
+            /** @description Project file it ran, absent for an inline definition. */
+            path?: string | null;
+            /** @description Run this one started again (`POST /runs/{id}/rerun`). */
+            rerun_of?: string | null;
+            /**
+             * @description Schedule that started it (`schedules/<name>.yaml`); absent for runs
+             *     started by hand.
+             */
+            schedule?: string | null;
+            /**
+             * @description Run-wide timeout it was given.
+             * @example 5m
+             */
+            timeout?: string | null;
+        };
+        /**
+         * @description Summary of one run. This is the JSON body of `POST /api/v1/runs` and the
+         *     output of `smeltd run`.
+         */
+        RunReport: {
+            /**
+             * Format: int64
+             * @description Wall time of the whole run.
+             */
+            duration_ms: number;
+            /** @description `"pipeline"` or `"workflow"`. */
+            kind: string;
+            /** @description Name of the definition that ran. */
+            name: string;
+            /** @description Unique id of the run (`${run.id}`). */
+            run_id: string;
+            /** @description Final state. */
+            status: components["schemas"]["RunStatus"];
+            /** @description One entry per node or task, in file order. */
+            steps: components["schemas"]["StepReport"][];
+        };
         /** @description What to run and with which values. */
         RunRequest: {
             /**
@@ -1441,6 +1648,12 @@ export interface components {
             /** @description Environment to use: reads `env/<NAME>.yaml` of the project. */
             env?: string | null;
             /**
+             * @description Run it on a worker that has every one of these labels (see `GET
+             *     /workers`) instead of on this server; it waits as `queued` until
+             *     one takes it. Can't be combined with `breakpoints`.
+             */
+            labels?: string[];
+            /**
              * @description Values for `${NAME}`, like `smeltd run --param`; converted to each
              *     parameter's declared type.
              */
@@ -1454,6 +1667,11 @@ export interface components {
              */
             timeout?: string | null;
         };
+        /**
+         * @description Final state of a run.
+         * @enum {string}
+         */
+        RunStatus: "succeeded" | "failed" | "cancelled" | "timed_out";
         /** @description Body of `PUT /connections/{name}`. */
         SaveConnection: {
             /** @description The connection's keys, as its file holds them. */
@@ -1751,6 +1969,8 @@ export interface components {
              *     run it; see `error`).
              */
             status: string;
+            /** @description Worker that took it; absent for runs on the server itself. */
+            worker?: string | null;
         };
         /** @description Body of `POST /git/switch`. */
         Switch: {
@@ -1868,6 +2088,25 @@ export interface components {
          * @enum {string}
          */
         WebhookFormat: "json" | "slack" | "teams" | "text";
+        /** @description A worker as listed by `GET /workers`. */
+        WorkerView: {
+            /** @description Worker id. */
+            id: string;
+            /** @description Labels it has. */
+            labels: string[];
+            /** @description Its last call, RFC 3339 UTC. */
+            last_seen_at: string;
+            /** @description Name it gave. */
+            name: string;
+            /** @description When it joined, RFC 3339 UTC. */
+            registered_at: string;
+            /** @description Ids of the runs it is running now. */
+            running: string[];
+            /** @description Runs it takes at the same time. */
+            slots: number;
+            /** @description Smeltd version it runs. */
+            version: string;
+        };
         /** @description Answer of a write: where, which ETag (also sent as header) and how big. */
         WrittenFile: {
             /** @description ETag of the new content; send it as `If-Match` with the next change. */
@@ -3346,6 +3585,178 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Version"];
                 };
+            };
+        };
+    };
+    list_workers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkerView"][];
+                };
+            };
+        };
+    };
+    register_worker: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Registration"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Registered"];
+                };
+            };
+        };
+    };
+    deregister_worker: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Worker id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Gone. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    claim_run: {
+        parameters: {
+            query?: {
+                /** @description Longest wait for a run in milliseconds (default and most: 25000). */
+                wait_ms?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Worker id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            /** @description No run came. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    worker_heartbeat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Worker id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Beat"];
+                };
+            };
+        };
+    };
+    relay_run_events: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Worker id. */
+                id: string;
+                /** @description Run id. */
+                run: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>[];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Relayed"];
+                };
+            };
+        };
+    };
+    finish_run: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Worker id. */
+                id: string;
+                /** @description Run id. */
+                run: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Finish"];
+            };
+        };
+        responses: {
+            /** @description Stored. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

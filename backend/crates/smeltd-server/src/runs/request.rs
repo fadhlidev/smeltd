@@ -51,6 +51,11 @@ pub struct RunRequest {
     #[serde(default)]
     #[schema(value_type = Vec<Object>)]
     pub breakpoints: Vec<Breakpoint>,
+    /// Run it on a worker that has every one of these labels (see `GET
+    /// /workers`) instead of on this server; it waits as `queued` until
+    /// one takes it. Can't be combined with `breakpoints`.
+    #[serde(default)]
+    pub labels: Vec<String>,
 }
 
 /// What a run was asked with, kept in its history so it can be read
@@ -78,22 +83,56 @@ pub struct RunMeta {
     /// Run this one started again (`POST /runs/{id}/rerun`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rerun_of: Option<String>,
+    /// Labels a worker needed to take it; empty: it ran on the server.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub labels: Vec<String>,
 }
 
 /// A request turned into everything a run needs.
 pub struct Prepared {
+    /// Run id (UUID v7), also `${run.id}`.
+    pub run_id: String,
+    /// Name of the definition.
+    pub name: String,
+    /// `"pipeline"` or `"workflow"`.
+    pub kind: &'static str,
+    /// What it was asked with.
+    pub meta: RunMeta,
+    /// The definition's YAML as it was when the run started.
+    pub src: String,
+    /// Where it runs.
+    pub exec: Exec,
+}
+
+/// Where a prepared run goes.
+pub enum Exec {
+    /// On this process, checked and ready.
+    Here(Box<Local>),
+    /// On a worker with the run's labels. The definition was only parsed
+    /// here: the worker checks it with its own secrets and environment.
+    Worker,
+}
+
+/// A run checked and ready to go on this process.
+pub struct Local {
     /// The checked definition with its references filled in.
     pub ready: Ready,
     /// The values the run sees.
     pub ctx: RunContext,
     /// Step types used to run it.
     pub registry: Registry,
-    /// What it was asked with.
-    pub meta: RunMeta,
-    /// The definition's YAML as it was when the run started.
-    pub src: String,
     /// Where the run pauses, when it was given breakpoints.
     pub debug: Option<Arc<Debugger>>,
+}
+
+impl Prepared {
+    /// The local part, when it runs here.
+    pub fn local(&self) -> Option<&Local> {
+        match &self.exec {
+            Exec::Here(l) => Some(l),
+            Exec::Worker => None,
+        }
+    }
 }
 
 /// A request's definition, parsed but not yet checked, with its values.
@@ -219,8 +258,23 @@ pub async fn load(
     secrets: &StoreLocation,
     project: &Path,
 ) -> Result<Loaded, ApiError> {
+    load_as(req, files, secrets, project, None).await
+}
+
+/// [`load`] with run id `run_id` instead of a new one (a run a worker
+/// took keeps the id the server gave it).
+async fn load_as(
+    req: &RunRequest,
+    files: &Arc<Files>,
+    secrets: &StoreLocation,
+    project: &Path,
+    run_id: Option<&str>,
+) -> Result<Loaded, ApiError> {
     let (src, dir) = source(req, files, project).await?;
     let mut ctx = context(req, files, secrets, project).await?;
+    if let Some(id) = run_id {
+        id.clone_into(&mut ctx.run_id);
+    }
     if let Some(dir) = dir {
         ctx = ctx.with_definition_dir(dir);
     }
@@ -232,6 +286,23 @@ pub async fn load(
         registry,
         src,
     })
+}
+
+/// 400 when a label of `req` isn't a name, or labels come with
+/// breakpoints (a worker can't be paused from here).
+fn check_labels(req: &RunRequest) -> Result<(), ApiError> {
+    if let Some(bad) = req.labels.iter().find(|l| !crate::names::is_name(l)) {
+        let msg = format!(
+            "\"{bad}\" can't be a label. Use letters, digits, \"_\" and \"-\", not starting with \"-\"."
+        );
+        return Err(api_error(StatusCode::BAD_REQUEST, "invalid_request", msg));
+    }
+    if !req.labels.is_empty() && !req.breakpoints.is_empty() {
+        let msg =
+            "A run with \"labels\" goes to a worker and can't have \"breakpoints\".".to_owned();
+        return Err(api_error(StatusCode::BAD_REQUEST, "invalid_request", msg));
+    }
+    Ok(())
 }
 
 /// Loads and checks what `req` asks to run, like `smeltd run` does before
@@ -246,18 +317,50 @@ pub async fn prepare(
     secrets: &StoreLocation,
     project: &Path,
 ) -> Result<Prepared, ApiError> {
+    prepare_as(req, files, secrets, project, None).await
+}
+
+/// What a worker runs for `job`: its YAML and values checked here, with
+/// this process's project, environment files and secrets, under the run
+/// id the server gave it.
+///
+/// # Errors
+/// As [`prepare`].
+pub async fn prepare_job(
+    job: &crate::workers::Job,
+    files: &Arc<Files>,
+    secrets: &StoreLocation,
+    project: &Path,
+) -> Result<Prepared, ApiError> {
+    let req = RunRequest {
+        path: job.meta.path.clone(),
+        definition: Some(job.src.clone()),
+        params: job.meta.params.clone(),
+        env: job.meta.env.clone(),
+        timeout: job.meta.timeout,
+        breakpoints: Vec::new(),
+        labels: Vec::new(),
+    };
+    let mut p = prepare_as(&req, files, secrets, project, Some(&job.run_id)).await?;
+    p.meta = job.meta.clone();
+    Ok(p)
+}
+
+/// [`prepare`] under run id `run_id` (a new one when `None`).
+async fn prepare_as(
+    req: &RunRequest,
+    files: &Arc<Files>,
+    secrets: &StoreLocation,
+    project: &Path,
+    run_id: Option<&str>,
+) -> Result<Prepared, ApiError> {
+    check_labels(req)?;
     let Loaded {
         def,
         ctx,
         registry,
         src,
-    } = load(req, files, secrets, project).await?;
-    let ready = Ready::new(&registry, &def, &ctx).map_err(|e| with_lines(e, &src))?;
-    let debug = if req.breakpoints.is_empty() {
-        None
-    } else {
-        Some(Arc::new(ready.debugger(&req.breakpoints)?))
-    };
+    } = load_as(req, files, secrets, project, run_id).await?;
     let meta = RunMeta {
         path: req.path.clone(),
         env: req.env.clone(),
@@ -265,13 +368,36 @@ pub async fn prepare(
         timeout: req.timeout,
         schedule: None,
         rerun_of: None,
+        labels: req.labels.clone(),
+    };
+    let (run_id, name, kind) = (ctx.run_id.clone(), def.name().to_owned(), def.kind());
+    if !req.labels.is_empty() {
+        return Ok(Prepared {
+            run_id,
+            name,
+            kind,
+            meta,
+            src,
+            exec: Exec::Worker,
+        });
+    }
+    let ready = Ready::new(&registry, &def, &ctx).map_err(|e| with_lines(e, &src))?;
+    let debug = if req.breakpoints.is_empty() {
+        None
+    } else {
+        Some(Arc::new(ready.debugger(&req.breakpoints)?))
     };
     Ok(Prepared {
-        ready,
-        ctx,
-        registry,
+        run_id,
+        name,
+        kind,
         meta,
         src,
-        debug,
+        exec: Exec::Here(Box::new(Local {
+            ready,
+            ctx,
+            registry,
+            debug,
+        })),
     })
 }

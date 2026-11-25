@@ -314,6 +314,27 @@ pub enum Command {
         /// `false` serves the API only (e.g. a second replica).
         #[arg(long, env = "SMELTD_SCHEDULER", default_value_t = true, action = clap::ArgAction::Set)]
         scheduler: bool,
+        /// Token workers send to join this server, or that this worker
+        /// sends to its server. Without it a server takes no workers.
+        #[arg(long, env = "SMELTD_WORKER_TOKEN", hide_env_values = true)]
+        worker_token: Option<String>,
+        /// Work for the server at `--control-plane` instead of serving the
+        /// API: take its runs whose labels this worker has and run them.
+        #[arg(long, requires_all = ["control_plane", "worker_token"])]
+        worker: bool,
+        /// Server a worker joins, e.g. `http://smeltd:8080`.
+        #[arg(long, env = "SMELTD_CONTROL_PLANE", value_name = "URL")]
+        control_plane: Option<String>,
+        /// Name the worker shows in Studio (default: the host name).
+        #[arg(long, env = "SMELTD_WORKER_NAME")]
+        worker_name: Option<String>,
+        /// Labels the worker has, comma separated; it takes runs whose
+        /// labels are all among them.
+        #[arg(long, env = "SMELTD_WORKER_LABELS", value_delimiter = ',')]
+        labels: Vec<String>,
+        /// Runs the worker takes at the same time.
+        #[arg(long, env = "SMELTD_WORKER_SLOTS", default_value_t = 1)]
+        slots: usize,
     },
 }
 

@@ -11,6 +11,13 @@
               "null"
             ]
           },
+          "labels": {
+            "description": "Labels a worker needed to take it; empty: it ran on the server.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "params": {
             "description": "Values given for `${NAME}`, as sent.",
             "type": "object"
@@ -52,6 +59,22 @@
         "required": [
           "name",
           "email"
+        ],
+        "type": "object"
+      },
+      "Beat": {
+        "description": "The answer to a heartbeat.",
+        "properties": {
+          "cancel": {
+            "description": "Runs of this worker that were cancelled and should stop.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "cancel"
         ],
         "type": "object"
       },
@@ -817,6 +840,54 @@
         ],
         "type": "object"
       },
+      "Finish": {
+        "additionalProperties": false,
+        "description": "How a run on a worker ended: its report, or why it couldn't run.",
+        "properties": {
+          "error": {
+            "description": "Why the run couldn't run at all (e.g. the definition doesn't check\nout with the worker's secrets); used when `report` is absent.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "report": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RunReport",
+                "description": "What every step did."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "Job": {
+        "description": "A run handed to a worker.",
+        "properties": {
+          "meta": {
+            "$ref": "#/components/schemas/RunMeta",
+            "description": "What the run was asked with: file, environment, values, timeout."
+          },
+          "run_id": {
+            "description": "Run id the server gave it; also the worker's `${run.id}`.",
+            "type": "string"
+          },
+          "src": {
+            "description": "The definition's YAML as it was when the run started.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "src",
+          "meta"
+        ],
+        "type": "object"
+      },
       "LastFire": {
         "description": "What a schedule last did.",
         "properties": {
@@ -1379,6 +1450,69 @@
         ],
         "type": "object"
       },
+      "Registered": {
+        "description": "The server's answer to a [`Registration`].",
+        "properties": {
+          "heartbeat_ms": {
+            "description": "How often to send a heartbeat, in milliseconds.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "worker_id": {
+            "description": "Id to use in every later call; a new one on every registration.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "worker_id",
+          "heartbeat_ms"
+        ],
+        "type": "object"
+      },
+      "Registration": {
+        "additionalProperties": false,
+        "description": "What a worker says about itself when it joins.",
+        "properties": {
+          "labels": {
+            "description": "Labels it has; it takes runs whose labels are all among these.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "description": "Name shown in Studio, e.g. the host name.",
+            "type": "string"
+          },
+          "slots": {
+            "description": "Runs it takes at the same time.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "version": {
+            "description": "Smeltd version it runs.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "Relayed": {
+        "description": "The answer to sent events.",
+        "properties": {
+          "cancel": {
+            "description": "The run was cancelled and should stop.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "cancel"
+        ],
+        "type": "object"
+      },
       "Retried": {
         "description": "One failed try of a workflow task that was tried again.",
         "properties": {
@@ -1464,6 +1598,102 @@
         ],
         "type": "object"
       },
+      "RunMeta": {
+        "description": "What a run was asked with, kept in its history so it can be read\nback and started again. The definition text is kept apart.",
+        "properties": {
+          "env": {
+            "description": "Environment it ran with.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "labels": {
+            "description": "Labels a worker needed to take it; empty: it ran on the server.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "params": {
+            "description": "Values given for `${NAME}`, as sent.",
+            "type": "object"
+          },
+          "path": {
+            "description": "Project file it ran, absent for an inline definition.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rerun_of": {
+            "description": "Run this one started again (`POST /runs/{id}/rerun`).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "schedule": {
+            "description": "Schedule that started it (`schedules/<name>.yaml`); absent for runs\nstarted by hand.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "timeout": {
+            "description": "Run-wide timeout it was given.",
+            "example": "5m",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "RunReport": {
+        "description": "Summary of one run. This is the JSON body of `POST /api/v1/runs` and the\noutput of `smeltd run`.",
+        "properties": {
+          "duration_ms": {
+            "description": "Wall time of the whole run.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "kind": {
+            "description": "`\"pipeline\"` or `\"workflow\"`.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Name of the definition that ran.",
+            "type": "string"
+          },
+          "run_id": {
+            "description": "Unique id of the run (`${run.id}`).",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RunStatus",
+            "description": "Final state."
+          },
+          "steps": {
+            "description": "One entry per node or task, in file order.",
+            "items": {
+              "$ref": "#/components/schemas/StepReport"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "run_id",
+          "name",
+          "kind",
+          "status",
+          "duration_ms",
+          "steps"
+        ],
+        "type": "object"
+      },
       "RunRequest": {
         "additionalProperties": false,
         "description": "What to run and with which values.",
@@ -1489,6 +1719,13 @@
               "null"
             ]
           },
+          "labels": {
+            "description": "Run it on a worker that has every one of these labels (see `GET\n/workers`) instead of on this server; it waits as `queued` until\none takes it. Can't be combined with `breakpoints`.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "params": {
             "description": "Values for `${NAME}`, like `smeltd run --param`; converted to each\nparameter's declared type.",
             "type": "object"
@@ -1510,6 +1747,16 @@
           }
         },
         "type": "object"
+      },
+      "RunStatus": {
+        "description": "Final state of a run.",
+        "enum": [
+          "succeeded",
+          "failed",
+          "cancelled",
+          "timed_out"
+        ],
+        "type": "string"
       },
       "SaveConnection": {
         "additionalProperties": false,
@@ -2192,6 +2439,13 @@
           "status": {
             "description": "`queued` (waiting for a free slot), `running`, `paused` (held at a\nbreakpoint), `cancelling` (stop asked, steps still ending),\n`succeeded`, `failed`, `cancelled`, or `error` (the engine couldn't\nrun it; see `error`).",
             "type": "string"
+          },
+          "worker": {
+            "description": "Worker that took it; absent for runs on the server itself.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -2532,6 +2786,61 @@
           "text"
         ],
         "type": "string"
+      },
+      "WorkerView": {
+        "description": "A worker as listed by `GET /workers`.",
+        "properties": {
+          "id": {
+            "description": "Worker id.",
+            "type": "string"
+          },
+          "labels": {
+            "description": "Labels it has.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "last_seen_at": {
+            "description": "Its last call, RFC 3339 UTC.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Name it gave.",
+            "type": "string"
+          },
+          "registered_at": {
+            "description": "When it joined, RFC 3339 UTC.",
+            "type": "string"
+          },
+          "running": {
+            "description": "Ids of the runs it is running now.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "slots": {
+            "description": "Runs it takes at the same time.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "version": {
+            "description": "Smeltd version it runs.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "labels",
+          "version",
+          "slots",
+          "registered_at",
+          "last_seen_at",
+          "running"
+        ],
+        "type": "object"
       },
       "WrittenFile": {
         "description": "Answer of a write: where, which ETag (also sent as header) and how big.",
@@ -4654,6 +4963,255 @@
           "system"
         ]
       }
+    },
+    "/api/v1/workers": {
+      "get": {
+        "operationId": "list_workers",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WorkerView"
+                  },
+                  "type": "array"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`GET /workers`: joined workers, by name.",
+        "tags": [
+          "workers"
+        ]
+      },
+      "post": {
+        "operationId": "register_worker",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Registration"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Registered"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`POST /workers`: joins; a new id every time.",
+        "tags": [
+          "workers"
+        ]
+      }
+    },
+    "/api/v1/workers/{id}": {
+      "delete": {
+        "operationId": "deregister_worker",
+        "parameters": [
+          {
+            "description": "Worker id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Gone."
+          }
+        },
+        "summary": "`DELETE /workers/{id}`: leaves; runs it still held end as `error`.",
+        "tags": [
+          "workers"
+        ]
+      }
+    },
+    "/api/v1/workers/{id}/claim": {
+      "post": {
+        "operationId": "claim_run",
+        "parameters": [
+          {
+            "description": "Worker id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Longest wait for a run in milliseconds (default and most: 25000).",
+            "in": "query",
+            "name": "wait_ms",
+            "required": false,
+            "schema": {
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No run came."
+          }
+        },
+        "summary": "`POST /workers/{id}/claim`: the next run it fits, or 204 after the\nwait.",
+        "tags": [
+          "workers"
+        ]
+      }
+    },
+    "/api/v1/workers/{id}/heartbeat": {
+      "post": {
+        "operationId": "worker_heartbeat",
+        "parameters": [
+          {
+            "description": "Worker id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Beat"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`POST /workers/{id}/heartbeat`: alive; lists its runs to stop.",
+        "tags": [
+          "workers"
+        ]
+      }
+    },
+    "/api/v1/workers/{id}/runs/{run}/events": {
+      "post": {
+        "operationId": "relay_run_events",
+        "parameters": [
+          {
+            "description": "Worker id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Run id.",
+            "in": "path",
+            "name": "run",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "items": {
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Relayed"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`POST /workers/{id}/runs/{run}/events`: events of a run it holds, as\nsent on `WS /runs/{run}/events`.",
+        "tags": [
+          "workers"
+        ]
+      }
+    },
+    "/api/v1/workers/{id}/runs/{run}/finish": {
+      "post": {
+        "operationId": "finish_run",
+        "parameters": [
+          {
+            "description": "Worker id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Run id.",
+            "in": "path",
+            "name": "run",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Finish"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Stored."
+          }
+        },
+        "summary": "`POST /workers/{id}/runs/{run}/finish`: a run it held ended.",
+        "tags": [
+          "workers"
+        ]
+      }
     }
   },
   "tags": [
@@ -4704,6 +5262,10 @@
     {
       "description": "Webhooks and emails sent when runs end.",
       "name": "notifications"
+    },
+    {
+      "description": "Other smeltd processes that run labeled runs.",
+      "name": "workers"
     }
   ]
 }

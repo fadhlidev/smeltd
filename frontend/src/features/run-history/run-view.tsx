@@ -46,6 +46,8 @@ export function askedRows(run: RunDetail): [string, string][] {
   if (run.env) rows.push(["Environment", run.env]);
   if (run.timeout) rows.push(["Timeout", run.timeout]);
   if (run.rerun_of) rows.push(["Rerun of", run.rerun_of]);
+  if (run.labels?.length) rows.push(["Labels", run.labels.join(", ")]);
+  if (run.worker) rows.push(["Worker", run.worker]);
   for (const [name, value] of Object.entries(run.params ?? {}))
     rows.push([`\${${name}}`, typeof value === "string" ? value : JSON.stringify(value)]);
   return rows;

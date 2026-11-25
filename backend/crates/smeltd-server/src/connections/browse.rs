@@ -47,6 +47,7 @@ impl Values {
             env: self.env,
             timeout: None,
             breakpoints: Vec::new(),
+            labels: Vec::new(),
         };
         run_context(&req, &st.files, &st.secrets, &st.project.dir).await
     }

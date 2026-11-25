@@ -6024,6 +6024,7 @@ dependencies = [
 name = "smeltd-core"
 version = "0.1.0"
 dependencies = [
+ "proptest",
  "schemars 1.2.3",
  "serde",
  "serde_json",
@@ -6122,6 +6123,7 @@ dependencies = [
  "smeltd-engine",
  "smeltd-spec",
  "sqlx",
+ "subtle",
  "tokio",
  "tokio-tungstenite",
  "tokio-util",

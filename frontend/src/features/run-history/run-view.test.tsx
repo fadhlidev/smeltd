@@ -66,6 +66,8 @@ describe("askedRows", () => {
           env: "prod",
           timeout: "5m",
           rerun_of: "r0",
+          labels: ["gpu", "eu"],
+          worker: "w1",
           params: { N: "3", flags: { a: 1 } } as unknown as RunDetail["params"],
         }),
       ),
@@ -74,6 +76,8 @@ describe("askedRows", () => {
     expect(rows.get("Environment")).toBe("prod");
     expect(rows.get("Timeout")).toBe("5m");
     expect(rows.get("Rerun of")).toBe("r0");
+    expect(rows.get("Labels")).toBe("gpu, eu");
+    expect(rows.get("Worker")).toBe("w1");
     expect(rows.get("${N}")).toBe("3");
     expect(rows.get("${flags}")).toBe('{"a":1}');
     expect(rows.has("Finished")).toBe(true);

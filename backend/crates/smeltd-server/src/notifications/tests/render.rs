@@ -39,6 +39,7 @@ pub(super) fn detail(status: &str) -> Detail {
             duration_ms: Some(2500),
             path: Some("flows/load.pipeline.yaml".into()),
             schedule: Some("nightly".into()),
+            worker: None,
         },
         asked: Asked::default(),
         steps: Vec::new(),
