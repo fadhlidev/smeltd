@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<transformation>
+  <info>
+    <name>Routing demo</name>
+  </info>
+  <order>
+    <hop><from>Gen</from><to>Adults?</to><enabled>Y</enabled></hop>
+    <hop><from>Adults?</from><to>By country</to><enabled>Y</enabled></hop>
+    <hop><from>Adults?</from><to>Minors</to><enabled>Y</enabled></hop>
+    <hop><from>By country</from><to>Asia</to><enabled>Y</enabled></hop>
+    <hop><from>By country</from><to>Europe</to><enabled>Y</enabled></hop>
+    <hop><from>By country</from><to>Rest</to><enabled>Y</enabled></hop>
+    <hop><from>Asia</from><to>Both</to><enabled>Y</enabled></hop>
+    <hop><from>Europe</from><to>Both</to><enabled>Y</enabled></hop>
+    <hop><from>Minors</from><to>Stop</to><enabled>Y</enabled></hop>
+    <hop><from>Gen</from><to>Keep nulls</to><enabled>Y</enabled></hop>
+    <hop><from>Keep nulls</from><to>Nulls out</to><enabled>Y</enabled></hop>
+  </order>
+  <step>
+    <name>Gen</name>
+    <type>RowGenerator</type>
+    <limit>3</limit>
+    <fields>
+      <field><name>age</name><type>Integer</type><nullif>20</nullif></field>
+      <field><name>country</name><type>String</type><nullif>ID</nullif></field>
+    </fields>
+  </step>
+  <step>
+    <name>Adults?</name>
+    <type>FilterRows</type>
+    <send_true_to>By country</send_true_to>
+    <send_false_to>Minors</send_false_to>
+    <compare>
+      <condition>
+        <negated>N</negated>
+        <conditions>
+          <condition>
+            <negated>N</negated>
+            <leftvalue>age</leftvalue>
+            <function>&gt;=</function>
+            <value><name>constant</name><type>Integer</type><text>18</text><isnull>N</isnull></value>
+          </condition>
+          <condition>
+            <negated>N</negated>
+            <operator>AND</operator>
+            <leftvalue>country</leftvalue>
+            <function>IN LIST</function>
+            <value><name>constant</name><type>String</type><text>ID;NL;SG</text><isnull>N</isnull></value>
+          </condition>
+        </conditions>
+      </condition>
+    </compare>
+  </step>
+  <step>
+    <name>By country</name>
+    <type>SwitchCase</type>
+    <fieldname>country</fieldname>
+    <cases>
+      <case><value>ID</value><target_step>Asia</target_step></case>
+      <case><value>SG</value><target_step>Asia</target_step></case>
+      <case><value>NL</value><target_step>Europe</target_step></case>
+    </cases>
+    <default_target_step>Rest</default_target_step>
+  </step>
+  <step><name>Asia</name><type>Dummy</type></step>
+  <step><name>Europe</name><type>Dummy</type></step>
+  <step><name>Rest</name><type>Dummy</type></step>
+  <step><name>Minors</name><type>Dummy</type></step>
+  <step>
+    <name>Both</name>
+    <type>Append</type>
+    <head_name>Asia</head_name>
+    <tail_name>Europe</tail_name>
+  </step>
+  <step>
+    <name>Stop</name>
+    <type>Abort</type>
+    <row_threshold>0</row_threshold>
+    <message>Minors found</message>
+  </step>
+  <step>
+    <name>Keep nulls</name>
+    <type>FilterRows</type>
+    <compare>
+      <condition>
+        <leftvalue>country</leftvalue>
+        <function>IS NULL</function>
+      </condition>
+    </compare>
+  </step>
+  <step><name>Nulls out</name><type>Dummy</type></step>
+</transformation>

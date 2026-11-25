@@ -181,12 +181,85 @@ pub fn format(
     (!f.is_empty()).then_some(Value::Object(f))
 }
 
+/// The JSON value of the constant text `text` for a field of Smeltd type
+/// `ty`: numbers and yes/no values become JSON numbers and booleans (the
+/// engine reads those types only so), other types stay text. `decimal`
+/// and `grouping` are the source's symbols for numbers. `None` when the
+/// text is not a plain value of the type (e.g. a `${VAR}` reference).
+pub fn typed_value(
+    ty: &str,
+    text: &str,
+    decimal: Option<&str>,
+    grouping: Option<&str>,
+) -> Option<Value> {
+    let t = text.trim();
+    let plain = |t: &str| -> String {
+        let mut s = t.to_owned();
+        if let Some(g) = grouping.filter(|g| !g.is_empty()) {
+            s = s.replace(g, "");
+        }
+        if let Some(d) = decimal.filter(|d| !d.is_empty() && *d != ".") {
+            s = s.replace(d, ".");
+        }
+        s
+    };
+    match ty {
+        "integer" => plain(t).parse::<i64>().ok().map(Value::from),
+        "number" => plain(t)
+            .parse::<f64>()
+            .ok()
+            .filter(|n| n.is_finite())
+            .map(Value::from),
+        "boolean" => match t.to_ascii_lowercase().as_str() {
+            "y" | "yes" | "true" | "1" => Some(true.into()),
+            "n" | "no" | "false" | "0" => Some(false.into()),
+            _ => None,
+        },
+        _ => Some(text.into()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use proptest::prelude::*;
     use serde_json::json;
 
     use super::*;
+
+    /// Numbers and yes/no become JSON values; other types stay text.
+    #[test]
+    fn typed_values() {
+        assert_eq!(typed_value("integer", " 7 ", None, None), Some(json!(7)));
+        assert_eq!(
+            typed_value("integer", "1.234", None, Some(".")),
+            Some(json!(1234))
+        );
+        assert_eq!(typed_value("integer", "1.5", None, None), None);
+        assert_eq!(typed_value("integer", "${N}", None, None), None);
+        assert_eq!(
+            typed_value("number", "1.234,5", Some(","), Some(".")),
+            Some(json!(1234.5))
+        );
+        assert_eq!(
+            typed_value("number", "2.5", Some("."), Some("")),
+            Some(json!(2.5))
+        );
+        assert_eq!(typed_value("number", "NaN", None, None), None);
+        for (t, b) in [
+            ("Y", true),
+            ("yes", true),
+            ("TRUE", true),
+            ("1", true),
+            ("n", false),
+            ("No", false),
+            ("false", false),
+            ("0", false),
+        ] {
+            assert_eq!(typed_value("boolean", t, None, None), Some(json!(b)), "{t}");
+        }
+        assert_eq!(typed_value("boolean", "maybe", None, None), None);
+        assert_eq!(typed_value("date", " x ", None, None), Some(json!(" x ")));
+    }
 
     /// Every known type name maps; unknown ones don't.
     #[test]

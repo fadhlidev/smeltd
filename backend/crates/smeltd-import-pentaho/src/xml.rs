@@ -112,6 +112,11 @@ pub fn flag(n: Node<'_, '_>, name: &str) -> bool {
     trimmed(n, name).is_some_and(|t| t.eq_ignore_ascii_case("y"))
 }
 
+/// The element at the child path `names` (e.g. `["compare", "condition"]`).
+pub fn path_child<'a, 'i>(n: Node<'a, 'i>, names: &[&str]) -> Option<Node<'a, 'i>> {
+    names.iter().try_fold(n, |at, name| child(at, name))
+}
+
 /// The child path `names` (e.g. `["GUI", "xloc"]`) as text.
 pub fn path_text<'a>(n: Node<'a, '_>, names: &[&str]) -> Option<&'a str> {
     let (last, parents) = names.split_last()?;
@@ -219,5 +224,8 @@ mod tests {
         assert_eq!(path_text(s, &["GUI", "yloc"]), None);
         assert_eq!(path_text(s, &["nope", "x"]), None);
         assert_eq!(path_text(s, &[]), None);
+        assert!(path_child(s, &["GUI", "xloc"]).is_some());
+        assert!(path_child(s, &["GUI", "nope"]).is_none());
+        assert_eq!(path_child(s, &[]), Some(s));
     }
 }

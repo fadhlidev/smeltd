@@ -5,11 +5,11 @@ use super::{MappingEntry, planned, retired, steps, supported};
 
 /// Pipeline node mappings.
 pub(super) const NODES: &[MappingEntry] = &[
-    planned("abort_pipeline", &["Abort"], "1"),
-    planned("append_streams", &["Append"], "1"),
+    supported("abort_pipeline", &["Abort"], steps::abort_pipeline),
+    supported("append_streams", &["Append"], steps::append_streams),
     supported("dummy", &["Dummy"], steps::dummy),
-    planned("filter_records", &["FilterRows"], "1"),
-    planned("switch", &["SwitchCase"], "1"),
+    supported("filter_records", &["FilterRows"], steps::filter_records),
+    supported("switch", &["SwitchCase"], steps::switch),
     planned("csv_file_input", &["CsvInput"], "1"),
     planned("data_grid", &["DataGrid"], "1"),
     supported(

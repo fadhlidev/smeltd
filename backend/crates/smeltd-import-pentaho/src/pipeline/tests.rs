@@ -60,6 +60,31 @@ fn movement() {
          <step><name>b</name><type>Dummy</type></step><step><name>c</name><type>Dummy</type></step>",
     );
     assert_eq!(p.nodes[0].movement, Movement::Copy);
+    // One link per port: nothing to take turns on.
+    let (p, _) = conv(
+        "<order><hop><from>f</from><to>b</to></hop><hop><from>f</from><to>c</to></hop></order>\
+         <step><name>f</name><type>FilterRows</type><send_true_to>b</send_true_to>\
+         <send_false_to>c</send_false_to><compare><condition><leftvalue>x</leftvalue>\
+         <function>IS NULL</function></condition></compare></step>\
+         <step><name>b</name><type>Dummy</type></step><step><name>c</name><type>Dummy</type></step>",
+    );
+    assert_eq!(p.nodes[0].movement, Movement::Copy);
+}
+
+/// A supported step that gives up becomes a placeholder: no ports, no
+/// findings, the reason in the report.
+#[test]
+fn given_up_step() {
+    let (p, r) = conv(
+        "<order><hop><from>f</from><to>b</to></hop></order>\
+         <step><name>f</name><type>FilterRows</type><send_true_to>b</send_true_to></step>\
+         <step><name>b</name><type>Dummy</type></step>",
+    );
+    assert_eq!(p.nodes[0].node_type, "dummy");
+    assert_eq!(p.links[0].port, None);
+    assert_eq!(r.count(Code::Placeholder), 1);
+    assert!(r.entries()[0].message.contains("never holds"), "{r:?}");
+    assert_eq!(p.notes.len(), 1);
 }
 
 /// Placeholders keep the source step in a note, cut when very long.

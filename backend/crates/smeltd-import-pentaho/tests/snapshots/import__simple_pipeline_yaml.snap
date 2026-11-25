@@ -24,7 +24,7 @@ nodes:
         value: Hello ${WHO}
       - name: "n"
         type: integer
-        value: "7"
+        value: 7
     limit: ${ROWS}
   - id: pass
     type: dummy

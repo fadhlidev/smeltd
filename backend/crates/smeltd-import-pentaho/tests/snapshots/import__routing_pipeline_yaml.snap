@@ -1,0 +1,96 @@
+---
+source: crates/smeltd-import-pentaho/tests/import.rs
+expression: "i.files[0].content"
+---
+apiVersion: smeltd/v1
+kind: Pipeline
+name: Routing demo
+tags:
+  - imported
+nodes:
+  - id: gen
+    type: generate_records
+    movement: distribute
+    fields:
+      - name: age
+        type: integer
+        value: 20
+      - name: country
+        value: ID
+    limit: 3
+  - id: adults
+    type: filter_records
+    condition:
+      all:
+        - field: age
+          op: ge
+          value: "18"
+        - field: country
+          op: in
+          value:
+            - ID
+            - NL
+            - SG
+  - id: by_country
+    type: switch
+    cases:
+      - port: asia
+        values:
+          - ID
+          - SG
+      - port: europe
+        values:
+          - NL
+    field: country
+  - id: asia
+    type: dummy
+  - id: europe
+    type: dummy
+  - id: rest
+    type: dummy
+  - id: minors
+    type: dummy
+  - id: both
+    type: append_streams
+  - id: stop
+    type: abort_pipeline
+    message: Minors found
+    threshold: 0
+  - id: keep_nulls
+    type: filter_records
+    condition:
+      field: country
+      op: is_null
+  - id: nulls_out
+    type: dummy
+links:
+  - from: gen
+    to: adults
+  - from: adults
+    to: by_country
+    port: "true"
+  - from: adults
+    to: minors
+    port: "false"
+  - from: by_country
+    to: asia
+    port: asia
+  - from: by_country
+    to: europe
+    port: europe
+  - from: by_country
+    to: rest
+    port: default
+  - from: asia
+    to: both
+    input: head
+  - from: europe
+    to: both
+    input: tail
+  - from: minors
+    to: stop
+  - from: gen
+    to: keep_nulls
+  - from: keep_nulls
+    to: nulls_out
+    port: "true"

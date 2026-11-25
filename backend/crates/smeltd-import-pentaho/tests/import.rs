@@ -40,3 +40,13 @@ fn output_is_formatted() {
     let f = &i.files[0].content;
     assert_eq!(&smeltd_spec::fmt::format(f).expect("fmt"), f);
 }
+
+/// Filters, switches, appends and aborts get their ports and inputs, and
+/// the result passes the engine's port checks.
+#[test]
+fn routing_pipeline() {
+    let i = fixture("routing.ktr");
+    assert_valid(&i);
+    assert_eq!(i.report.count(Code::Placeholder), 0, "{:?}", i.report);
+    insta::assert_snapshot!("routing_pipeline_yaml", i.files[0].content);
+}

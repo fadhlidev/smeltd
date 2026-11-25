@@ -39,6 +39,10 @@ pub struct Ctx<'a, 'i> {
     /// Named input per source step name, for steps that read side streams
     /// (e.g. the lookup records of a stream lookup).
     pub inputs: BTreeMap<String, String>,
+    /// Output port of links to target steps not named in [`Ctx::ports`].
+    pub default_port: Option<String>,
+    /// Why the step can't be converted after all; it becomes a placeholder.
+    pub abandoned: Option<String>,
     /// What the user should know.
     pub findings: Vec<Finding>,
 }
@@ -51,6 +55,8 @@ impl<'a, 'i> Ctx<'a, 'i> {
             config: Config::new(),
             ports: BTreeMap::new(),
             inputs: BTreeMap::new(),
+            default_port: None,
+            abandoned: None,
             findings: Vec::new(),
         }
     }
@@ -107,6 +113,12 @@ impl<'a, 'i> Ctx<'a, 'i> {
         });
     }
 
+    /// Gives up on this step: its settings can't be expressed, so it becomes
+    /// a placeholder. `why` finishes the sentence "Became a placeholder: ".
+    pub fn give_up(&mut self, why: &str) {
+        self.abandoned = Some(why.to_owned());
+    }
+
     /// Whole number from `name`, or the text itself when it holds a
     /// `${...}` reference resolved at run time. Anything else is reported
     /// and `None`.
@@ -153,6 +165,9 @@ mod tests {
         assert!(c.findings.is_empty());
         assert_eq!(c.whole("z"), None);
         c.dropped("k", "no counterpart.");
+        assert_eq!(c.abandoned, None);
+        c.give_up("why.");
+        assert_eq!(c.abandoned.as_deref(), Some("why."));
         assert_eq!(c.findings.len(), 2);
         assert_eq!(c.findings[0].code, Code::ChangedSetting);
         assert_eq!(c.findings[0].detail.as_deref(), Some("source value: q"));

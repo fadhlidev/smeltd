@@ -10,7 +10,7 @@ use smeltd_spec::model::{Link, LinkKind, Movement, Node, Note, Pipeline};
 use crate::convert::Ctx;
 use crate::error::ImportError;
 use crate::ids::Ids;
-use crate::mapping::{self, Status};
+use crate::mapping::{self, MappingEntry, Status};
 use crate::report::{Code, Entry, Level, Report};
 use crate::{params, xml};
 
@@ -26,6 +26,8 @@ struct Built {
     node: Node,
     /// Output port per target step name, set by the converter.
     ports: BTreeMap<String, String>,
+    /// Port of links to targets not in `ports`.
+    default_port: Option<String>,
     /// Named input per source step name, set by the converter.
     inputs: BTreeMap<String, String>,
     /// The source asked for round-robin output.
@@ -85,11 +87,15 @@ pub fn convert(
     let mut nodes: Vec<Node> = Vec::with_capacity(built.len());
     for b in built {
         let mut n = b.node;
-        let fan_out = links
+        // Round-robin only matters where one port feeds several links.
+        let mut per_port: BTreeMap<Option<&str>, usize> = BTreeMap::new();
+        for l in links
             .iter()
             .filter(|l| l.from == n.id && l.kind == LinkKind::Main)
-            .count();
-        if b.distribute && fan_out > 1 {
+        {
+            *per_port.entry(l.port.as_deref()).or_default() += 1;
+        }
+        if b.distribute && per_port.values().any(|c| *c > 1) {
             n.movement = Movement::Distribute;
         }
         nodes.push(n);
@@ -131,24 +137,35 @@ fn node(
     let plugin = xml::trimmed(step, "type").unwrap_or_default();
     let mut ctx = Ctx::new(step);
     let entry = mapping::node(plugin);
-    let node_type = match entry.map(|e| e.status) {
-        Some(Status::Supported(f)) => {
-            f(&mut ctx);
+    if let Some(Status::Supported(f)) = entry.map(|e| e.status) {
+        f(&mut ctx);
+    }
+    let node_type = match (entry, ctx.abandoned.take()) {
+        (
+            Some(
+                e @ MappingEntry {
+                    status: Status::Supported(_),
+                    ..
+                },
+            ),
+            None,
+        ) => {
             report.push(
                 Entry::new(Level::Info, Code::Converted, source, "Converted.")
                     .step(step_name)
                     .id(id)
                     .detail(plugin),
             );
-            entry.map_or("dummy", |e| e.smeltd_id)
+            e.smeltd_id
         }
-        status => {
-            let message = match (entry, status) {
-                (Some(e), Some(Status::Planned { phase })) => format!(
+        (entry, abandoned) => {
+            let message = match (entry.map(|e| e.status), abandoned) {
+                (_, Some(why)) => format!("Became a placeholder: {why}"),
+                (Some(Status::Planned { phase }), _) => format!(
                     "Became a placeholder: its counterpart \"{}\" arrives in phase {phase}.",
-                    e.smeltd_id
+                    entry.map_or("dummy", |e| e.smeltd_id)
                 ),
-                (_, Some(Status::Skip)) => {
+                (Some(Status::Skip), _) => {
                     "Became a placeholder: this step type is retired and has no counterpart."
                         .to_owned()
                 }
@@ -161,6 +178,11 @@ fn node(
                     .detail(plugin),
             );
             notes.push(placeholder_note(text, step, step_name, plugin));
+            // The settings are kept in the note; findings about them are moot.
+            ctx.findings.clear();
+            ctx.ports.clear();
+            ctx.inputs.clear();
+            ctx.default_port = None;
             "dummy"
         }
     };
@@ -189,6 +211,7 @@ fn node(
             },
         },
         ports: ctx.ports,
+        default_port: ctx.default_port,
         inputs: ctx.inputs,
         distribute,
     }
@@ -307,7 +330,7 @@ fn links(
             from: from_id.to_owned(),
             to: to_id.to_owned(),
             port: (!is_error)
-                .then(|| src.and_then(|b| b.ports.get(to).cloned()))
+                .then(|| src.and_then(|b| b.ports.get(to).or(b.default_port.as_ref()).cloned()))
                 .flatten(),
             input: dst.and_then(|b| b.inputs.get(from).cloned()),
             kind: if is_error {

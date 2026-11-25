@@ -7,6 +7,11 @@ use serde_json::{Map, Value};
 use crate::convert::Ctx;
 use crate::{fields, xml};
 
+mod condition;
+mod route;
+
+pub use route::{abort_pipeline, append_streams, filter_records, switch};
+
 /// `dummy`: no settings.
 pub fn dummy(_: &mut Ctx<'_, '_>) {}
 
@@ -49,32 +54,47 @@ fn constant_field(f: roxmltree::Node<'_, '_>, notes: &mut Vec<String>) -> Option
     let mut m = Map::new();
     m.insert("name".into(), name.into());
     let raw_type = xml::trimmed(f, "type");
-    match fields::value_type(raw_type) {
-        Some("string") => {}
-        Some(t) => {
-            m.insert("type".into(), t.into());
+    let mut ty = match fields::value_type(raw_type) {
+        Some(t) => t,
+        None => {
+            notes.push(format!(
+                "field \"{name}\" has type \"{}\", read as text",
+                raw_type.unwrap_or_default()
+            ));
+            "string"
         }
-        None => notes.push(format!(
-            "field \"{name}\" has type \"{}\", read as text",
-            raw_type.unwrap_or_default()
-        )),
-    }
+    };
+    let decimal = xml::text(f, "decimal");
+    let group = xml::text(f, "group");
     let value = match xml::text(f, "nullif") {
         Some(v) => Some(crate::vars::rewrite(v)),
         None if xml::flag(f, "set_empty_string") => Some(String::new()),
         None => None,
     };
-    if let Some(v) = value {
-        m.insert("value".into(), v.into());
+    // Empty text is no value for every type but text.
+    let value = value.filter(|v| ty == "string" || !v.trim().is_empty());
+    let value = value.map(|v| match fields::typed_value(ty, &v, decimal, group) {
+        Some(typed) => typed,
+        None => {
+            notes.push(format!(
+                "field \"{name}\" holds \"{v}\", which is not a plain {ty}, so it is read as text"
+            ));
+            ty = "string";
+            v.into()
+        }
+    });
+    if ty != "string" {
+        m.insert("type".into(), ty.into());
     }
-    let fmt = fields::format(
-        xml::text(f, "format"),
-        xml::text(f, "decimal"),
-        xml::text(f, "group"),
-        notes,
-    );
-    if let Some(fmt) = fmt {
-        m.insert("format".into(), fmt);
+    if let Some(v) = value {
+        m.insert("value".into(), v);
+    }
+    // Number masks only matter for text values; typed ones are parsed above.
+    if !matches!(ty, "integer" | "number" | "boolean") {
+        let fmt = fields::format(xml::text(f, "format"), decimal, group, notes);
+        if let Some(fmt) = fmt {
+            m.insert("format".into(), fmt);
+        }
     }
     Some(Value::Object(m))
 }

@@ -46,7 +46,7 @@ fn generate_records_fields() {
             "limit": 5,
             "fields": [
                 { "name": "a", "value": "x ${V}" },
-                { "name": "n", "type": "integer", "value": "3", "format": { "mask": "#" } },
+                { "name": "n", "type": "integer", "value": 3 },
                 { "name": "d", "type": "date", "value": "01/02/2024", "format": { "mask": "%d/%m/%Y" } },
                 { "name": "e", "value": "" },
                 { "name": "z", "type": "number" },
@@ -80,6 +80,42 @@ fn generate_records_edge_cases() {
     let (cfg, found) = run(generate_records, "<limit>lots</limit>");
     assert_eq!(cfg, json!({ "limit": 10 }));
     assert_eq!(found.len(), 2);
+}
+
+/// Typed values become JSON; references fall back to text; empty values
+/// of typed fields are left out; the engine accepts the result.
+#[test]
+fn generate_records_typed_values() {
+    let (cfg, found) = run(
+        generate_records,
+        "<limit>1</limit><fields>\
+         <field><name>b</name><type>Boolean</type><nullif>Y</nullif></field>\
+         <field><name>x</name><type>Number</type><nullif>1.234,5</nullif><decimal>,</decimal><group>.</group></field>\
+         <field><name>v</name><type>Integer</type><nullif>${N}</nullif></field>\
+         <field><name>e</name><type>Integer</type><nullif> </nullif></field>\
+         </fields>",
+    );
+    assert_eq!(
+        cfg,
+        json!({
+            "limit": 1,
+            "fields": [
+                { "name": "b", "type": "boolean", "value": true },
+                { "name": "x", "type": "number", "value": 1234.5 },
+                { "name": "v", "value": "${N}" },
+                { "name": "e", "type": "integer" },
+            ]
+        })
+    );
+    assert_eq!(found.len(), 1);
+    assert!(found[0].1.contains("not a plain integer"), "{found:?}");
+    let reg = smeltd_engine::Registry::builtin();
+    let yaml = format!(
+        "apiVersion: smeltd/v1\nkind: Pipeline\nname: p\nnodes:\n  - id: g\n    type: generate_records\n    limit: 1\n    fields: {}\n",
+        cfg["fields"]
+    );
+    let (_, ds) = reg.check_source(&yaml);
+    assert!(!ds.has_errors(), "{ds:?}");
 }
 
 /// Levels map to the closest one; extras are reported.
