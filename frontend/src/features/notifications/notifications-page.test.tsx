@@ -77,7 +77,7 @@ describe("NotificationsPage", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("no project");
   });
 
-  it("creates an email notification with options under Advanced", { timeout: 15_000 }, async () => {
+  it("creates an email notification with options under Advanced", async () => {
     let saved: unknown;
     let created = false;
     server.use(
@@ -125,7 +125,7 @@ describe("NotificationsPage", () => {
     expect(await screen.findByText("mail")).toBeInTheDocument();
   });
 
-  it("sends tests and shows what came back, without saving", { timeout: 15_000 }, async () => {
+  it("sends tests and shows what came back, without saving", async () => {
     const tests: unknown[] = [];
     server.use(
       http.get(`${API}/notifications`, () => HttpResponse.json({ notifications: [] })),
@@ -167,7 +167,7 @@ describe("NotificationsPage", () => {
     expect(tests).toHaveLength(4);
   });
 
-  it("edits a saved notification at the revision it read, and deletes", { timeout: 15_000 }, async () => {
+  it("edits a saved notification at the revision it read, and deletes", async () => {
     let saved: [string | null, unknown] | null = null;
     let deleted = false;
     const slack = row("ops").notification;

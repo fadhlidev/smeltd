@@ -110,7 +110,7 @@ describe("SchedulesPage", () => {
     expect(await within(dialog).findByText("cron: not a pattern")).toBeInTheDocument();
   });
 
-  it("creates a schedule with the options under Advanced", { timeout: 15_000 }, async () => {
+  it("creates a schedule with the options under Advanced", async () => {
     let saved: unknown;
     let created = false;
     server.use(
@@ -157,7 +157,7 @@ describe("SchedulesPage", () => {
     expect(await screen.findByText("nightly")).toBeInTheDocument();
   });
 
-  it("won't save a bad name or bad parameters, and shows the engine's refusal", { timeout: 15_000 }, async () => {
+  it("won't save a bad name or bad parameters, and shows the engine's refusal", async () => {
     server.use(
       http.get(`${API}/schedules`, () => HttpResponse.json({ schedules: [] })),
       ...editorAnswers(),

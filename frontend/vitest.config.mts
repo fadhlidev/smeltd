@@ -18,6 +18,9 @@ export default defineConfig({
     restoreMocks: true,
     unstubEnvs: true,
     unstubGlobals: true,
+    // Generous on purpose: on a loaded machine (the full gate builds Rust in
+    // parallel) slow renders, not bugs, used to trip the 5 s default.
+    testTimeout: 30_000,
     coverage: {
       provider: "v8",
       include: ["src/**/*.{ts,tsx}"],

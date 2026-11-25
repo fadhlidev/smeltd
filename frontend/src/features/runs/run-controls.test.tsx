@@ -70,7 +70,7 @@ describe("RunControls", () => {
     renderWithQuery(<RunControls path="f/a.pipeline.yaml" text={text()} blocked={null} />);
     await userEvent.click(screen.getByRole("button", { name: "Run" }));
     await waitFor(() => expect(started).toEqual([{ path: "f/a.pipeline.yaml", definition: text(), env: null, params: {} }]));
-    expect(await screen.findByRole("status", { name: "Succeeded: 1.5 s" }, { timeout: 3000 })).toBeInTheDocument();
+    expect(await screen.findByRole("status", { name: "Succeeded: 1.5 s" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Run" })).toBeEnabled();
   });
 
@@ -90,7 +90,7 @@ describe("RunControls", () => {
     renderWithQuery(<RunControls path="a.pipeline.yaml" text={text()} blocked={null} breakpoints={[bp]} />);
     await userEvent.click(screen.getByRole("button", { name: "Run" }));
     await waitFor(() => expect(started).toEqual([expect.objectContaining({ breakpoints: [bp] })]));
-    expect(await screen.findByRole("status", { name: "Paused: at gen" }, { timeout: 3000 })).toBeInTheDocument();
+    expect(await screen.findByRole("status", { name: "Paused: at gen" })).toBeInTheDocument();
     expect(usePanelStore.getState()).toMatchObject({ open: true, tab: "paused" });
     await userEvent.click(screen.getByRole("button", { name: "Resume" }));
     await waitFor(() => expect(resumes).toEqual(["r1"]));
@@ -101,7 +101,7 @@ describe("RunControls", () => {
     server.use(http.post(`${API}/runs/r1/resume`, () => HttpResponse.json({ error: { message: "Run \"r1\" isn't paused." } }, { status: 409 })));
     renderWithQuery(<RunControls path="a.pipeline.yaml" text={text()} blocked={null} />);
     await userEvent.click(screen.getByRole("button", { name: "Run" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Resume" }, { timeout: 3000 }));
+    await userEvent.click(await screen.findByRole("button", { name: "Resume" }));
     expect(await screen.findByText("Couldn't resume: Run \"r1\" isn't paused.")).toBeInTheDocument();
   });
 

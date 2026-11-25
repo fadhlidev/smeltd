@@ -52,7 +52,7 @@ function editorAnswers() {
 }
 
 describe("SchedulesPage editing", () => {
-  it("edits the revision it read, keeping a removed file and env selectable", { timeout: 15_000 }, async () => {
+  it("edits the revision it read, keeping a removed file and env selectable", async () => {
     let put: [string | null, unknown] | null = null;
     server.use(
       listAnswer(),

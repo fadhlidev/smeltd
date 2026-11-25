@@ -6,14 +6,19 @@
  * answering "no match" (desktop width, no OS dark-mode preference). Also stubs
  * `ResizeObserver` and `Element.scrollIntoView`, which cmdk (the command
  * palette) calls and jsdom doesn't implement; layout never happens in jsdom, so
- * doing nothing is the faithful answer.
+ * doing nothing is the faithful answer. Async queries wait up to 5 s (see
+ * `configure` below) so a busy machine doesn't fail a correct test.
  */
 import "@testing-library/jest-dom/vitest";
 
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import { afterEach } from "vitest";
 
 afterEach(cleanup);
+
+// `findBy*` / `waitFor` give up after 1 s by default; a loaded machine can be
+// slower than that without anything being wrong.
+configure({ asyncUtilTimeout: 5_000 });
 
 Object.defineProperty(window, "matchMedia", {
   writable: true,
