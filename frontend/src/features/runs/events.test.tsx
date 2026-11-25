@@ -6,13 +6,17 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { smeltdKeys } from "@/lib/smeltd/query-keys";
 import { FakeWebSocket, installFakeWebSocket } from "@/test/fake-websocket";
-import { server, startMswServer } from "@/test/msw";
+import { API, server, startMswServer } from "@/test/msw";
 import { testClient } from "@/test/query";
 
 import { eventsUrl, useLiveRun, useRunEvents } from "./events";
 
 startMswServer();
-beforeEach(installFakeWebSocket);
+beforeEach(() => {
+  installFakeWebSocket();
+  // Sign-in off by default: the socket needs no ticket.
+  server.use(http.post(`${API}/auth/ticket`, () => HttpResponse.json({ error: { code: "auth_off" } }, { status: 409 })));
+});
 
 /** Studio's config pointing the browser at `url`. */
 const config = (url: string | null) => http.get("/api/config", () => HttpResponse.json({ public_api_url: url }));
@@ -39,6 +43,8 @@ describe("eventsUrl", () => {
     expect(eventsUrl("http://h:8080/", "r 1")).toBe("ws://h:8080/api/v1/runs/r%201/events");
     expect(eventsUrl("https://h", "r")).toBe("wss://h/api/v1/runs/r/events");
     expect(eventsUrl("/smeltd", "r", "https://studio.test")).toBe("wss://studio.test/smeltd/api/v1/runs/r/events");
+    expect(eventsUrl("http://h", "r", undefined, "t+1")).toBe("ws://h/api/v1/runs/r/events?ticket=t%2B1");
+    expect(eventsUrl("http://h", "r", undefined, null)).toBe("ws://h/api/v1/runs/r/events");
   });
 });
 
@@ -106,6 +112,43 @@ describe("useRunEvents", () => {
     expect(result.current.state).toBe("off");
     unmount();
     expect(second.closed).toBe(true);
+  });
+
+  it("signs the socket in with a ticket", async () => {
+    server.use(
+      config("http://smeltd.test:8080"),
+      http.post(`${API}/auth/ticket`, () => HttpResponse.json({ ticket: "smeltd-ticket_abc" })),
+    );
+    follow("r1");
+    expect((await opened()).url).toBe("ws://smeltd.test:8080/api/v1/runs/r1/events?ticket=smeltd-ticket_abc");
+  });
+
+  it("falls back to polling when no ticket can be had", async () => {
+    server.use(
+      config("http://smeltd.test:8080"),
+      http.post(`${API}/auth/ticket`, () => HttpResponse.json({ error: { code: "forbidden" } }, { status: 403 })),
+    );
+    const { result } = follow("r1");
+    await waitFor(() => expect(result.current.state).toBe("closed"));
+    expect(FakeWebSocket.opened).toHaveLength(0);
+  });
+
+  it("opens nothing when the view goes before the ticket comes", async () => {
+    let answer!: () => void;
+    const gate = new Promise<void>((resolve) => (answer = resolve));
+    server.use(
+      config("http://smeltd.test:8080"),
+      http.post(`${API}/auth/ticket`, async () => {
+        await gate;
+        return HttpResponse.json({ ticket: "t" });
+      }),
+    );
+    const { client, unmount } = follow("r1");
+    await waitFor(() => expect(client.getQueryData(smeltdKeys.runLive("r1"))).toBeDefined());
+    unmount();
+    answer();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(FakeWebSocket.opened).toHaveLength(0);
   });
 
   it("stays off without a run or a public URL", async () => {

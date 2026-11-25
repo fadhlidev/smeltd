@@ -15,6 +15,13 @@ export const FORWARDED_HEADERS = [
   "if-none-match",
 ] as const;
 
+/**
+ * Studio's own cookie holding the backend session token. It is `httpOnly`,
+ * so browser code never sees the token; the proxy turns it into an
+ * `Authorization` header.
+ */
+export const SESSION_COOKIE = "smeltd_session";
+
 /** Response headers relayed back to the browser besides `content-type`: the file ETag. */
 export const RELAYED_HEADERS = ["etag"] as const;
 
@@ -68,10 +75,22 @@ export function unreachableResponse(): Response {
 }
 
 /**
- * Forwards `req` to `SMELTD_API_URL/api/v1/<path>` and streams the response back.
+ * The headers sent to the backend: the allow-listed ones, plus the session
+ * token from Studio's cookie as a bearer token when the request carries no
+ * `Authorization` of its own (scripts may send an API token directly).
+ */
+export function backendHeaders(source: Headers, session?: string): Headers {
+  const headers = pickForwardHeaders(source);
+  if (session && !headers.has("authorization")) headers.set("authorization", `Bearer ${session}`);
+  return headers;
+}
+
+/**
+ * Forwards `req` to `SMELTD_API_URL/api/v1/<path>` and streams the response back,
+ * signed in with `session` (the token in {@link SESSION_COOKIE}) if given.
  * Never throws: dot segments get a 400, and network failures and timeouts get a 502 envelope.
  */
-export async function proxyToBackend(req: Request, path: readonly string[]): Promise<Response> {
+export async function proxyToBackend(req: Request, path: readonly string[], session?: string): Promise<Response> {
   if (hasDotSegment(path)) {
     return Response.json(
       { error: { code: "invalid_path", message: "path segments `.` and `..` are not allowed" } },
@@ -83,7 +102,7 @@ export async function proxyToBackend(req: Request, path: readonly string[]): Pro
   try {
     const res = await fetch(target, {
       method: req.method,
-      headers: pickForwardHeaders(req.headers),
+      headers: backendHeaders(req.headers, session),
       body: hasBody ? await req.arrayBuffer() : undefined,
       signal: AbortSignal.timeout(PROXY_TIMEOUT_MS),
     });

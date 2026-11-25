@@ -1,6 +1,7 @@
 //! HTTP API for Smeltd Studio and remote workers.
 //!
 //! Routes (one module per feature):
+//! - [`auth`]: sign-in, API tokens and roles; guards every `/api/v1` route
 //! - [`system`]: `GET /healthz` (liveness) and `GET /api/v1/version`
 //! - [`metrics`]: `GET /metrics` (Prometheus) and `GET /readyz` (readiness)
 //! - [`definitions`]: `POST /api/v1/validate` (body = YAML definition)
@@ -12,6 +13,7 @@
 //!
 //! Errors from every route go through [`error::ApiError`].
 
+pub mod auth;
 pub mod catalog;
 pub mod connections;
 pub mod definitions;
@@ -69,19 +71,23 @@ pub struct ServerConfig {
     /// Token workers must send to join (env `SMELTD_WORKER_TOKEN`); none:
     /// no worker may join.
     pub worker_token: Option<workers::WorkerToken>,
+    /// Users file (env `SMELTD_USERS_FILE`); while it holds no user,
+    /// sign-in is off.
+    pub users: PathBuf,
 }
 
 /// Builds the full application router. It is kept separate from [`serve`] so
 /// tests can drive it in-process without opening a socket. Runs read
 /// `${secret:NAME}` from the store at `secrets` and work in `project`;
-/// `files` serves that project's files, `git_bin` runs git writes and
-/// `runs` holds the runs it starts.
+/// `files` serves that project's files, `git_bin` runs git writes,
+/// `runs` holds the runs it starts and `auth` says who may do what.
 pub fn router(
     secrets: StoreLocation,
     project: Arc<Project>,
     files: Arc<files::Files>,
     git_bin: PathBuf,
     runs: Arc<runs::Runs>,
+    auth: Arc<auth::Auth>,
 ) -> Router {
     let git = git::GitState {
         dir: project.dir.clone(),
@@ -89,13 +95,15 @@ pub fn router(
         files: Arc::clone(&files),
     };
     let ops = metrics::routes(Arc::clone(&runs), project.dir.clone());
-    let (app, doc) = api(secrets, project, files, git, runs).split_for_parts();
+    let guard = axum::middleware::from_fn_with_state(Arc::clone(&auth), auth::guard);
+    let (app, doc) = api(secrets, project, files, git, runs, auth).split_for_parts();
     Router::new()
         .merge(system::root_routes())
         .merge(ops)
-        .merge(app)
+        .merge(app.route_layer(guard))
         .merge(openapi::routes(doc))
-        // Studio is a separate origin in dev. Tighten via config before Phase 2 auth lands.
+        // Studio is a separate origin in dev. Credentials are bearer tokens,
+        // never cookies, so another origin can't borrow a signed-in browser.
         .layer(CorsLayer::permissive())
         .layer(TraceLayer::new_for_http())
 }
@@ -107,9 +115,11 @@ fn api(
     files: Arc<files::Files>,
     git: git::GitState,
     runs: Arc<runs::Runs>,
+    auth: Arc<auth::Auth>,
 ) -> OpenApiRouter {
     let api = OpenApiRouter::new()
         .merge(system::api_routes())
+        .merge(auth::routes(auth))
         .merge(catalog::routes())
         .merge(definitions::routes())
         .merge(project::routes(Arc::clone(&project)))
@@ -179,7 +189,20 @@ pub async fn serve(cfg: ServerConfig) -> smeltd_core::Result<()> {
         };
         schedules::scheduler::spawn(schedules::Scheduler::new(state), stop.clone())
     });
-    let app = router(cfg.secrets, project, files, cfg.git, Arc::clone(&runs));
+    let users = Arc::new(auth::Auth::new(cfg.users));
+    // A broken users file stops the start, not every request after it.
+    let signing_in = users
+        .enabled()
+        .map_err(|e| smeltd_core::Error::Io(std::io::Error::other(e.to_string())))?;
+    tracing::info!(users = %users.path().display(), sign_in = signing_in, "users file read");
+    let app = router(
+        cfg.secrets,
+        project,
+        files,
+        cfg.git,
+        Arc::clone(&runs),
+        users,
+    );
     let closing = Arc::clone(&runs);
     let served = axum::serve(listener, app)
         .with_graceful_shutdown(async move {
@@ -229,6 +252,11 @@ pub(crate) mod test_util {
         }
     }
 
+    /// A users file that holds no one, so sign-in is off.
+    pub fn no_users() -> std::path::PathBuf {
+        std::env::temp_dir().join(format!("smeltd-api-no-users-{}.json", std::process::id()))
+    }
+
     /// The router serving the project in `dir`, with an empty secret store.
     pub fn app_in(dir: &std::path::Path) -> axum::Router {
         app_with(empty_store(), dir)
@@ -260,12 +288,31 @@ pub(crate) mod test_util {
     ) -> axum::Router {
         let project = crate::Project::open(dir).expect("project");
         let files = crate::files::Files::open(&project.dir).expect("files");
+        let users = std::sync::Arc::new(crate::auth::Auth::new(no_users()));
         crate::router(
             store,
             std::sync::Arc::new(project),
             std::sync::Arc::new(files),
             git.into(),
             runs,
+            users,
+        )
+    }
+
+    /// The router serving the project in `dir` with users from `auth`.
+    pub fn app_auth(
+        dir: &std::path::Path,
+        auth: std::sync::Arc<crate::auth::Auth>,
+    ) -> axum::Router {
+        let project = crate::Project::open(dir).expect("project");
+        let files = crate::files::Files::open(&project.dir).expect("files");
+        crate::router(
+            empty_store(),
+            std::sync::Arc::new(project),
+            std::sync::Arc::new(files),
+            "git".into(),
+            std::sync::Arc::default(),
+            auth,
         )
     }
 
@@ -343,6 +390,7 @@ mod tests {
             limits: crate::runs::Limits::default(),
             scheduler: true,
             worker_token: None,
+            users: crate::test_util::temp_dir("serve-users").join("users.json"),
         };
         let e = crate::serve(cfg).await.expect_err("missing project");
         assert!(e.to_string().contains("can't be opened"), "{e}");

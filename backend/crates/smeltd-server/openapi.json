@@ -1042,6 +1042,73 @@
         ],
         "type": "object"
       },
+      "Login": {
+        "additionalProperties": false,
+        "description": "Body of `POST /auth/login`.",
+        "properties": {
+          "password": {
+            "description": "Their password.",
+            "type": "string"
+          },
+          "user": {
+            "description": "User name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user",
+          "password"
+        ],
+        "type": "object"
+      },
+      "MadeToken": {
+        "description": "Answer of `POST /auth/tokens`: the only time the token is shown.",
+        "properties": {
+          "id": {
+            "description": "Id, to remove it.",
+            "type": "string"
+          },
+          "name": {
+            "description": "What it is for.",
+            "type": "string"
+          },
+          "token": {
+            "description": "The token: send it as `Authorization: Bearer <token>`. Shown once.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "token"
+        ],
+        "type": "object"
+      },
+      "Me": {
+        "description": "Answer of `GET /auth/me`.",
+        "properties": {
+          "enabled": {
+            "description": "Whether this server asks to sign in (it has users).",
+            "type": "boolean"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role",
+            "description": "What the caller may do (`admin` while sign-in is off)."
+          },
+          "user": {
+            "description": "User name; absent while sign-in is off.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "enabled",
+          "role"
+        ],
+        "type": "object"
+      },
       "Misfire": {
         "description": "What fires missed while the server was down (or stalled) do.",
         "enum": [
@@ -1100,6 +1167,20 @@
           "switch": {
             "description": "Switch to it afterwards.",
             "type": "boolean"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "NewToken": {
+        "additionalProperties": false,
+        "description": "Body of `POST /auth/tokens`.",
+        "properties": {
+          "name": {
+            "description": "What it is for, e.g. `ci-nightly`.",
+            "type": "string"
           }
         },
         "required": [
@@ -1598,6 +1679,15 @@
         ],
         "type": "object"
       },
+      "Role": {
+        "description": "What a user may do. Each role may do everything the one before it may.",
+        "enum": [
+          "viewer",
+          "editor",
+          "admin"
+        ],
+        "type": "string"
+      },
       "RunMeta": {
         "description": "What a run was asked with, kept in its history so it can be read\nback and started again. The definition text is kept apart.",
         "properties": {
@@ -2071,6 +2161,34 @@
           "warning"
         ],
         "type": "string"
+      },
+      "SignedIn": {
+        "description": "Answer of `POST /auth/login`.",
+        "properties": {
+          "expires": {
+            "description": "When it stops working (RFC 3339).",
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role",
+            "description": "Their role."
+          },
+          "token": {
+            "description": "Session token: send it as `Authorization: Bearer <token>`.",
+            "type": "string"
+          },
+          "user": {
+            "description": "User name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "expires",
+          "user",
+          "role"
+        ],
+        "type": "object"
       },
       "SmtpSecurity": {
         "description": "How an SMTP connection is secured.",
@@ -2635,6 +2753,19 @@
         ],
         "type": "object"
       },
+      "Ticket": {
+        "description": "Answer of `POST /auth/ticket`.",
+        "properties": {
+          "ticket": {
+            "description": "One-use ticket, good for a minute: `?ticket=` on a run's events socket.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticket"
+        ],
+        "type": "object"
+      },
       "Timing": {
         "description": "When a schedule fires next, as shown in the API.",
         "properties": {
@@ -2655,6 +2786,45 @@
         },
         "required": [
           "next_runs"
+        ],
+        "type": "object"
+      },
+      "TokenList": {
+        "description": "Answer of `GET /auth/tokens`.",
+        "properties": {
+          "tokens": {
+            "description": "The caller's API tokens, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/TokenView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "tokens"
+        ],
+        "type": "object"
+      },
+      "TokenView": {
+        "description": "One API token, as listed (never the token itself).",
+        "properties": {
+          "created": {
+            "description": "When it was made (RFC 3339).",
+            "type": "string"
+          },
+          "id": {
+            "description": "Id, to remove it.",
+            "type": "string"
+          },
+          "name": {
+            "description": "What it is for.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "created"
         ],
         "type": "object"
       },
@@ -2880,6 +3050,172 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/auth/login": {
+      "post": {
+        "operationId": "sign_in",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Login"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignedIn"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Wrong user or password."
+          },
+          "409": {
+            "description": "Sign-in is off (no users)."
+          }
+        },
+        "summary": "`POST /auth/login`: a session token for a right user and password; 401\notherwise (the same answer for an unknown user and a wrong password).",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/logout": {
+      "post": {
+        "operationId": "sign_out",
+        "responses": {
+          "204": {
+            "description": "Signed out."
+          }
+        },
+        "summary": "`POST /auth/logout`: ends the session sent; 204 either way.",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/me": {
+      "get": {
+        "operationId": "who_am_i",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`GET /auth/me`: who is asking.",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/ticket": {
+      "post": {
+        "operationId": "events_ticket",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ticket"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Sign-in is off (no users)."
+          }
+        },
+        "summary": "`POST /auth/ticket`: a one-use ticket for a run's events socket; 409\nwhile sign-in is off (the socket needs none then).",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/tokens": {
+      "get": {
+        "operationId": "list_api_tokens",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenList"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`GET /auth/tokens`: the caller's API tokens.",
+        "tags": [
+          "auth"
+        ]
+      },
+      "post": {
+        "operationId": "create_api_token",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewToken"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MadeToken"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`POST /auth/tokens`: a new API token acting as the caller.",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/tokens/{id}": {
+      "delete": {
+        "operationId": "delete_api_token",
+        "parameters": [
+          {
+            "description": "Token id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed."
+          }
+        },
+        "summary": "`DELETE /auth/tokens/{id}`: removes one of the caller's API tokens.",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/v1/connections": {
       "get": {
         "operationId": "list_connections",
@@ -5218,6 +5554,10 @@
     {
       "description": "Build info.",
       "name": "system"
+    },
+    {
+      "description": "Sign-in, the caller's role and API tokens.",
+      "name": "auth"
     },
     {
       "description": "The project folder being served.",

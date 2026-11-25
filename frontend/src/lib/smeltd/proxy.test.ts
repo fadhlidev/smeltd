@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  backendHeaders,
   buildTargetUrl,
   hasDotSegment,
   pickForwardHeaders,
@@ -49,6 +50,21 @@ describe("pickForwardHeaders", () => {
   it("passes the conditional headers a file change is based on", () => {
     const out = pickForwardHeaders(new Headers({ "if-match": '"a"', "if-none-match": "*" }));
     expect(Object.fromEntries(out)).toEqual({ "if-match": '"a"', "if-none-match": "*" });
+  });
+});
+
+describe("backendHeaders", () => {
+  it("sends the session as a bearer token", () => {
+    expect(backendHeaders(new Headers(), "s1").get("authorization")).toBe("Bearer s1");
+  });
+
+  it("keeps an Authorization the request brought itself", () => {
+    expect(backendHeaders(new Headers({ authorization: "Bearer api" }), "s1").get("authorization")).toBe("Bearer api");
+  });
+
+  it("adds nothing without a session", () => {
+    expect(backendHeaders(new Headers(), undefined).has("authorization")).toBe(false);
+    expect(backendHeaders(new Headers(), "").has("authorization")).toBe(false);
   });
 });
 
@@ -119,6 +135,14 @@ describe("proxyToBackend", () => {
     expect(res.status).toBe(400);
     await expect(res.json()).resolves.toMatchObject({ error: { code: "invalid_path" } });
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("signs the request in with the session", async () => {
+    const fetch = mockFetch(async () => Response.json({}));
+    await proxyToBackend(new Request("http://s/x"), ["files"], "tok");
+    expect(((fetch.mock.calls[0] as unknown as [URL, RequestInit])[1].headers as Headers).get("authorization")).toBe(
+      "Bearer tok",
+    );
   });
 
   it("turns network failures into 502", async () => {

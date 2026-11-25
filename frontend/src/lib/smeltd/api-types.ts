@@ -4,6 +4,115 @@
  */
 
 export interface paths {
+    "/api/v1/auth/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * `POST /auth/login`: a session token for a right user and password; 401
+         *     otherwise (the same answer for an unknown user and a wrong password).
+         */
+        post: operations["sign_in"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** `POST /auth/logout`: ends the session sent; 204 either way. */
+        post: operations["sign_out"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** `GET /auth/me`: who is asking. */
+        get: operations["who_am_i"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/ticket": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * `POST /auth/ticket`: a one-use ticket for a run's events socket; 409
+         *     while sign-in is off (the socket needs none then).
+         */
+        post: operations["events_ticket"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** `GET /auth/tokens`: the caller's API tokens. */
+        get: operations["list_api_tokens"];
+        put?: never;
+        /** `POST /auth/tokens`: a new API token acting as the caller. */
+        post: operations["create_api_token"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/tokens/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** `DELETE /auth/tokens/{id}`: removes one of the caller's API tokens. */
+        delete: operations["delete_api_token"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/connections": {
         parameters: {
             query?: never;
@@ -1372,6 +1481,31 @@ export interface components {
             /** @description When it was written, RFC 3339 UTC. */
             time: string;
         };
+        /** @description Body of `POST /auth/login`. */
+        Login: {
+            /** @description Their password. */
+            password: string;
+            /** @description User name. */
+            user: string;
+        };
+        /** @description Answer of `POST /auth/tokens`: the only time the token is shown. */
+        MadeToken: {
+            /** @description Id, to remove it. */
+            id: string;
+            /** @description What it is for. */
+            name: string;
+            /** @description The token: send it as `Authorization: Bearer <token>`. Shown once. */
+            token: string;
+        };
+        /** @description Answer of `GET /auth/me`. */
+        Me: {
+            /** @description Whether this server asks to sign in (it has users). */
+            enabled: boolean;
+            /** @description What the caller may do (`admin` while sign-in is off). */
+            role: components["schemas"]["Role"];
+            /** @description User name; absent while sign-in is off. */
+            user?: string | null;
+        };
         /**
          * @description What fires missed while the server was down (or stalled) do.
          * @enum {string}
@@ -1397,6 +1531,11 @@ export interface components {
             name: string;
             /** @description Switch to it afterwards. */
             switch?: boolean;
+        };
+        /** @description Body of `POST /auth/tokens`. */
+        NewToken: {
+            /** @description What it is for, e.g. `ci-nightly`. */
+            name: string;
         };
         /** @description One notification file. */
         Notification: {
@@ -1582,6 +1721,11 @@ export interface components {
             /** @description Its revisions, newest first. */
             revisions: components["schemas"]["Revision"][];
         };
+        /**
+         * @description What a user may do. Each role may do everything the one before it may.
+         * @enum {string}
+         */
+        Role: "viewer" | "editor" | "admin";
         /**
          * @description What a run was asked with, kept in its history so it can be read
          *     back and started again. The definition text is kept apart.
@@ -1789,6 +1933,17 @@ export interface components {
          * @enum {string}
          */
         Severity: "error" | "warning";
+        /** @description Answer of `POST /auth/login`. */
+        SignedIn: {
+            /** @description When it stops working (RFC 3339). */
+            expires: string;
+            /** @description Their role. */
+            role: components["schemas"]["Role"];
+            /** @description Session token: send it as `Authorization: Bearer <token>`. */
+            token: string;
+            /** @description User name. */
+            user: string;
+        };
         /**
          * @description How an SMTP connection is secured.
          * @enum {string}
@@ -2027,6 +2182,11 @@ export interface components {
             /** @description Whether the service or mail server took it. */
             ok: boolean;
         };
+        /** @description Answer of `POST /auth/ticket`. */
+        Ticket: {
+            /** @description One-use ticket, good for a minute: `?ticket=` on a run's events socket. */
+            ticket: string;
+        };
         /** @description When a schedule fires next, as shown in the API. */
         Timing: {
             /** @description The pattern in plain English, e.g. "At 02:00". */
@@ -2036,6 +2196,20 @@ export interface components {
              *     empty for a disabled schedule.
              */
             next_runs: string[];
+        };
+        /** @description Answer of `GET /auth/tokens`. */
+        TokenList: {
+            /** @description The caller's API tokens, oldest first. */
+            tokens: components["schemas"]["TokenView"][];
+        };
+        /** @description One API token, as listed (never the token itself). */
+        TokenView: {
+            /** @description When it was made (RFC 3339). */
+            created: string;
+            /** @description Id, to remove it. */
+            id: string;
+            /** @description What it is for. */
+            name: string;
         };
         /** @description Answer of `POST /validate`. */
         Validation: {
@@ -2128,6 +2302,169 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    sign_in: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Login"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignedIn"];
+                };
+            };
+            /** @description Wrong user or password. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Sign-in is off (no users). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    sign_out: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Signed out. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    who_am_i: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Me"];
+                };
+            };
+        };
+    };
+    events_ticket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ticket"];
+                };
+            };
+            /** @description Sign-in is off (no users). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    list_api_tokens: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenList"];
+                };
+            };
+        };
+    };
+    create_api_token: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewToken"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MadeToken"];
+                };
+            };
+        };
+    };
+    delete_api_token: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Token id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     list_connections: {
         parameters: {
             query?: never;

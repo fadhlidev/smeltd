@@ -11,6 +11,7 @@
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
+import { eventsTicket } from "@/features/auth";
 import { http } from "@/lib/smeltd/http";
 import { smeltdKeys } from "@/lib/smeltd/query-keys";
 
@@ -28,11 +29,13 @@ export const configQuery = queryOptions({
 
 /**
  * The events socket URL of run `id` under `base` (`http(s)://host[:port]`,
- * or a path on this origin): the scheme becomes `ws(s)`.
+ * or a path on this origin): the scheme becomes `ws(s)`. A sign-in
+ * `ticket` goes in the query (a browser socket can't send headers).
  */
-export function eventsUrl(base: string, id: string, origin = window.location.origin): string {
+export function eventsUrl(base: string, id: string, origin = window.location.origin, ticket?: string | null): string {
   const url = new URL(`${base.replace(/\/+$/, "")}/api/v1/runs/${encodeURIComponent(id)}/events`, origin);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+  if (ticket) url.searchParams.set("ticket", ticket);
   return url.toString();
 }
 
@@ -41,8 +44,10 @@ export type SocketState = "off" | "open" | "closed";
 
 /**
  * Keeps run `id`'s events socket open until `done` (or `id` changes) and
- * feeds the cache. Returns `"open"` while events flow, else `"off"` (no
- * run, no public URL) or `"closed"` (ended or failed): then poll.
+ * feeds the cache. The socket is signed in with a one-use ticket (none
+ * while sign-in is off). Returns `"open"` while events flow, else `"off"`
+ * (no run, no public URL) or `"closed"` (ended, failed, or no ticket):
+ * then poll.
  */
 export function useRunEvents(id: string | undefined): SocketState {
   const client = useQueryClient();
@@ -54,26 +59,41 @@ export function useRunEvents(id: string | undefined): SocketState {
     if (id === undefined || base === null) return;
     const key = smeltdKeys.runLive(id);
     client.setQueryData<LiveRun>(key, EMPTY_LIVE);
-    const socket = new WebSocket(eventsUrl(base, id));
-    socket.onopen = () => setState({ id, state: "open" });
-    socket.onmessage = (msg: MessageEvent) => {
-      const event = parseEvent(msg.data);
-      if (!event) return;
-      if (event.type === "done") {
-        client.setQueryData(smeltdKeys.run(id), payload(event));
-        return;
-      }
-      if (event.type === "paused" || event.type === "resumed") {
-        const pause = event.type === "paused" ? payload(event) : null;
-        client.setQueryData<DoneDetail>(smeltdKeys.run(id), (run) => run && withPause(run, pause));
-        return;
-      }
-      client.setQueryData<LiveRun>(key, (live) => applyEvent(live ?? EMPTY_LIVE, event));
+    const abort = new AbortController();
+    let socket: WebSocket | undefined;
+
+    /** Opens the socket with `ticket` and feeds its events into the cache. */
+    const connect = (ticket: string | null) => {
+      if (abort.signal.aborted) return;
+      socket = new WebSocket(eventsUrl(base, id, undefined, ticket));
+      socket.onopen = () => setState({ id, state: "open" });
+      socket.onmessage = (msg: MessageEvent) => {
+        const event = parseEvent(msg.data);
+        if (!event) return;
+        if (event.type === "done") {
+          client.setQueryData(smeltdKeys.run(id), payload(event));
+          return;
+        }
+        if (event.type === "paused" || event.type === "resumed") {
+          const pause = event.type === "paused" ? payload(event) : null;
+          client.setQueryData<DoneDetail>(smeltdKeys.run(id), (run) => run && withPause(run, pause));
+          return;
+        }
+        client.setQueryData<LiveRun>(key, (live) => applyEvent(live ?? EMPTY_LIVE, event));
+      };
+      socket.onclose = () => setState({ id, state: "closed" });
     };
-    socket.onclose = () => setState({ id, state: "closed" });
+
+    eventsTicket(abort.signal).then(connect, () => {
+      // No ticket, no socket: the run view polls instead.
+      if (!abort.signal.aborted) setState({ id, state: "closed" });
+    });
     return () => {
-      socket.onclose = null;
-      socket.close();
+      abort.abort();
+      if (socket) {
+        socket.onclose = null;
+        socket.close();
+      }
     };
   }, [client, id, base]);
 

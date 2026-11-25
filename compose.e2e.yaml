@@ -17,9 +17,20 @@ services:
         LTO: ${SMELTD_E2E_LTO:-thin}
     image: localhost/smeltd/backend:e2e
     entrypoint: ["sh", "-c"]
-    command: ["[ -e /work/e2e ] || smeltd init /work/e2e >/dev/null && exec smeltd serve"]
+    # Sign-in is on: an admin and a viewer, made once with the CLI (the
+    # password goes in on stdin, as a person would type it).
+    command:
+      - >-
+        { [ -e /work/e2e ] || smeltd init /work/e2e >/dev/null; } &&
+        { [ -e /work/users.json ] || {
+            printf %s "$$E2E_PASSWORD" | smeltd user add e2e --role admin >/dev/null &&
+            printf %s "$$E2E_PASSWORD" | smeltd user add looker --role viewer >/dev/null; }; } &&
+        exec smeltd serve
     environment:
       SMELTD_PROJECT: /work/e2e
+      SMELTD_USERS_FILE: /work/users.json
+      # Test-only accounts in a throwaway container; the e2e tests sign in with it.
+      E2E_PASSWORD: e2e-password
       SMELTD_WORKER_TOKEN: e2e-worker-token
 
     # Ready sooner than the 15 s default, so the Studio starts sooner too.

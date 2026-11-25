@@ -82,6 +82,18 @@ describe("SchedulesPage", () => {
     expect(within(screen.getByText("new").closest("tr")!).getByText("weird")).toBeInTheDocument();
   });
 
+  it("hides the edit actions from viewers", async () => {
+    server.use(
+      http.get(`${API}/auth/me`, () => HttpResponse.json({ enabled: true, user: "v", role: "viewer" })),
+      http.get(`${API}/schedules`, () => HttpResponse.json({ schedules: [row("nightly")] })),
+    );
+    renderPage();
+    expect(await screen.findByText("nightly")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("button", { name: "New schedule" })).not.toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: "Edit nightly" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete nightly" })).not.toBeInTheDocument();
+  });
+
   it("says when there is nothing, or when the list fails", async () => {
     server.use(http.get(`${API}/schedules`, () => HttpResponse.json({ schedules: [] })));
     const { unmount } = renderPage();

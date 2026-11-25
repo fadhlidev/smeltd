@@ -273,6 +273,64 @@ fn parses_secret() {
     assert!(parse(&["secret", "set", "A", "value"]).is_err());
 }
 
+/// `user` actions: `--role` defaults to editor and takes only known roles;
+/// the users file comes from `--users-file`.
+#[test]
+fn parses_user() {
+    use smeltd_server::auth::Role;
+    let cli = parse(&["user", "add", "ana", "--users-file", "/u.json"]).expect("parse");
+    assert!(matches!(
+        cli.command,
+        Command::User(UserCommand::Add { name, role: Role::Editor, users })
+            if name == "ana" && users.users_file == Some(PathBuf::from("/u.json"))
+    ));
+    let cli = parse(&["user", "add", "ana", "--role", "admin"]).expect("parse");
+    assert!(matches!(
+        cli.command,
+        Command::User(UserCommand::Add {
+            role: Role::Admin,
+            ..
+        })
+    ));
+    assert!(parse(&["user", "add", "ana", "--role", "boss"]).is_err());
+    assert!(matches!(
+        parse(&["user", "role", "ana", "viewer"])
+            .expect("parse")
+            .command,
+        Command::User(UserCommand::Role {
+            role: Role::Viewer,
+            ..
+        })
+    ));
+    for args in [
+        &["user", "passwd", "a"][..],
+        &["user", "list"],
+        &["user", "rm", "a"],
+    ] {
+        assert!(parse(args).is_ok(), "{args:?}");
+    }
+    assert!(parse(&["user", "add"]).is_err());
+    assert!(parse(&["user", "passwd", "a", "secret"]).is_err());
+}
+
+/// `token` actions.
+#[test]
+fn parses_token() {
+    let cli = parse(&["token", "add", "ana", "ci"]).expect("parse");
+    assert!(
+        matches!(cli.command, Command::Token(TokenCommand::Add { user, name, .. }) if user == "ana" && name == "ci")
+    );
+    let cli = parse(&["token", "list", "--user", "ana"]).expect("parse");
+    assert!(
+        matches!(cli.command, Command::Token(TokenCommand::List { user: Some(u), .. }) if u == "ana")
+    );
+    assert!(matches!(
+        parse(&["token", "rm", "t1"]).expect("parse").command,
+        Command::Token(TokenCommand::Rm { id, .. }) if id == "t1"
+    ));
+    assert!(parse(&["token", "add", "ana"]).is_err());
+}
+
 /// `--log-level` is global and only takes known levels.
 #[test]
 fn parses_log_level() {

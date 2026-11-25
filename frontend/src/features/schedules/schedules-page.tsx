@@ -18,6 +18,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Can } from "@/features/auth";
 import { PageHeader, SectionEmpty } from "@/features/shell";
 import { errorMessage } from "@/lib/smeltd/http";
 import { smeltdKeys } from "@/lib/smeltd/query-keys";
@@ -92,10 +93,12 @@ export function SchedulesPage() {
       <PageHeader
         title="Schedules"
         action={
-          <Button size="sm" onClick={() => setEditing({ form: EMPTY_FORM, etag: null })}>
-            <Plus />
-            New schedule
-          </Button>
+          <Can need="editor">
+            <Button size="sm" onClick={() => setEditing({ form: EMPTY_FORM, etag: null })}>
+              <Plus />
+              New schedule
+            </Button>
+          </Can>
         }
       />
       {list.isError ? (
@@ -182,12 +185,14 @@ function ScheduleRow({ row, onEdit, onDelete }: { row: ScheduleSummary; onEdit: 
       </TableCell>
       <TableCell>
         <div className="flex gap-1">
+          <Can need="editor">
           <Button variant="ghost" size="icon" aria-label={`Edit ${row.name}`} disabled={!s} onClick={onEdit}>
             <Pencil />
           </Button>
           <Button variant="ghost" size="icon" aria-label={`Delete ${row.name}`} onClick={onDelete}>
             <Trash2 />
           </Button>
+          </Can>
         </div>
       </TableCell>
     </TableRow>

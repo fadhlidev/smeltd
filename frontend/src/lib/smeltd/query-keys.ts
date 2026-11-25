@@ -41,6 +41,8 @@ export const smeltdKeys = {
   runLogs: (id: string) => [...smeltdKeys.runs(), "logs", id] as const,
   /** What a run's live events told so far (written by the events socket, never fetched). */
   runLive: (id: string) => [...smeltdKeys.runs(), "live", id] as const,
+  /** Who Studio is signed in as (`GET /auth/me`). */
+  me: () => [...smeltdKeys.all, "me"] as const,
   /** Studio's runtime settings (`/api/config`). */
   config: () => [...smeltdKeys.all, "config"] as const,
 };

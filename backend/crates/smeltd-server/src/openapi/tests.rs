@@ -13,6 +13,13 @@ use crate::test_util::call;
 /// below) disagree with the document.
 const ROUTES: &[&str] = &[
     "GET /api/v1/version",
+    "GET /api/v1/auth/me",
+    "POST /api/v1/auth/login",
+    "POST /api/v1/auth/logout",
+    "POST /api/v1/auth/ticket",
+    "GET /api/v1/auth/tokens",
+    "POST /api/v1/auth/tokens",
+    "DELETE /api/v1/auth/tokens/{id}",
     "GET /api/v1/nodes",
     "GET /api/v1/nodes/{type}",
     "GET /api/v1/tasks",

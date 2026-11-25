@@ -11,6 +11,7 @@ mod steps;
 mod summary;
 #[cfg(test)]
 mod testing;
+mod users;
 mod validate;
 
 use std::io::Read;
@@ -74,6 +75,8 @@ pub async fn dispatch(
             crate::connection::run(cmd, &opts, out, err).await
         }
         Command::Secret(cmd) => secret::secret(cmd, store, input, out),
+        Command::User(cmd) => users::user(cmd, input, out),
+        Command::Token(cmd) => users::token(cmd, out),
         Command::Validate { paths } => validate::validate(&files::expand(&paths)?, out, err),
         Command::Fmt { paths, check } => {
             crate::format::run(&files::expand(&paths)?, check, out, err)
@@ -102,6 +105,7 @@ pub async fn dispatch(
             worker_name,
             labels,
             slots,
+            users,
         } => {
             let worker_token = worker_token.and_then(smeltd_server::workers::WorkerToken::new);
             if worker {
@@ -136,6 +140,7 @@ pub async fn dispatch(
                 },
                 scheduler,
                 worker_token,
+                users: users::file(&users),
             };
             served(smeltd_server::serve(cfg).await, &project, err)
         }
@@ -316,6 +321,7 @@ mod tests {
             worker_name: None,
             labels: Vec::new(),
             slots: 1,
+            users: crate::cli::UsersArgs { users_file: None },
         };
         let (r, _, err) = capture(serve(dir.clone())).await;
         let e = r.expect_err("bad project file");
@@ -341,6 +347,7 @@ mod tests {
             worker_name: Some("w".into()),
             labels: vec!["a".into()],
             slots: 1,
+            users: crate::cli::UsersArgs { users_file: None },
         };
         let (r, _, _) = capture(worker(dir.clone(), None)).await;
         let e = r.expect_err("no server");

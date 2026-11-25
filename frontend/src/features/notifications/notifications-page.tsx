@@ -18,6 +18,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Can } from "@/features/auth";
 import { PageHeader, SectionEmpty } from "@/features/shell";
 import { errorMessage } from "@/lib/smeltd/http";
 import { smeltdKeys } from "@/lib/smeltd/query-keys";
@@ -101,10 +102,12 @@ export function NotificationsPage() {
       <PageHeader
         title="Notifications"
         action={
-          <Button size="sm" onClick={() => setEditing({ form: EMPTY_FORM, etag: null })}>
-            <Plus />
-            New notification
-          </Button>
+          <Can need="editor">
+            <Button size="sm" onClick={() => setEditing({ form: EMPTY_FORM, etag: null })}>
+              <Plus />
+              New notification
+            </Button>
+          </Can>
         }
       />
       {list.isError ? (
@@ -184,12 +187,14 @@ function NotificationRow({ row, onEdit, onDelete }: { row: NotificationSummary; 
       </TableCell>
       <TableCell>
         <div className="flex gap-1">
+          <Can need="editor">
           <Button variant="ghost" size="icon" aria-label={`Edit ${row.name}`} disabled={!n} onClick={onEdit}>
             <Pencil />
           </Button>
           <Button variant="ghost" size="icon" aria-label={`Delete ${row.name}`} onClick={onDelete}>
             <Trash2 />
           </Button>
+          </Can>
         </div>
       </TableCell>
     </TableRow>

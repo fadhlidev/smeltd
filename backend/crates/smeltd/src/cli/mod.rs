@@ -73,6 +73,97 @@ pub enum SecretCommand {
     },
 }
 
+/// Where the users file is: `user`, `token` and `serve` share it.
+#[derive(Debug, Clone, clap::Args)]
+pub struct UsersArgs {
+    /// Users file of the server (default: `<config dir>/smeltd/users.json`).
+    /// While it holds no user, the server asks no one to sign in.
+    #[arg(long, env = "SMELTD_USERS_FILE", value_name = "FILE")]
+    pub users_file: Option<PathBuf>,
+}
+
+/// `smeltd user` actions. Passwords are read from stdin so they stay out
+/// of shell history and process lists.
+#[derive(Debug, Subcommand)]
+pub enum UserCommand {
+    /// Add a user; the password is read from stdin. The first user is
+    /// always an admin, and from then on the server asks to sign in.
+    Add {
+        /// User name: letters, digits, `_`, `-`, `.` or `@`.
+        name: String,
+        /// What they may do: viewer, editor or admin.
+        #[arg(long, default_value = "editor")]
+        role: smeltd_server::auth::Role,
+        /// Where the users file is.
+        #[command(flatten)]
+        users: UsersArgs,
+    },
+    /// Give a user a new password, read from stdin; it signs them out.
+    Passwd {
+        /// User name.
+        name: String,
+        /// Where the users file is.
+        #[command(flatten)]
+        users: UsersArgs,
+    },
+    /// Give a user another role.
+    Role {
+        /// User name.
+        name: String,
+        /// viewer, editor or admin.
+        role: smeltd_server::auth::Role,
+        /// Where the users file is.
+        #[command(flatten)]
+        users: UsersArgs,
+    },
+    /// List users with their roles.
+    List {
+        /// Where the users file is.
+        #[command(flatten)]
+        users: UsersArgs,
+    },
+    /// Remove a user and their API tokens.
+    Rm {
+        /// User name.
+        name: String,
+        /// Where the users file is.
+        #[command(flatten)]
+        users: UsersArgs,
+    },
+}
+
+/// `smeltd token` actions: API tokens for scripts and CI.
+#[derive(Debug, Subcommand)]
+pub enum TokenCommand {
+    /// Make an API token acting as a user and print it (only this once).
+    Add {
+        /// User it acts as.
+        user: String,
+        /// What it is for, e.g. `ci-nightly`.
+        name: String,
+        /// Where the users file is.
+        #[command(flatten)]
+        users: UsersArgs,
+    },
+    /// List API tokens (never the tokens themselves).
+    List {
+        /// Only this user's tokens.
+        #[arg(long)]
+        user: Option<String>,
+        /// Where the users file is.
+        #[command(flatten)]
+        users: UsersArgs,
+    },
+    /// Remove an API token by its id.
+    Rm {
+        /// Token id, as listed.
+        id: String,
+        /// Where the users file is.
+        #[command(flatten)]
+        users: UsersArgs,
+    },
+}
+
 /// Where the values of `${...}` references come from: `run`, `preview` and
 /// `smeltd connection` share these flags.
 #[derive(Debug, clap::Args)]
@@ -280,6 +371,12 @@ pub enum Command {
     /// Manage the local encrypted secret store.
     #[command(subcommand)]
     Secret(SecretCommand),
+    /// Manage the users who sign in to the server.
+    #[command(subcommand)]
+    User(UserCommand),
+    /// Manage API tokens for scripts and CI.
+    #[command(subcommand)]
+    Token(TokenCommand),
     /// Print the JSON Schema of the definition file format (for editors and tooling).
     Schema,
     /// Start the HTTP API server (used by Smeltd Studio).
@@ -335,6 +432,9 @@ pub enum Command {
         /// Runs the worker takes at the same time.
         #[arg(long, env = "SMELTD_WORKER_SLOTS", default_value_t = 1)]
         slots: usize,
+        /// Where the users file is.
+        #[command(flatten)]
+        users: UsersArgs,
     },
 }
 

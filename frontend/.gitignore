@@ -44,3 +44,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Playwright sign-in state (e2e/auth.setup.ts)
+/e2e/.auth
