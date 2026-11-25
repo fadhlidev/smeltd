@@ -262,6 +262,11 @@ impl Runs {
         self.remote.closing.cancel();
     }
 
+    /// Whether [`Runs::close_claims`] was called: the server is stopping.
+    pub fn closing(&self) -> bool {
+        self.remote.closing.is_cancelled()
+    }
+
     /// The next waiting run worker `id` may take, waiting up to `wait` for
     /// one; `None` when none came.
     ///

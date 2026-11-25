@@ -2,6 +2,7 @@
 //!
 //! Routes (one module per feature):
 //! - [`system`]: `GET /healthz` (liveness) and `GET /api/v1/version`
+//! - [`metrics`]: `GET /metrics` (Prometheus) and `GET /readyz` (readiness)
 //! - [`definitions`]: `POST /api/v1/validate` (body = YAML definition)
 //! - [`runs`]: `POST /api/v1/runs` (starts a run of a project file or an unsaved definition)
 //! - [`project`]: `GET /api/v1/project` (the project folder being served)
@@ -18,6 +19,7 @@ pub mod environments;
 pub mod error;
 pub mod files;
 pub mod git;
+pub mod metrics;
 pub mod names;
 pub mod notifications;
 pub mod openapi;
@@ -86,9 +88,11 @@ pub fn router(
         bin: git_bin,
         files: Arc::clone(&files),
     };
+    let ops = metrics::routes(Arc::clone(&runs), project.dir.clone());
     let (app, doc) = api(secrets, project, files, git, runs).split_for_parts();
     Router::new()
         .merge(system::root_routes())
+        .merge(ops)
         .merge(app)
         .merge(openapi::routes(doc))
         // Studio is a separate origin in dev. Tighten via config before Phase 2 auth lands.

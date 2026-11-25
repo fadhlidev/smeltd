@@ -225,10 +225,12 @@ pub struct Runs {
     queue_max: usize,
     /// Runs waiting for a slot now.
     waiting: Arc<AtomicUsize>,
-    /// Told about every run that ends.
-    on_finish: Option<Hook>,
+    /// Told about every run that ends, in the order they were added.
+    on_finish: Mutex<Vec<Hook>>,
     /// Workers and the runs waiting for one.
     remote: remote::Remote,
+    /// One value per type that other features attach (see [`Runs::shared`]).
+    attached: Mutex<HashMap<std::any::TypeId, Arc<dyn std::any::Any + Send + Sync>>>,
 }
 
 impl Default for Runs {
@@ -245,8 +247,9 @@ impl Default for Runs {
             slots: None,
             queue_max: Limits::default().queued,
             waiting: Arc::default(),
-            on_finish: None,
+            on_finish: Mutex::default(),
             remote: remote::Remote::default(),
+            attached: Mutex::default(),
         }
     }
 }
@@ -315,9 +318,18 @@ impl Runs {
 
     /// Calls `hook` with every run that ends (see [`OnFinish`]).
     #[must_use]
-    pub fn with_on_finish(mut self, hook: OnFinish) -> Self {
-        self.on_finish = Some(Hook(hook));
+    pub fn with_on_finish(self, hook: OnFinish) -> Self {
+        self.on_finish(hook);
         self
+    }
+
+    /// Also calls `hook` with every run that ends from now on, after the
+    /// hooks added before it; for features that get the registry shared.
+    pub fn on_finish(&self, hook: OnFinish) {
+        self.on_finish
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(Hook(hook));
     }
 
     /// The run history, if runs are stored.
@@ -361,7 +373,13 @@ impl Runs {
     /// runs from memory beyond [`MEMORY_KEEP`] (they stay in the history).
     fn finished(&self, run: &Run) {
         let detail = view::detail(run);
-        if let Some(Hook(hook)) = &self.on_finish {
+        // Copied out so a hook may add hooks without a deadlock.
+        let hooks = self
+            .on_finish
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        for Hook(hook) in &hooks {
             hook(&detail);
         }
         if let Some(h) = &self.history {
@@ -532,6 +550,37 @@ impl Runs {
         }
         // UUID v7 ids sort by start time.
         all.into_values().rev().collect()
+    }
+
+    /// The `T` attached to these runs, made by `init` on the first call;
+    /// later calls get the same one. Lets a feature keep one state per
+    /// registry (e.g. counters fed by an [`OnFinish`] hook) however often
+    /// its routes are built.
+    pub fn shared<T: Send + Sync + 'static>(&self, init: impl FnOnce(&Self) -> Arc<T>) -> Arc<T> {
+        let id = std::any::TypeId::of::<T>();
+        let mut attached = self.attached.lock().unwrap_or_else(PoisonError::into_inner);
+        let any = match attached.get(&id) {
+            Some(any) => Arc::clone(any),
+            None => {
+                let made: Arc<dyn std::any::Any + Send + Sync> = init(self);
+                attached.insert(id, Arc::clone(&made));
+                made
+            }
+        };
+        drop(attached);
+        // Stored under T's own TypeId, so the downcast can't fail.
+        any.downcast::<T>()
+            .unwrap_or_else(|_| unreachable!("keyed by type"))
+    }
+
+    /// Summaries of the runs not finished yet (queued, running, paused or
+    /// cancelling), in no particular order; cheap, it reads no history.
+    pub fn going(&self) -> Vec<Summary> {
+        self.lock()
+            .values()
+            .filter(|r| matches!(r.current(), RunState::Running))
+            .map(|r| view::summary(r))
+            .collect()
     }
 
     /// Cancels every run and waits until all have stopped; for shutdown.

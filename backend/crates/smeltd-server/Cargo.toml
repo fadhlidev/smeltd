@@ -39,6 +39,7 @@ jiff = { version = "1.0.2", features = ["tzdb-bundle-always"] }
 # Webhook notifications: blocking HTTP client, rustls with ring and the
 # Mozilla roots (the TLS stack the mail task already uses).
 ureq = { workspace = true, features = ["rustls"] }
+prometheus-client = { version = "0.26.0", default-features = false }
 
 [dev-dependencies]
 sqlx.workspace = true
