@@ -1,0 +1,84 @@
+---
+source: crates/smeltd-import-pentaho/tests/import.rs
+expression: "i.files[0].content"
+---
+apiVersion: smeltd/v1
+kind: Pipeline
+name: Simple demo
+description: Generates rows and logs them
+tags:
+  - imported
+params:
+  ROWS:
+    type: string
+    default: "3"
+    description: How many
+  WHO:
+    type: string
+    description: Used by the imported file. Set it per run or in the environment file.
+nodes:
+  - id: generate_rows
+    type: generate_records
+    fields:
+      - name: greeting
+        value: Hello ${WHO}
+      - name: "n"
+        type: integer
+        value: "7"
+    limit: ${ROWS}
+  - id: pass
+    type: dummy
+    copies: 2
+  - id: log_it
+    type: write_to_log
+    level: info
+  - id: old_log
+    type: write_to_log
+    level: info
+  - id: unknown_thing
+    type: dummy
+  - id: bad_rows
+    type: dummy
+links:
+  - from: generate_rows
+    to: pass
+  - from: pass
+    to: log_it
+  - from: pass
+    to: unknown_thing
+  - from: log_it
+    to: bad_rows
+    kind: error
+layout:
+  generate_rows:
+    - 100
+    - 50
+  log_it:
+    - 400
+    - 50
+  old_log:
+    - 400
+    - 150
+  pass:
+    - 250
+    - 50
+  unknown_thing:
+    - 250
+    - 200
+notes:
+  - at:
+      - 250
+      - 260
+    text: |-
+      Placeholder "Unknown thing" (source type SomeVendorStep). Original settings:
+      <step>
+          <name>Unknown thing</name>
+          <type>SomeVendorStep</type>
+          <copies>${N}</copies>
+          <secret_sauce>42</secret_sauce>
+          <GUI><xloc>250</xloc><yloc>200</yloc></GUI>
+        </step>
+  - at:
+      - 10
+      - 20
+    text: Demo note

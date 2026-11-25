@@ -1,0 +1,81 @@
+---
+source: crates/smeltd-import-pentaho/tests/import.rs
+expression: i.report
+---
+[
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "simple.ktr",
+    "step": "Generate rows",
+    "id": "generate_rows",
+    "message": "Converted.",
+    "detail": "RowGenerator"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "simple.ktr",
+    "step": "Pass",
+    "id": "pass",
+    "message": "Converted.",
+    "detail": "Dummy"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "simple.ktr",
+    "step": "Log it",
+    "id": "log_it",
+    "message": "Converted.",
+    "detail": "WriteToLog"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "simple.ktr",
+    "step": "Old log",
+    "id": "old_log",
+    "message": "Converted.",
+    "detail": "WriteToLog"
+  },
+  {
+    "level": "warning",
+    "code": "placeholder",
+    "source": "simple.ktr",
+    "step": "Unknown thing",
+    "id": "unknown_thing",
+    "message": "Became a placeholder: step type \"SomeVendorStep\" has no counterpart.",
+    "detail": "SomeVendorStep"
+  },
+  {
+    "level": "warning",
+    "code": "changed_setting",
+    "source": "simple.ktr",
+    "step": "Unknown thing",
+    "id": "unknown_thing",
+    "message": "Setting \"copies\" was changed: it is not a fixed whole number, so 1 copy runs.",
+    "detail": "source value: ${N}"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "simple.ktr",
+    "step": "Bad rows",
+    "id": "bad_rows",
+    "message": "Converted.",
+    "detail": "Dummy"
+  },
+  {
+    "level": "warning",
+    "code": "skipped",
+    "source": "simple.ktr",
+    "message": "The disabled link from \"Pass\" to \"Old log\" was left out."
+  },
+  {
+    "level": "warning",
+    "code": "unresolved_reference",
+    "source": "simple.ktr",
+    "message": "A link from \"Ghost\" to \"Pass\" was left out: one of the steps doesn't exist."
+  }
+]

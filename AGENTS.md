@@ -62,7 +62,7 @@ Prerequisites: rustup (the toolchain is pinned by `backend/rust-toolchain.toml`)
 - change two
 ```
 
-Actions: `feat`, `fix`, `chore`, `refactor`, `docs`, `perf`, `style`, `test`. Scopes: `engine`, `spec`, `core`, `server`, `cli`, `nodes`, `tasks`, `connectors`, `studio`, `canvas`, `proxy`, `container`, `plan`.
+Actions: `feat`, `fix`, `chore`, `refactor`, `docs`, `perf`, `style`, `test`. Scopes: `engine`, `spec`, `core`, `server`, `cli`, `nodes`, `tasks`, `connectors`, `studio`, `canvas`, `proxy`, `container`, `import`, `plan`.
 
 Rules:
 

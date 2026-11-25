@@ -29,12 +29,13 @@ backend/
 │   ├── smeltd-spec/        # Definition model, YAML (de)serialisation, structural validation, JSON Schema
 │   ├── smeltd-engine/      # pipeline + workflow executors, node/task registry
 │   ├── smeltd-server/      # axum router, handlers, API errors, graceful shutdown
+│   ├── smeltd-import-pentaho/ # one-way .ktr/.kjb importer, feature `import` (on by default)
 │   └── smeltd/             # bin: clap CLI, tracing init, wiring only
 ├── examples/               # sample *.pipeline.yaml / *.workflow.yaml (also used as smoke tests)
 └── Dockerfile
 ```
 
-Planned crates (add when the phase needs them, not before): `smeltd-nodes`, `smeltd-tasks`, `smeltd-connectors`, `smeltd-scheduler`, `smeltd-plugin-sdk`, `smeltd-import-pentaho`.
+Planned crates (add when the phase needs them, not before): `smeltd-nodes`, `smeltd-tasks`, `smeltd-connectors`, `smeltd-scheduler`, `smeltd-plugin-sdk`.
 
 Dependency direction is strict: `core ← spec ← engine ← server ← smeltd(bin)`. Lower crates never depend on higher ones. `smeltd-core` and `smeltd-spec` stay sync and runtime-free.
 

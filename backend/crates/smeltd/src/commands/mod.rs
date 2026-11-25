@@ -3,6 +3,8 @@
 //! reading process stdout/stderr.
 
 mod files;
+#[cfg(feature = "import")]
+mod import;
 mod init;
 mod preview;
 mod run;
@@ -82,6 +84,24 @@ pub async fn dispatch(
             crate::format::run(&files::expand(&paths)?, check, out, err)
         }
         Command::Init { dir } => init::init(&dir, out),
+        #[cfg(feature = "import")]
+        Command::Import {
+            input,
+            out: out_dir,
+            dry_run,
+            overwrite,
+            json,
+        } => import::import(
+            &import::Options {
+                input: &input,
+                out_dir: &out_dir,
+                dry_run,
+                overwrite,
+                json,
+            },
+            out,
+            err,
+        ),
         Command::List { what, json } => steps::list(what.into(), json, out),
         Command::Describe {
             type_id,

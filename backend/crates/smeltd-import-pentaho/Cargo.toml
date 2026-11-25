@@ -1,0 +1,26 @@
+[package]
+name = "smeltd-import-pentaho"
+description = "One-way importer: Pentaho .ktr/.kjb files into Smeltd pipelines and workflows"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+smeltd-core.workspace = true
+smeltd-spec.workspace = true
+encoding_rs.workspace = true
+roxmltree.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde-saphyr = { workspace = true, features = ["serialize"] }
+thiserror.workspace = true
+
+[dev-dependencies]
+smeltd-engine.workspace = true
+insta.workspace = true
+proptest.workspace = true
+
+[lints]
+workspace = true

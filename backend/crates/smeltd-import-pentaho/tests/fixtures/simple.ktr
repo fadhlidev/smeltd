@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<transformation>
+  <info>
+    <name>Simple demo</name>
+    <description>Generates rows and logs them</description>
+    <parameters>
+      <parameter>
+        <name>ROWS</name>
+        <default_value>3</default_value>
+        <description>How many</description>
+      </parameter>
+    </parameters>
+  </info>
+  <notepads>
+    <notepad>
+      <note>Demo note</note>
+      <xloc>10</xloc>
+      <yloc>20</yloc>
+    </notepad>
+  </notepads>
+  <order>
+    <hop><from>Generate rows</from><to>Pass</to><enabled>Y</enabled></hop>
+    <hop><from>Pass</from><to>Log it</to><enabled>Y</enabled></hop>
+    <hop><from>Pass</from><to>Unknown thing</to><enabled>Y</enabled></hop>
+    <hop><from>Pass</from><to>Old log</to><enabled>N</enabled></hop>
+    <hop><from>Log it</from><to>Bad rows</to><enabled>Y</enabled></hop>
+    <hop><from>Ghost</from><to>Pass</to><enabled>Y</enabled></hop>
+  </order>
+  <step>
+    <name>Generate rows</name>
+    <type>RowGenerator</type>
+    <distribute>Y</distribute>
+    <copies>1</copies>
+    <fields>
+      <field>
+        <name>greeting</name>
+        <type>String</type>
+        <nullif>Hello ${WHO}</nullif>
+      </field>
+      <field>
+        <name>n</name>
+        <type>Integer</type>
+        <nullif>7</nullif>
+      </field>
+    </fields>
+    <limit>${ROWS}</limit>
+    <GUI><xloc>100</xloc><yloc>50</yloc><draw>Y</draw></GUI>
+  </step>
+  <step>
+    <name>Pass</name>
+    <type>Dummy</type>
+    <distribute>N</distribute>
+    <copies>2</copies>
+    <GUI><xloc>250</xloc><yloc>50</yloc></GUI>
+  </step>
+  <step>
+    <name>Log it</name>
+    <type>WriteToLog</type>
+    <copies>1</copies>
+    <loglevel>log_level_basic</loglevel>
+    <GUI><xloc>400</xloc><yloc>50</yloc></GUI>
+  </step>
+  <step>
+    <name>Old log</name>
+    <type>WriteToLog</type>
+    <GUI><xloc>400</xloc><yloc>150</yloc></GUI>
+  </step>
+  <step>
+    <name>Unknown thing</name>
+    <type>SomeVendorStep</type>
+    <copies>${N}</copies>
+    <secret_sauce>42</secret_sauce>
+    <GUI><xloc>250</xloc><yloc>200</yloc></GUI>
+  </step>
+  <step>
+    <name>Bad rows</name>
+    <type>Dummy</type>
+  </step>
+  <step_error_handling>
+    <error>
+      <source_step>Log it</source_step>
+      <target_step>Bad rows</target_step>
+      <is_enabled>Y</is_enabled>
+    </error>
+  </step_error_handling>
+</transformation>

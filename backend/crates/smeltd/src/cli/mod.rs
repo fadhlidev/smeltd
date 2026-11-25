@@ -320,6 +320,27 @@ pub enum Command {
         #[command(flatten)]
         values: ValueArgs,
     },
+    /// Convert a .ktr (pipeline) file into a Smeltd definition file and
+    /// print what changed. Steps with no counterpart become `dummy`
+    /// placeholders. Exit 2 when something needs a look.
+    #[cfg(feature = "import")]
+    Import {
+        /// File to convert.
+        #[arg(value_name = "FILE")]
+        input: PathBuf,
+        /// Folder the converted files go to.
+        #[arg(long, default_value = ".", value_name = "DIR")]
+        out: PathBuf,
+        /// Only show what would be written.
+        #[arg(long)]
+        dry_run: bool,
+        /// Replace files that already exist.
+        #[arg(long)]
+        overwrite: bool,
+        /// Print the files and the report as JSON.
+        #[arg(long)]
+        json: bool,
+    },
     /// Create a new project folder: `smeltd.yaml`, `pipelines/`,
     /// `workflows/`, `connections/` and `env/`, with a runnable example.
     Init {

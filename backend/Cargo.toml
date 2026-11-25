@@ -15,6 +15,7 @@ smeltd-core = { path = "crates/smeltd-core" }
 smeltd-spec = { path = "crates/smeltd-spec" }
 smeltd-engine = { path = "crates/smeltd-engine" }
 smeltd-server = { path = "crates/smeltd-server" }
+smeltd-import-pentaho = { path = "crates/smeltd-import-pentaho" }
 
 anyhow = "1"
 axum = { version = "0.8", features = ["ws"] }
@@ -156,6 +157,8 @@ gix = { version = "0.90.0", default-features = false, features = ["status", "rev
 sha2 = "0.11.1"
 # Line diffs between file revisions (unified format).
 similar = "3.2.1"
+# Read-only XML tree for the one-way importer; no DTDs, so no entity expansion.
+roxmltree = { version = "0.21.2", default-features = false, features = ["std", "positions"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 # WebSocket client for tests of the run events socket; same release axum's

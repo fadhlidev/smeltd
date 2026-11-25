@@ -1,0 +1,42 @@
+//! End-to-end import of the fixture files: snapshot of the YAML and the
+//! report, and every converted file passes the engine's full check.
+
+use smeltd_import_pentaho::{Code, Import, import_file};
+
+/// Imports the fixture `name`.
+fn fixture(name: &str) -> Import {
+    let path = format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
+    let bytes = std::fs::read(&path).expect("fixture");
+    import_file(name, &bytes).expect("import")
+}
+
+/// Every output file has no errors under the engine's full check.
+fn assert_valid(i: &Import) {
+    let reg = smeltd_engine::Registry::builtin();
+    for f in &i.files {
+        let (_, ds) = reg.check_source(&f.content);
+        assert!(!ds.has_errors(), "{}:\n{}\n{ds:?}", f.path, f.content);
+    }
+}
+
+/// The simple pipeline converts, validates and matches its snapshots.
+#[test]
+fn simple_pipeline() {
+    let i = fixture("simple.ktr");
+    assert_eq!(i.files.len(), 1);
+    assert_eq!(i.files[0].path, "simple.pipeline.yaml");
+    assert_valid(&i);
+    assert_eq!(i.report.count(Code::Placeholder), 1);
+    assert_eq!(i.report.count(Code::Skipped), 1);
+    assert_eq!(i.report.count(Code::UnresolvedReference), 1);
+    insta::assert_snapshot!("simple_pipeline_yaml", i.files[0].content);
+    insta::assert_json_snapshot!("simple_pipeline_report", i.report);
+}
+
+/// Converted output is already in `smeltd fmt` form.
+#[test]
+fn output_is_formatted() {
+    let i = fixture("simple.ktr");
+    let f = &i.files[0].content;
+    assert_eq!(&smeltd_spec::fmt::format(f).expect("fmt"), f);
+}

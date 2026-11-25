@@ -1,0 +1,114 @@
+//! Converters for pipeline nodes, one function per source step type. Each
+//! reads the step element through [`Ctx`] and fills the node config with
+//! the keys documented by `smeltd describe nodes <id>`.
+
+use serde_json::{Map, Value};
+
+use crate::convert::Ctx;
+use crate::{fields, xml};
+
+/// `dummy`: no settings.
+pub fn dummy(_: &mut Ctx<'_, '_>) {}
+
+/// `generate_records`: the record count and the constant fields.
+pub fn generate_records(c: &mut Ctx<'_, '_>) {
+    match c.whole("limit") {
+        Some(n) => c.set("limit", n),
+        None => {
+            c.set("limit", 10);
+            c.changed("limit", "no record count was set, so 10 is used", None);
+        }
+    }
+    if c.flag("never_ending") {
+        c.dropped(
+            "never_ending",
+            "records are always generated up to the count.",
+        );
+    }
+    let mut out = Vec::new();
+    let mut notes = Vec::new();
+    if let Some(list) = xml::child(c.node, "fields") {
+        for f in xml::children(list, "field") {
+            if let Some(field) = constant_field(f, &mut notes) {
+                out.push(field);
+            }
+        }
+    }
+    for n in notes {
+        c.changed("fields", &n, None);
+    }
+    if !out.is_empty() {
+        c.set("fields", out);
+    }
+}
+
+/// One `{ name, type, value, format }` field of `generate_records`, or
+/// `None` without a name. Problems are added to `notes`.
+fn constant_field(f: roxmltree::Node<'_, '_>, notes: &mut Vec<String>) -> Option<Value> {
+    let name = xml::trimmed(f, "name")?;
+    let mut m = Map::new();
+    m.insert("name".into(), name.into());
+    let raw_type = xml::trimmed(f, "type");
+    match fields::value_type(raw_type) {
+        Some("string") => {}
+        Some(t) => {
+            m.insert("type".into(), t.into());
+        }
+        None => notes.push(format!(
+            "field \"{name}\" has type \"{}\", read as text",
+            raw_type.unwrap_or_default()
+        )),
+    }
+    let value = match xml::text(f, "nullif") {
+        Some(v) => Some(crate::vars::rewrite(v)),
+        None if xml::flag(f, "set_empty_string") => Some(String::new()),
+        None => None,
+    };
+    if let Some(v) = value {
+        m.insert("value".into(), v.into());
+    }
+    let fmt = fields::format(
+        xml::text(f, "format"),
+        xml::text(f, "decimal"),
+        xml::text(f, "group"),
+        notes,
+    );
+    if let Some(fmt) = fmt {
+        m.insert("format".into(), fmt);
+    }
+    Some(Value::Object(m))
+}
+
+/// `write_to_log`: the log level. Header, message, row limit and the field
+/// subset have no counterpart: every field is written.
+pub fn write_to_log(c: &mut Ctx<'_, '_>) {
+    let raw = c.trimmed("loglevel");
+    let level = match raw {
+        None | Some("log_level_basic" | "log_level_minimal") => "info",
+        Some("log_level_error") => "error",
+        Some("log_level_detailed" | "log_level_debug" | "log_level_rowlevel") => "debug",
+        Some(other) => {
+            c.changed(
+                "loglevel",
+                "this level has no counterpart, so \"error\" is used",
+                Some(other),
+            );
+            "error"
+        }
+    };
+    c.set("level", level);
+    if c.trimmed("logmessage").is_some() {
+        c.dropped("logmessage", "the log lines carry no extra message.");
+    }
+    if c.flag("limitRows") {
+        c.dropped("limitRows", "every record is written.");
+    }
+    let picked =
+        xml::child(c.node, "fields").is_some_and(|f| xml::children(f, "field").next().is_some());
+    if picked {
+        c.dropped("fields", "every field of the record is written.");
+    }
+}
+
+#[cfg(test)]
+mod tests;
