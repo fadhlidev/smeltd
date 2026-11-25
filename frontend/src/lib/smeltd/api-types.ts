@@ -436,6 +436,69 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lists the project's notifications with what each last sent. */
+        get: operations["list_notifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sends a notification now about a made-up run, so its settings can be
+         *     tried before saving. Whether it got through is in the answer.
+         */
+        post: operations["test_notification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Reads one notification with its ETag and problems. */
+        get: operations["get_notification"];
+        /**
+         * Creates or replaces a notification. Replacing needs the `If-Match`
+         *     ETag; one that breaks a rule (e.g. a password that isn't
+         *     `${secret:NAME}`) is refused with every problem.
+         */
+        put: operations["save_notification"];
+        post?: never;
+        /**
+         * Deletes a notification (needs the `If-Match` ETag) and what it last
+         *     sent.
+         */
+        delete: operations["delete_notification"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/preview": {
         parameters: {
             query?: never;
@@ -905,6 +968,14 @@ export interface components {
             /** @description Change in the working tree against the index (`added` = untracked). */
             unstaged?: string | null;
         };
+        /** @description Where a notification goes. */
+        Channel: (components["schemas"]["Webhook"] & {
+            /** @enum {string} */
+            type: "webhook";
+        }) | (components["schemas"]["Email"] & {
+            /** @enum {string} */
+            type: "email";
+        });
         /** @description One field of the previewed records. */
         Column: {
             /** @description Field name. */
@@ -1009,6 +1080,19 @@ export interface components {
         };
         /** @description Every problem found in one definition, in the order they were found. */
         Diagnostics: components["schemas"]["Diagnostic"][];
+        /** @description An email. */
+        Email: {
+            /** @description Message text (default a summary of the run). */
+            body?: string | null;
+            /** @description Sender, `Name <address>` or `address`. */
+            from: string;
+            /** @description SMTP server to send through. */
+            server: components["schemas"]["SmtpSettings"];
+            /** @description Subject line (default `[smeltd] <name> <status>`). */
+            subject?: string | null;
+            /** @description Recipients. */
+            to: string[];
+        };
         /** @description One file or folder in the project tree. */
         Entry: {
             /** @description `file` or `folder`. */
@@ -1037,6 +1121,11 @@ export interface components {
             /** @description Environment names, sorted. */
             environments: string[];
         };
+        /**
+         * @description How a run ended, as a notification listens for it.
+         * @enum {string}
+         */
+        Event: "succeeded" | "failed" | "cancelled";
         /** @description Answer of `POST /fields`. A node failing is still a 200 with `error`. */
         FieldsAnswer: {
             error?: components["schemas"]["Diagnostic"] | null;
@@ -1106,6 +1195,19 @@ export interface components {
             /** @description Run started by the last fire that started one. */
             run_id?: string | null;
         };
+        /** @description The last time a notification was sent. */
+        LastSent: {
+            /** @description Why it couldn't be sent, secrets shown as `***`. */
+            error?: string | null;
+            /** @description How that run ended: `succeeded`, `failed` or `cancelled`. */
+            event?: string | null;
+            /** @description Whether the server or service took it. */
+            ok?: boolean | null;
+            /** @description Run it was about. */
+            run_id?: string | null;
+            /** @description When it was sent (RFC 3339 UTC); absent before the first time. */
+            sent_at?: string | null;
+        };
         /** @description Where a problem is. Every part is optional: fill in what is known. */
         Location: {
             /**
@@ -1161,6 +1263,44 @@ export interface components {
             name: string;
             /** @description Switch to it afterwards. */
             switch?: boolean;
+        };
+        /** @description One notification file. */
+        Notification: {
+            /** @description Where it goes. */
+            channel: components["schemas"]["Channel"];
+            /**
+             * @description Whether it is sent; a disabled notification is kept but quiet.
+             * @default true
+             */
+            enabled: boolean;
+            /** @description Run endings it is sent for (default `[failed]`). */
+            on?: components["schemas"]["Event"][];
+            /** @description Only runs of these project files; empty = every run. */
+            paths?: string[];
+            /** @description Only runs these schedules started; empty = any run. */
+            schedules?: string[];
+        };
+        /** @description Answer of `GET /notifications/{name}`. */
+        NotificationDetail: components["schemas"]["NotificationSummary"] & {
+            /** @description ETag of the file; send it as `If-Match` to save or delete. */
+            etag: string;
+            /** @description Every problem, with lines; empty when it can be sent as written. */
+            problems: components["schemas"]["Diagnostics"];
+        };
+        /** @description Answer of `GET /notifications`. */
+        NotificationList: {
+            /** @description Every notification file, by name. */
+            notifications: components["schemas"]["NotificationSummary"][];
+        };
+        /** @description One row of `GET /notifications`. */
+        NotificationSummary: {
+            /** @description What it last sent. */
+            last: components["schemas"]["LastSent"];
+            /** @description Notification name (its file is `notifications/<name>.yaml`). */
+            name: string;
+            notification?: components["schemas"]["Notification"] | null;
+            /** @description The file has no problems. */
+            ok: boolean;
         };
         /**
          * @description What a due fire does while the schedule's previous run still goes.
@@ -1338,6 +1478,13 @@ export interface components {
             /** @description Environment name. */
             name: string;
         };
+        /** @description Answer of `PUT /notifications/{name}`. */
+        SavedNotification: {
+            /** @description ETag of the new file. */
+            etag: string;
+            /** @description Notification name. */
+            name: string;
+        };
         /** @description Answer of `PUT /schedules/{name}`. */
         SavedSchedule: {
             /** @description ETag of the new file. */
@@ -1424,6 +1571,32 @@ export interface components {
          * @enum {string}
          */
         Severity: "error" | "warning";
+        /**
+         * @description How an SMTP connection is secured.
+         * @enum {string}
+         */
+        SmtpSecurity: "starttls" | "tls" | "none";
+        /** @description How to reach and log in to the SMTP server. */
+        SmtpSettings: {
+            /** @description Host name or address. */
+            host: string;
+            /** @description Login password, always `${secret:NAME}`. */
+            password?: string | null;
+            /**
+             * Format: int32
+             * @description Port; default 587 for `starttls`, 465 for `tls`, 25 for `none`.
+             */
+            port?: number | null;
+            /** @description How the connection is secured. */
+            security?: components["schemas"]["SmtpSecurity"];
+            /**
+             * @description Longest each step with the server may take (default 60s).
+             * @example 30s
+             */
+            timeout?: string | null;
+            /** @description Login name; no login without it. */
+            user?: string | null;
+        };
         /** @description Short JSON form of a run, the answer to `POST /runs`. */
         Started: {
             /** @description `"pipeline"` or `"workflow"`. */
@@ -1619,6 +1792,21 @@ export interface components {
             /** @description A saved connection. */
             name?: string | null;
         };
+        /** @description Body of `POST /notifications/test`. */
+        TestNotification: {
+            event?: components["schemas"]["Event"] | null;
+            /** @description Name it is sent as, `${notification.name}` (default `test`). */
+            name?: string | null;
+            /** @description The notification to send, saved or not. */
+            notification: components["schemas"]["Notification"];
+        };
+        /** @description Answer of `POST /notifications/test`. */
+        TestSent: {
+            /** @description Why it couldn't be sent, secrets shown as `***`. */
+            error?: string | null;
+            /** @description Whether the service or mail server took it. */
+            ok: boolean;
+        };
         /** @description When a schedule fires next, as shown in the API. */
         Timing: {
             /** @description The pattern in plain English, e.g. "At 02:00". */
@@ -1657,6 +1845,29 @@ export interface components {
             /** @description Version of the running binary. */
             version: string;
         };
+        /** @description An HTTP POST to a URL. */
+        Webhook: {
+            /** @description JSON body to send instead of `format`, with `${run.*}` filled in. */
+            body?: Record<string, never> | null;
+            /** @description Body shape when `body` isn't given. */
+            format?: components["schemas"]["WebhookFormat"];
+            /** @description Extra request headers; values may use `${secret:NAME}`. */
+            headers?: {
+                [key: string]: string;
+            };
+            /**
+             * @description Longest the request may take (default 10s).
+             * @example 10s
+             */
+            timeout?: string | null;
+            /** @description Where to POST; may be `${secret:NAME}` (chat webhook URLs are keys). */
+            url: string;
+        };
+        /**
+         * @description Shape of a webhook's JSON body when no `body` is given.
+         * @enum {string}
+         */
+        WebhookFormat: "json" | "slack" | "teams" | "text";
         /** @description Answer of a write: where, which ETag (also sent as header) and how big. */
         WrittenFile: {
             /** @description ETag of the new content; send it as `If-Match` with the next change. */
@@ -2415,6 +2626,133 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["CatalogEntry"];
                 };
+            };
+        };
+    };
+    list_notifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationList"];
+                };
+            };
+        };
+    };
+    test_notification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TestNotification"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TestSent"];
+                };
+            };
+        };
+    };
+    get_notification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Notification name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationDetail"];
+                };
+            };
+        };
+    };
+    save_notification: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description ETag from the last read; needed to replace. */
+                "If-Match"?: string | null;
+            };
+            path: {
+                /** @description Notification name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Notification"];
+            };
+        };
+        responses: {
+            /** @description Replaced. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedNotification"];
+                };
+            };
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedNotification"];
+                };
+            };
+        };
+    };
+    delete_notification: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description ETag from the last read. */
+                "If-Match"?: string | null;
+            };
+            path: {
+                /** @description Notification name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

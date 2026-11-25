@@ -35,6 +35,9 @@ utoipa-axum.workspace = true
 utoipa-swagger-ui.workspace = true
 croner = { version = "5.0.0", default-features = false, features = ["jiff", "std"] }
 jiff = { version = "1.0.2", features = ["tzdb-bundle-always"] }
+# Webhook notifications: blocking HTTP client, rustls with ring and the
+# Mozilla roots (the TLS stack the mail task already uses).
+ureq = { workspace = true, features = ["rustls"] }
 
 [dev-dependencies]
 sqlx.workspace = true

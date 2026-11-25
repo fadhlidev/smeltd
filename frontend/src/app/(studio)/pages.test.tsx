@@ -10,10 +10,12 @@ vi.mock("@/features/shell", () => ({
   PageHeader: ({ title }: { title: string }) => <h1>{title}</h1>,
 }));
 vi.mock("@/features/schedules", () => ({ SchedulesPage: () => <p>schedules</p> }));
+vi.mock("@/features/notifications", () => ({ NotificationsPage: () => <p>notifications</p> }));
 vi.mock("@/features/run-history", () => ({ RunsPage: () => <p>runs</p> }));
 vi.mock("@/features/explorer", () => ({ ProjectWorkspace: () => <p>workspace</p> }));
 
 import ConnectionsPage from "@/app/(studio)/connections/page";
+import NotificationsPage from "@/app/(studio)/notifications/page";
 import ProjectsPage from "@/app/(studio)/projects/page";
 import RunsPage from "@/app/(studio)/runs/page";
 import SchedulesPage from "@/app/(studio)/schedules/page";
@@ -23,6 +25,7 @@ describe("Studio area pages", () => {
   it.each([
     [RunsPage, "runs"],
     [SchedulesPage, "schedules"],
+    [NotificationsPage, "notifications"],
     [ConnectionsPage, "/connections:No connections"],
     [SettingsPage, "/settings:Nothing to set yet"],
   ])("renders its section", (Page, text) => {

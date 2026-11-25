@@ -36,6 +36,7 @@ pub const UI_PATH: &str = "/api/docs";
         (name = "secrets", description = "Secret names (values are write-only)."),
         (name = "runs", description = "Runs, previews and their live events."),
         (name = "schedules", description = "Runs started on a cron pattern."),
+        (name = "notifications", description = "Webhooks and emails sent when runs end."),
     )
 )]
 struct ApiDoc;

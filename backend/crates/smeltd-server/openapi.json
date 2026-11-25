@@ -173,6 +173,57 @@
         ],
         "type": "object"
       },
+      "Channel": {
+        "description": "Where a notification goes.",
+        "oneOf": [
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Webhook",
+                "description": "An HTTP POST: Slack, Teams, a WhatsApp gateway or any other service."
+              },
+              {
+                "properties": {
+                  "type": {
+                    "enum": [
+                      "webhook"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              }
+            ],
+            "description": "An HTTP POST: Slack, Teams, a WhatsApp gateway or any other service."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Email",
+                "description": "An email through an SMTP server."
+              },
+              {
+                "properties": {
+                  "type": {
+                    "enum": [
+                      "email"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              }
+            ],
+            "description": "An email through an SMTP server."
+          }
+        ]
+      },
       "Column": {
         "description": "One field of the previewed records.",
         "properties": {
@@ -514,6 +565,47 @@
         },
         "type": "array"
       },
+      "Email": {
+        "additionalProperties": false,
+        "description": "An email.",
+        "properties": {
+          "body": {
+            "description": "Message text (default a summary of the run).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "from": {
+            "description": "Sender, `Name <address>` or `address`.",
+            "type": "string"
+          },
+          "server": {
+            "$ref": "#/components/schemas/SmtpSettings",
+            "description": "SMTP server to send through."
+          },
+          "subject": {
+            "description": "Subject line (default `[smeltd] <name> <status>`).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "to": {
+            "description": "Recipients.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "server",
+          "from",
+          "to"
+        ],
+        "type": "object"
+      },
       "Entry": {
         "description": "One file or folder in the project tree.",
         "properties": {
@@ -586,6 +678,15 @@
           "environments"
         ],
         "type": "object"
+      },
+      "Event": {
+        "description": "How a run ended, as a notification listens for it.",
+        "enum": [
+          "succeeded",
+          "failed",
+          "cancelled"
+        ],
+        "type": "string"
       },
       "FieldsAnswer": {
         "description": "Answer of `POST /fields`. A node failing is still a 200 with `error`.",
@@ -757,6 +858,47 @@
         },
         "type": "object"
       },
+      "LastSent": {
+        "description": "The last time a notification was sent.",
+        "properties": {
+          "error": {
+            "description": "Why it couldn't be sent, secrets shown as `***`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "event": {
+            "description": "How that run ended: `succeeded`, `failed` or `cancelled`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ok": {
+            "description": "Whether the server or service took it.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "run_id": {
+            "description": "Run it was about.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sent_at": {
+            "description": "When it was sent (RFC 3339 UTC); absent before the first time.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "Location": {
         "description": "Where a problem is. Every part is optional: fill in what is known.",
         "properties": {
@@ -891,6 +1033,122 @@
         },
         "required": [
           "name"
+        ],
+        "type": "object"
+      },
+      "Notification": {
+        "additionalProperties": false,
+        "description": "One notification file.",
+        "properties": {
+          "channel": {
+            "$ref": "#/components/schemas/Channel",
+            "description": "Where it goes."
+          },
+          "enabled": {
+            "default": true,
+            "description": "Whether it is sent; a disabled notification is kept but quiet.",
+            "type": "boolean"
+          },
+          "on": {
+            "description": "Run endings it is sent for (default `[failed]`).",
+            "items": {
+              "$ref": "#/components/schemas/Event"
+            },
+            "type": "array"
+          },
+          "paths": {
+            "description": "Only runs of these project files; empty = every run.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "schedules": {
+            "description": "Only runs these schedules started; empty = any run.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "channel"
+        ],
+        "type": "object"
+      },
+      "NotificationDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/NotificationSummary",
+            "description": "Name, notification and what it last sent."
+          },
+          {
+            "properties": {
+              "etag": {
+                "description": "ETag of the file; send it as `If-Match` to save or delete.",
+                "type": "string"
+              },
+              "problems": {
+                "$ref": "#/components/schemas/Diagnostics",
+                "description": "Every problem, with lines; empty when it can be sent as written."
+              }
+            },
+            "required": [
+              "etag",
+              "problems"
+            ],
+            "type": "object"
+          }
+        ],
+        "description": "Answer of `GET /notifications/{name}`."
+      },
+      "NotificationList": {
+        "description": "Answer of `GET /notifications`.",
+        "properties": {
+          "notifications": {
+            "description": "Every notification file, by name.",
+            "items": {
+              "$ref": "#/components/schemas/NotificationSummary"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "notifications"
+        ],
+        "type": "object"
+      },
+      "NotificationSummary": {
+        "description": "One row of `GET /notifications`.",
+        "properties": {
+          "last": {
+            "$ref": "#/components/schemas/LastSent",
+            "description": "What it last sent."
+          },
+          "name": {
+            "description": "Notification name (its file is `notifications/<name>.yaml`).",
+            "type": "string"
+          },
+          "notification": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Notification",
+                "description": "The notification; `null` when the file can't be read."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ok": {
+            "description": "The file has no problems.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "last",
+          "ok"
         ],
         "type": "object"
       },
@@ -1317,6 +1575,24 @@
         ],
         "type": "object"
       },
+      "SavedNotification": {
+        "description": "Answer of `PUT /notifications/{name}`.",
+        "properties": {
+          "etag": {
+            "description": "ETag of the new file.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Notification name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "etag"
+        ],
+        "type": "object"
+      },
       "SavedSchedule": {
         "description": "Answer of `PUT /schedules/{name}`.",
         "properties": {
@@ -1548,6 +1824,64 @@
           "warning"
         ],
         "type": "string"
+      },
+      "SmtpSecurity": {
+        "description": "How an SMTP connection is secured.",
+        "enum": [
+          "starttls",
+          "tls",
+          "none"
+        ],
+        "type": "string"
+      },
+      "SmtpSettings": {
+        "additionalProperties": false,
+        "description": "How to reach and log in to the SMTP server.",
+        "properties": {
+          "host": {
+            "description": "Host name or address.",
+            "type": "string"
+          },
+          "password": {
+            "description": "Login password, always `${secret:NAME}`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "port": {
+            "description": "Port; default 587 for `starttls`, 465 for `tls`, 25 for `none`.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "security": {
+            "$ref": "#/components/schemas/SmtpSecurity",
+            "description": "How the connection is secured."
+          },
+          "timeout": {
+            "description": "Longest each step with the server may take (default 60s).",
+            "example": "30s",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "user": {
+            "description": "Login name; no login without it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "host"
+        ],
+        "type": "object"
       },
       "Started": {
         "description": "Short JSON form of a run, the answer to `POST /runs`.",
@@ -1995,6 +2329,58 @@
         ],
         "description": "Body of `POST /connections/test`: a saved connection or a draft."
       },
+      "TestNotification": {
+        "additionalProperties": false,
+        "description": "Body of `POST /notifications/test`.",
+        "properties": {
+          "event": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Event",
+                "description": "How the made-up run ended (default `failed`)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "description": "Name it is sent as, `${notification.name}` (default `test`).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "notification": {
+            "$ref": "#/components/schemas/Notification",
+            "description": "The notification to send, saved or not."
+          }
+        },
+        "required": [
+          "notification"
+        ],
+        "type": "object"
+      },
+      "TestSent": {
+        "description": "Answer of `POST /notifications/test`.",
+        "properties": {
+          "error": {
+            "description": "Why it couldn't be sent, secrets shown as `***`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ok": {
+            "description": "Whether the service or mail server took it.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "type": "object"
+      },
       "Timing": {
         "description": "When a schedule fires next, as shown in the API.",
         "properties": {
@@ -2093,6 +2479,59 @@
           "version"
         ],
         "type": "object"
+      },
+      "Webhook": {
+        "additionalProperties": false,
+        "description": "An HTTP POST to a URL.",
+        "properties": {
+          "body": {
+            "description": "JSON body to send instead of `format`, with `${run.*}` filled in.",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "format": {
+            "$ref": "#/components/schemas/WebhookFormat",
+            "description": "Body shape when `body` isn't given."
+          },
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Extra request headers; values may use `${secret:NAME}`.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "timeout": {
+            "description": "Longest the request may take (default 10s).",
+            "example": "10s",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "url": {
+            "description": "Where to POST; may be `${secret:NAME}` (chat webhook URLs are keys).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "type": "object"
+      },
+      "WebhookFormat": {
+        "description": "Shape of a webhook's JSON body when no `body` is given.",
+        "enum": [
+          "json",
+          "slack",
+          "teams",
+          "text"
+        ],
+        "type": "string"
       },
       "WrittenFile": {
         "description": "Answer of a write: where, which ETag (also sent as header) and how big.",
@@ -3211,6 +3650,184 @@
         ]
       }
     },
+    "/api/v1/notifications": {
+      "get": {
+        "operationId": "list_notifications",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationList"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Lists the project's notifications with what each last sent.",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/api/v1/notifications/test": {
+      "post": {
+        "operationId": "test_notification",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TestNotification"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestSent"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Sends a notification now about a made-up run, so its settings can be\ntried before saving. Whether it got through is in the answer.",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/api/v1/notifications/{name}": {
+      "delete": {
+        "operationId": "delete_notification",
+        "parameters": [
+          {
+            "description": "Notification name.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "ETag from the last read.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted."
+          }
+        },
+        "summary": "Deletes a notification (needs the `If-Match` ETag) and what it last\nsent.",
+        "tags": [
+          "notifications"
+        ]
+      },
+      "get": {
+        "operationId": "get_notification",
+        "parameters": [
+          {
+            "description": "Notification name.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationDetail"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Reads one notification with its ETag and problems.",
+        "tags": [
+          "notifications"
+        ]
+      },
+      "put": {
+        "operationId": "save_notification",
+        "parameters": [
+          {
+            "description": "Notification name.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "ETag from the last read; needed to replace.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Notification"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedNotification"
+                }
+              }
+            },
+            "description": "Replaced."
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedNotification"
+                }
+              }
+            },
+            "description": "Created."
+          }
+        },
+        "summary": "Creates or replaces a notification. Replacing needs the `If-Match`\nETag; one that breaks a rule (e.g. a password that isn't\n`${secret:NAME}`) is refused with every problem.",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
     "/api/v1/preview": {
       "post": {
         "description": "# Errors\nThose of `POST /runs` before running (400/404/422/500), 422 when the\ndefinition is a workflow or the node or port doesn't exist.",
@@ -4083,6 +4700,10 @@
     {
       "description": "Runs started on a cron pattern.",
       "name": "schedules"
+    },
+    {
+      "description": "Webhooks and emails sent when runs end.",
+      "name": "notifications"
     }
   ]
 }

@@ -14,7 +14,8 @@
 //! upgrades files written in older formats. [`project`] reads the
 //! project file `smeltd.yaml`. [`timing`] reads the `timeout` and `retry`
 //! keys of workflow tasks. [`document`] reads other small project YAML
-//! files into a typed value with lines; [`schedule`] reads schedule files.
+//! files into a typed value with lines; [`schedule`] reads schedule files
+//! and [`notification`] notification files.
 
 pub mod connection;
 pub mod document;
@@ -23,6 +24,7 @@ pub mod fmt;
 mod graph;
 pub mod load;
 pub mod model;
+pub mod notification;
 pub mod params;
 pub mod project;
 pub mod schedule;

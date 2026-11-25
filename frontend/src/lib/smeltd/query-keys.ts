@@ -23,6 +23,9 @@ export const smeltdKeys = {
   schedule: (name: string) => [...smeltdKeys.schedules(), "detail", name] as const,
   /** When a pattern fires, by everything the preview asked. */
   schedulePreview: (request: object) => [...smeltdKeys.schedules(), "preview", request] as const,
+  notifications: () => [...smeltdKeys.all, "notifications"] as const,
+  /** One notification as `GET /notifications/{name}` answers it. */
+  notification: (name: string) => [...smeltdKeys.notifications(), "detail", name] as const,
   runs: () => [...smeltdKeys.all, "runs"] as const,
   /** One run as `GET /runs/{id}` answers it. */
   run: (id: string) => [...smeltdKeys.runs(), "detail", id] as const,

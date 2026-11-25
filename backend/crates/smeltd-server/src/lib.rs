@@ -19,6 +19,7 @@ pub mod error;
 pub mod files;
 pub mod git;
 pub mod names;
+pub mod notifications;
 pub mod openapi;
 pub mod project;
 pub mod runs;
@@ -117,6 +118,7 @@ fn api(
             };
             connections::routes(state.clone())
                 .merge(schedules::routes(state.clone()))
+                .merge(notifications::routes(state.clone()))
                 .merge(runs::routes(state))
         });
     openapi::base().nest("/api/v1", api)
@@ -135,7 +137,11 @@ pub async fn serve(cfg: ServerConfig) -> smeltd_core::Result<()> {
     let listener = tokio::net::TcpListener::bind(cfg.bind).await?;
     tracing::info!(addr = %cfg.bind, project = %project.dir.display(), "smeltd API listening");
     let history = runs::History::new(&project.dir);
-    let runs = runs::Runs::with_history(history, cfg.retention)?.with_limits(cfg.limits);
+    let notifier =
+        notifications::Notifier::new(project.dir.clone(), Arc::clone(&files), cfg.secrets.clone());
+    let runs = runs::Runs::with_history(history, cfg.retention)?
+        .with_limits(cfg.limits)
+        .with_on_finish(notifier.hook());
     let runs = Arc::new(runs);
     let stop = tokio_util::sync::CancellationToken::new();
     let scheduler = cfg.scheduler.then(|| {
@@ -157,6 +163,8 @@ pub async fn serve(cfg: ServerConfig) -> smeltd_core::Result<()> {
         let _ = task.await;
     }
     runs.stop_all().await;
+    // Runs cancelled just now still tell their notifications.
+    notifier.wait().await;
     Ok(served?)
 }
 

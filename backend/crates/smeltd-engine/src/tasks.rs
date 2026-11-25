@@ -22,7 +22,7 @@ pub use database::{
     TableExists, TableExistsConfig,
 };
 pub use files_exist::{FileExists, FileExistsConfig, FilesExist, FilesExistConfig};
-pub use mail::{Mail, MailConfig, Security, SmtpServer};
+pub use mail::{Mail, MailConfig, Security, SmtpServer, send_mail};
 pub use run_pipeline::{RunPipeline, RunPipelineConfig};
 pub use run_workflow::{RunWorkflow, RunWorkflowConfig};
 pub use set_variables::{SetVariables, SetVariablesConfig, Variable};

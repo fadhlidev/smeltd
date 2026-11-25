@@ -171,6 +171,21 @@ fn now() -> String {
     chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
 }
 
+/// Called with every run that ends, after it is stored: run
+/// notifications hang here. It must return quickly (start its own task).
+pub type OnFinish = Arc<dyn Fn(&view::Detail) + Send + Sync>;
+
+/// An [`OnFinish`] that can sit in a `#[derive(Debug)]` struct.
+#[derive(Clone)]
+struct Hook(OnFinish);
+
+impl std::fmt::Debug for Hook {
+    /// Functions have nothing to show.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OnFinish")
+    }
+}
+
 /// Every run started by this server, by id.
 #[derive(Debug, Default)]
 pub struct Runs {
@@ -192,6 +207,8 @@ pub struct Runs {
     queue_max: usize,
     /// Runs waiting for a slot now.
     waiting: Arc<AtomicUsize>,
+    /// Told about every run that ends.
+    on_finish: Option<Hook>,
 }
 
 /// Short JSON form of a run, the answer to `POST /runs`.
@@ -245,6 +262,13 @@ impl Runs {
         self
     }
 
+    /// Calls `hook` with every run that ends (see [`OnFinish`]).
+    #[must_use]
+    pub fn with_on_finish(mut self, hook: OnFinish) -> Self {
+        self.on_finish = Some(Hook(hook));
+        self
+    }
+
     /// The run history, if runs are stored.
     pub fn history(&self) -> Option<&History> {
         self.history.as_ref()
@@ -286,6 +310,9 @@ impl Runs {
     /// runs from memory beyond [`MEMORY_KEEP`] (they stay in the history).
     fn finished(&self, run: &Run) {
         let detail = view::detail(run);
+        if let Some(Hook(hook)) = &self.on_finish {
+            hook(&detail);
+        }
         if let Some(h) = &self.history {
             if let Err(e) = h.finish(&run.id, &detail) {
                 tracing::warn!(run_id = %run.id, error = %e, "can't store the run");

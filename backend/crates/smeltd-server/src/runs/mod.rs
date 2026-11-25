@@ -63,7 +63,9 @@ pub use logs::{RunLogs, layer as log_layer};
 pub use pause::Paused;
 pub(crate) use preview::preview as preview_node;
 pub use preview::{Column, PreviewAnswer, PreviewBody};
-pub use registry::{Found, Limits, MEMORY_KEEP, Outcome, QueueFull, Run, RunState, Runs, Started};
+pub use registry::{
+    Found, Limits, MEMORY_KEEP, OnFinish, Outcome, QueueFull, Run, RunState, Runs, Started,
+};
 pub(crate) use request::context as run_context;
 pub(crate) use request::prepare as prepare_run;
 pub use request::{RunMeta, RunRequest};

@@ -17,7 +17,7 @@ test.describe("Studio shell", () => {
   /** Every sidebar entry leads to its page and its heading. */
   test("navigates with the sidebar", async ({ page }) => {
     await page.goto("/projects");
-    for (const label of ["Runs", "Schedules", "Connections", "Settings", "Projects"]) {
+    for (const label of ["Runs", "Schedules", "Notifications", "Connections", "Settings", "Projects"]) {
       await page.getByRole("link", { name: label }).click();
       await expect(page.getByRole("heading", { level: 1, name: label })).toBeVisible();
     }

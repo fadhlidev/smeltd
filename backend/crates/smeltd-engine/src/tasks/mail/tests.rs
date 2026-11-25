@@ -200,6 +200,28 @@ async fn starttls_is_required() {
     std::fs::remove_dir_all(&dir).expect("clean");
 }
 
+/// `send_mail` sends one mail outside a run and refuses one with nobody
+/// to receive it.
+#[tokio::test]
+async fn sends_outside_a_run() {
+    let (host, smtp, _) = mailpit();
+    let tag = format!("smeltd-{}-{}", std::process::id(), line!());
+    let mut c: MailConfig = serde_json::from_value(json!({
+        "server": {"host": host, "port": smtp, "security": "none"},
+        "from": "etl@example.com", "to": ["ops@example.com"],
+        "subject": tag, "body": "direct"
+    }))
+    .expect("shape");
+    send_mail(&c).await.expect("sent");
+    assert_eq!(
+        received(&tag)["Text"].as_str().map(str::trim),
+        Some("direct")
+    );
+    c.to.clear();
+    let e = send_mail(&c).await.expect_err("nobody");
+    assert!(e.summary.contains("at least one recipient"), "{e:?}");
+}
+
 /// Runs a workflow whose tasks are `start` (`s`) and `rest`: more tasks,
 /// `]`, then the `edges:` line.
 async fn run_def(dir: &std::path::Path, rest: &str) -> crate::RunReport {

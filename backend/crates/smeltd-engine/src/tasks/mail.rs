@@ -174,6 +174,22 @@ impl TaskSpec for Mail {
     }
 }
 
+/// Sends the mail `c` describes once, outside any run, the way the task
+/// does: the server's run notifications use it. `attachments` and
+/// `attach_previous_files` are ignored.
+///
+/// # Errors
+/// What [`Mail`]'s build refuses (no recipient, a bad address, half a
+/// login, ...), or the server can't be reached or refuses the mail.
+pub async fn send_mail(c: &MailConfig) -> Result<(), Diagnostic> {
+    if c.to.is_empty() && c.cc.is_empty() && c.bcc.is_empty() {
+        return Err(Diagnostic::error(
+            "Give at least one recipient in \"to\", \"cc\" or \"bcc\".",
+        ));
+    }
+    send::Prepared::new(c)?.send(&[]).await
+}
+
 /// Runnable [`Mail`].
 struct Running {
     /// Transport and message headers.
