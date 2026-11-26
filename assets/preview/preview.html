@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>smeltd — Brand &amp; Icon Preview</title>
+  <link rel="icon" type="image/svg+xml" href="../icons/favicon.svg" />
+  <link rel="icon" type="image/png" sizes="32x32" href="../icons/favicon-32x32.png" />
+  <style>
+    :root {
+      --bg: #f4f4f5;
+      --card: #ffffff;
+      --dark: #1c1917;
+      --border: #e4e4e7;
+      --muted: #64748b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 40px 28px 64px;
+      font-family: "Adwaita Sans", Inter, system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--dark);
+    }
+    .wrap { max-width: 1180px; margin: 0 auto; }
+    h1 { font-size: 24px; font-weight: 600; margin: 0 0 6px; letter-spacing: -0.02em; }
+    p.sub { margin: 0 0 28px; color: var(--muted); font-size: 14px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 20px; margin-bottom: 20px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 20px; margin-bottom: 20px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .card.dark { background: var(--dark); border-color: #292524; color: #e7e5e4; }
+    .card.black { background: #000000; border-color: #262626; color: #d4d4d4; }
+    .stage { display: flex; align-items: center; justify-content: center; min-height: 150px; }
+    .stage img { max-width: 100%; height: auto; display: block; }
+    .label { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; }
+    .card.dark .label, .card.black .label { color: #a8a29e; }
+    .favicon-row { display: flex; align-items: center; justify-content: center; gap: 24px; min-height: 150px; flex-wrap: wrap; }
+    .size-chip { display: flex; flex-direction: column; align-items: center; gap: 8px; font-size: 11px; color: var(--muted); }
+    .swatches { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+    .swatch { border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: #fff; }
+    .swatch-color { height: 64px; }
+    .swatch-meta { padding: 10px 12px; font-size: 12px; }
+    .swatch-meta b { display: block; margin-bottom: 2px; }
+    .swatch-meta code { color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>smeltd — Visual Brand Sheet</h1>
+    <p class="sub">Vector-first brand assets: primary horizontal logos, symbol marks, squircle app icon, monogram, monochrome, and OG social card.</p>
+
+    <div class="grid-2">
+      <div class="card">
+        <div class="stage"><img src="../svg/logo/smeltd-logo-light-transparent.svg" alt="smeltd light logo" width="440" /></div>
+        <div class="label"><span>Primary Logo — Light</span><code>svg/logo/smeltd-logo-light.svg</code></div>
+      </div>
+      <div class="card dark">
+        <div class="stage"><img src="../svg/logo/smeltd-logo-dark-transparent.svg" alt="smeltd dark logo" width="440" /></div>
+        <div class="label"><span>Primary Logo — Dark</span><code>svg/logo/smeltd-logo-dark.svg</code></div>
+      </div>
+    </div>
+
+    <div class="grid-3">
+      <div class="card">
+        <div class="stage"><img src="../svg/symbol/smeltd-symbol-light-transparent.svg" alt="Symbol light" width="128" /></div>
+        <div class="label"><span>Symbol — Light</span><code>smeltd-symbol-light.svg</code></div>
+      </div>
+      <div class="card dark">
+        <div class="stage"><img src="../svg/symbol/smeltd-symbol-dark-transparent.svg" alt="Symbol dark" width="128" /></div>
+        <div class="label"><span>Symbol — Dark</span><code>smeltd-symbol-dark.svg</code></div>
+      </div>
+      <div class="card">
+        <div class="stage"><img src="../icons/icon-512.png" alt="App icon" width="128" /></div>
+        <div class="label"><span>App Icon (Squircle, 3 colors)</span><code>smeltd-app-icon.svg</code></div>
+      </div>
+    </div>
+
+    <div class="grid-3">
+      <div class="card">
+        <div class="favicon-row">
+          <div class="size-chip"><img src="../icons/favicon-48x48.png" width="48" height="48" alt="48px" /><span>48×48</span></div>
+          <div class="size-chip"><img src="../icons/favicon-32x32.png" width="32" height="32" alt="32px" /><span>32×32</span></div>
+          <div class="size-chip"><img src="../icons/favicon-16x16.png" width="16" height="16" alt="16px" /><span>16×16</span></div>
+        </div>
+        <div class="label"><span>Actual-size Favicon Strip</span><code>icons/favicon.ico</code></div>
+      </div>
+      <div class="card">
+        <div class="stage" style="gap: 28px;">
+          <img src="../svg/monogram/smeltd-monogram-badge.svg" alt="Monogram badge" width="112" />
+          <img src="../svg/monogram/smeltd-monogram.svg" alt="Monogram" width="96" />
+        </div>
+        <div class="label"><span>Monogram "s" (Badge &amp; Mark)</span><code>smeltd-monogram-badge.svg</code></div>
+      </div>
+      <div class="card">
+        <div class="stage" style="gap: 24px;">
+          <img src="../icons/apple-touch-icon.png" alt="Apple touch 180" width="96" style="border-radius: 20px;" />
+          <img src="../icons/icon-maskable-512.png" alt="Maskable 512" width="96" style="border-radius: 50%;" />
+        </div>
+        <div class="label"><span>Apple Touch (180) &amp; Maskable (512)</span><code>icons/</code></div>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <div class="stage"><img src="../svg/symbol/smeltd-symbol-mono-black-transparent.svg" alt="Monochrome black" width="140" /></div>
+        <div class="label"><span>Monochrome — Black on White</span><code>smeltd-symbol-mono-black.svg</code></div>
+      </div>
+      <div class="card black">
+        <div class="stage"><img src="../svg/symbol/smeltd-symbol-mono-white-transparent.svg" alt="Monochrome white" width="140" /></div>
+        <div class="label"><span>Monochrome — White on Black</span><code>smeltd-symbol-mono-white.svg</code></div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom: 20px;">
+      <div class="stage"><img src="../social/og-image.png" alt="OG image 1200x630" style="border-radius: 10px; max-width: 780px;" /></div>
+      <div class="label"><span>Social Open Graph Image (1200×630)</span><code>social/og-image.png</code></div>
+    </div>
+
+    <div class="swatches">
+      <div class="swatch"><div class="swatch-color" style="background:#F97316"></div><div class="swatch-meta"><b>Molten Orange</b><code>#F97316</code></div></div>
+      <div class="swatch"><div class="swatch-color" style="background:#F59E0B"></div><div class="swatch-meta"><b>Molten Amber</b><code>#F59E0B</code></div></div>
+      <div class="swatch"><div class="swatch-color" style="background:#1C1917"></div><div class="swatch-meta"><b>Charcoal / Dark Steel</b><code>#1C1917</code></div></div>
+      <div class="swatch"><div class="swatch-color" style="background:#334155"></div><div class="swatch-meta"><b>Slate</b><code>#334155</code></div></div>
+      <div class="swatch"><div class="swatch-color" style="background:#E2E8F0"></div><div class="swatch-meta"><b>Light Steel (Dark Mode)</b><code>#E2E8F0</code></div></div>
+    </div>
+  </div>
+</body>
+</html>

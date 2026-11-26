@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+<defs>
+<linearGradient id="badgeMonoGrad" gradientUnits="userSpaceOnUse" x1="22" y1="16" x2="78" y2="86">
+  <stop offset="0%" stop-color="#F97316"/>
+  <stop offset="100%" stop-color="#F59E0B"/>
+</linearGradient>
+</defs>
+<path d="M 140.0,0 L 372.0,0 C 464.0,0 512.0,48.0 512.0,140.0 L 512.0,372.0 C 512.0,464.0 464.0,512.0 372.0,512.0 L 140.0,512.0 C 48.0,512.0 0,464.0 0,372.0 L 0,140.0 C 0,48.0 48.0,0 140.0,0 Z" fill="#1C1917"/>
+<g transform="translate(71.68, 71.68) scale(3.6864)">
+<path d="M 73,24 C 56,11 26,18 26,35 C 26,45 38,47 50,50 C 62,53 74,55 74,65 C 74,82 44,89 27,76" fill="none" stroke="url(#badgeMonoGrad)" stroke-width="11.5" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="73" cy="24" r="10.8" fill="url(#badgeMonoGrad)"/>
+<circle cx="27" cy="76" r="10.8" fill="url(#badgeMonoGrad)"/>
+</g>
+</svg>
