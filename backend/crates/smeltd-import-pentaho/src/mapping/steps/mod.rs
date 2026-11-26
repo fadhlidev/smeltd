@@ -10,6 +10,7 @@ use crate::{fields, xml};
 mod compute;
 mod condition;
 mod context;
+mod join;
 mod keys;
 mod route;
 mod shape;
@@ -19,6 +20,7 @@ pub use compute::{calculator, group_by, memory_group_by};
 pub use context::{
     data_grid, from_result, get_system_info, get_variables, set_variables, to_result,
 };
+pub use join::{merge_join, stream_lookup};
 pub use keys::{sort, unique_rows_hash, unique_rows_sorted};
 pub use route::{abort_pipeline, append_streams, filter_records, switch};
 pub use shape::{add_constants, add_sequence, concat_fields, select_values, split_fields};

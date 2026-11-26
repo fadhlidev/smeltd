@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<transformation>
+  <info>
+    <name>Join demo</name>
+  </info>
+  <order>
+    <hop><from>Orders</from><to>Sort orders</to><enabled>Y</enabled></hop>
+    <hop><from>Customers</from><to>Sort customers</to><enabled>Y</enabled></hop>
+    <hop><from>Sort orders</from><to>Join</to><enabled>Y</enabled></hop>
+    <hop><from>Sort customers</from><to>Join</to><enabled>Y</enabled></hop>
+    <hop><from>Join</from><to>Region</to><enabled>Y</enabled></hop>
+    <hop><from>Regions</from><to>Region</to><enabled>Y</enabled></hop>
+  </order>
+  <step>
+    <name>Orders</name>
+    <type>DataGrid</type>
+    <fields>
+      <field><name>order_id</name><type>Integer</type></field>
+      <field><name>cust</name><type>Integer</type></field>
+    </fields>
+    <data>
+      <line><item>1</item><item>10</item></line>
+      <line><item>2</item><item>20</item></line>
+    </data>
+  </step>
+  <step>
+    <name>Customers</name>
+    <type>DataGrid</type>
+    <fields>
+      <field><name>id</name><type>Integer</type></field>
+      <field><name>region_code</name><type>String</type></field>
+    </fields>
+    <data>
+      <line><item>10</item><item>EU</item></line>
+    </data>
+  </step>
+  <step>
+    <name>Sort orders</name>
+    <type>SortRows</type>
+    <fields><field><name>cust</name><ascending>Y</ascending></field></fields>
+  </step>
+  <step>
+    <name>Sort customers</name>
+    <type>SortRows</type>
+    <fields><field><name>id</name><ascending>Y</ascending></field></fields>
+  </step>
+  <step>
+    <name>Join</name>
+    <type>MergeJoin</type>
+    <join_type>LEFT OUTER</join_type>
+    <step1>Sort orders</step1>
+    <step2>Sort customers</step2>
+    <keys_1><key>cust</key></keys_1>
+    <keys_2><key>id</key></keys_2>
+  </step>
+  <step>
+    <name>Regions</name>
+    <type>DataGrid</type>
+    <fields>
+      <field><name>code</name><type>String</type></field>
+      <field><name>label</name><type>String</type></field>
+    </fields>
+    <data>
+      <line><item>EU</item><item>Europe</item></line>
+    </data>
+  </step>
+  <step>
+    <name>Region</name>
+    <type>StreamLookup</type>
+    <from>Regions</from>
+    <lookup>
+      <key><name>region_code</name><field>code</field></key>
+      <value><name>label</name><rename>region</rename><default/><type>String</type></value>
+    </lookup>
+  </step>
+</transformation>

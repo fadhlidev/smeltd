@@ -1,0 +1,85 @@
+---
+source: crates/smeltd-import-pentaho/tests/import.rs
+expression: i.report
+---
+[
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "join.ktr",
+    "step": "Orders",
+    "id": "orders",
+    "message": "Converted.",
+    "detail": "DataGrid"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "join.ktr",
+    "step": "Customers",
+    "id": "customers",
+    "message": "Converted.",
+    "detail": "DataGrid"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "join.ktr",
+    "step": "Sort orders",
+    "id": "sort_orders",
+    "message": "Converted.",
+    "detail": "SortRows"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "join.ktr",
+    "step": "Sort customers",
+    "id": "sort_customers",
+    "message": "Converted.",
+    "detail": "SortRows"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "join.ktr",
+    "step": "Join",
+    "id": "join",
+    "message": "Converted.",
+    "detail": "MergeJoin"
+  },
+  {
+    "level": "warning",
+    "code": "changed_setting",
+    "source": "join.ktr",
+    "step": "Join",
+    "id": "join",
+    "message": "Setting \"keys_1\" was changed: both inputs must be sorted with null keys last, and a right field named like a left one needs right_prefix"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "join.ktr",
+    "step": "Regions",
+    "id": "regions",
+    "message": "Converted.",
+    "detail": "DataGrid"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "join.ktr",
+    "step": "Region",
+    "id": "region",
+    "message": "Converted.",
+    "detail": "StreamLookup"
+  },
+  {
+    "level": "warning",
+    "code": "changed_setting",
+    "source": "join.ktr",
+    "step": "Region",
+    "id": "region",
+    "message": "Setting \"lookup\" was changed: when lookup records share a key the first one wins, not the last"
+  }
+]

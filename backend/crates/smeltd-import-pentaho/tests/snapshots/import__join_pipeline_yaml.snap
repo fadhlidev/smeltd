@@ -1,0 +1,80 @@
+---
+source: crates/smeltd-import-pentaho/tests/import.rs
+expression: "i.files[0].content"
+---
+apiVersion: smeltd/v1
+kind: Pipeline
+name: Join demo
+tags:
+  - imported
+nodes:
+  - id: orders
+    type: data_grid
+    fields:
+      - name: order_id
+        type: integer
+      - name: cust
+        type: integer
+    rows:
+      - - "1"
+        - "10"
+      - - "2"
+        - "20"
+  - id: customers
+    type: data_grid
+    fields:
+      - name: id
+        type: integer
+      - name: region_code
+    rows:
+      - - "10"
+        - EU
+  - id: sort_orders
+    type: sort
+    fields:
+      - name: cust
+        nulls: first
+  - id: sort_customers
+    type: sort
+    fields:
+      - name: id
+        nulls: first
+  - id: join
+    type: merge_join
+    join: left
+    left_keys:
+      - cust
+    right_keys:
+      - id
+  - id: regions
+    type: data_grid
+    fields:
+      - name: code
+      - name: label
+    rows:
+      - - EU
+        - Europe
+  - id: region
+    type: stream_lookup
+    keys:
+      - lookup: code
+        name: region_code
+    values:
+      - field: label
+        name: region
+links:
+  - from: orders
+    to: sort_orders
+  - from: customers
+    to: sort_customers
+  - from: sort_orders
+    to: join
+    input: left
+  - from: sort_customers
+    to: join
+    input: right
+  - from: join
+    to: region
+  - from: regions
+    to: region
+    input: lookup

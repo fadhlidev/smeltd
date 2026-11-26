@@ -83,3 +83,14 @@ fn compute_pipeline() {
     insta::assert_snapshot!("compute_pipeline_yaml", i.files[0].content);
     insta::assert_json_snapshot!("compute_pipeline_report", i.report);
 }
+
+/// Merge joins and stream lookups take their inputs from the named steps
+/// and pass the engine's full check.
+#[test]
+fn join_pipeline() {
+    let i = fixture("join.ktr");
+    assert_valid(&i);
+    assert_eq!(i.report.count(Code::Placeholder), 0, "{:?}", i.report);
+    insta::assert_snapshot!("join_pipeline_yaml", i.files[0].content);
+    insta::assert_json_snapshot!("join_pipeline_report", i.report);
+}
