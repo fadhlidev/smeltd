@@ -12,6 +12,7 @@
     "test": "vitest run --coverage",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
+    "brand:sync": "bun scripts/brand-sync.ts",
     "gen:api": "openapi-typescript ../backend/crates/smeltd-server/openapi.json -o src/lib/smeltd/api-types.ts",
     "check:api": "openapi-typescript ../backend/crates/smeltd-server/openapi.json -o src/lib/smeltd/api-types.ts --check"
   },
