@@ -1,0 +1,50 @@
+---
+source: crates/smeltd-import-pentaho/tests/import.rs
+expression: i.report
+---
+[
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "compute.ktr",
+    "step": "Orders",
+    "id": "orders",
+    "message": "Converted.",
+    "detail": "DataGrid"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "compute.ktr",
+    "step": "Totals",
+    "id": "totals",
+    "message": "Converted.",
+    "detail": "Calculator"
+  },
+  {
+    "level": "warning",
+    "code": "changed_setting",
+    "source": "compute.ktr",
+    "step": "Totals",
+    "id": "totals",
+    "message": "Setting \"value_type\" was changed: each result keeps the type its operation gives"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "compute.ktr",
+    "step": "By customer",
+    "id": "by_customer",
+    "message": "Converted.",
+    "detail": "GroupBy"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "compute.ktr",
+    "step": "Overall",
+    "id": "overall",
+    "message": "Converted.",
+    "detail": "MemoryGroupBy"
+  }
+]

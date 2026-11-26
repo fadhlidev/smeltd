@@ -1,0 +1,66 @@
+---
+source: crates/smeltd-import-pentaho/tests/import.rs
+expression: "i.files[0].content"
+---
+apiVersion: smeltd/v1
+kind: Pipeline
+name: Compute demo
+tags:
+  - imported
+nodes:
+  - id: orders
+    type: data_grid
+    fields:
+      - name: customer
+      - name: price
+        type: number
+      - name: qty
+        type: integer
+    rows:
+      - - a
+        - "2.5"
+        - "4"
+      - - a
+        - "1.25"
+        - "2"
+      - - b
+        - "10"
+        - "1"
+  - id: totals
+    type: calculator
+    fields:
+      - a: price
+        b: qty
+        name: total
+        op: mul
+      - a: total
+        digits: 0
+        name: rounded
+        op: round
+  - id: by_customer
+    type: group_by
+    aggregates:
+      - field: total
+        name: sum_total
+        op: sum
+      - name: lines
+        op: count_rows
+    group:
+      - customer
+  - id: overall
+    type: memory_group_by
+    aggregates:
+      - field: price
+        name: avg_price
+        op: average
+      - field: customer
+        name: names
+        op: concat
+        separator: ;
+links:
+  - from: orders
+    to: totals
+  - from: totals
+    to: by_customer
+  - from: totals
+    to: overall

@@ -72,3 +72,14 @@ fn context_pipeline() {
     insta::assert_snapshot!("context_pipeline_yaml", i.files[0].content);
     insta::assert_json_snapshot!("context_pipeline_report", i.report);
 }
+
+/// Calculations and both grouping nodes convert without placeholders and
+/// pass the engine's full check.
+#[test]
+fn compute_pipeline() {
+    let i = fixture("compute.ktr");
+    assert_valid(&i);
+    assert_eq!(i.report.count(Code::Placeholder), 0, "{:?}", i.report);
+    insta::assert_snapshot!("compute_pipeline_yaml", i.files[0].content);
+    insta::assert_json_snapshot!("compute_pipeline_report", i.report);
+}

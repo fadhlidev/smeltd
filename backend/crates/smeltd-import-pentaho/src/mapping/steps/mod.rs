@@ -7,6 +7,7 @@ use serde_json::{Map, Value};
 use crate::convert::Ctx;
 use crate::{fields, xml};
 
+mod compute;
 mod condition;
 mod context;
 mod keys;
@@ -14,6 +15,7 @@ mod route;
 mod shape;
 mod text;
 
+pub use compute::{calculator, group_by, memory_group_by};
 pub use context::{
     data_grid, from_result, get_system_info, get_variables, set_variables, to_result,
 };

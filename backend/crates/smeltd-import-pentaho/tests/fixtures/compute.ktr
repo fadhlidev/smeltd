@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<transformation>
+  <info>
+    <name>Compute demo</name>
+  </info>
+  <order>
+    <hop><from>Orders</from><to>Totals</to><enabled>Y</enabled></hop>
+    <hop><from>Totals</from><to>By customer</to><enabled>Y</enabled></hop>
+    <hop><from>Totals</from><to>Overall</to><enabled>Y</enabled></hop>
+  </order>
+  <step>
+    <name>Orders</name>
+    <type>DataGrid</type>
+    <fields>
+      <field><name>customer</name><type>String</type></field>
+      <field><name>price</name><type>Number</type></field>
+      <field><name>qty</name><type>Integer</type></field>
+    </fields>
+    <data>
+      <line><item>a</item><item>2.5</item><item>4</item></line>
+      <line><item>a</item><item>1.25</item><item>2</item></line>
+      <line><item>b</item><item>10</item><item>1</item></line>
+    </data>
+  </step>
+  <step>
+    <name>Totals</name>
+    <type>Calculator</type>
+    <distribute>N</distribute>
+    <calculation>
+      <field_name>total</field_name><calc_type>MULTIPLY</calc_type><field_a>price</field_a><field_b>qty</field_b>
+      <value_type>Number</value_type><remove>N</remove>
+    </calculation>
+    <calculation>
+      <field_name>rounded</field_name><calc_type>ROUND_STD_1</calc_type><field_a>total</field_a>
+      <value_type>None</value_type><remove>N</remove>
+    </calculation>
+  </step>
+  <step>
+    <name>By customer</name>
+    <type>GroupBy</type>
+    <give_back_row>N</give_back_row>
+    <all_rows>N</all_rows>
+    <group><field><name>customer</name></field></group>
+    <fields>
+      <field><aggregate>sum_total</aggregate><subject>total</subject><type>SUM</type></field>
+      <field><aggregate>lines</aggregate><subject>qty</subject><type>COUNT_ANY</type></field>
+    </fields>
+  </step>
+  <step>
+    <name>Overall</name>
+    <type>MemoryGroupBy</type>
+    <give_back_row>N</give_back_row>
+    <fields>
+      <field><aggregate>avg_price</aggregate><subject>price</subject><type>AVERAGE</type></field>
+      <field><aggregate>names</aggregate><subject>customer</subject><type>CONCAT_STRING</type><valuefield>;</valuefield></field>
+    </fields>
+  </step>
+</transformation>

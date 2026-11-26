@@ -46,11 +46,15 @@ pub(super) const NODES: &[MappingEntry] = &[
     planned("update", &["Update"], "1"),
     planned("execute_sql_script", &["ExecSQL"], "1"),
     planned("formula", &["Formula"], "1"),
-    planned("group_by", &["GroupBy"], "1"),
-    planned("memory_group_by", &["MemoryGroupBy"], "1"),
+    supported("group_by", &["GroupBy"], steps::group_by),
+    supported(
+        "memory_group_by",
+        &["MemoryGroupBy"],
+        steps::memory_group_by,
+    ),
     supported("add_constants", &["Constant"], steps::add_constants),
     supported("add_sequence", &["Sequence"], steps::add_sequence),
-    planned("calculator", &["Calculator"], "1"),
+    supported("calculator", &["Calculator"], steps::calculator),
     supported("concat_fields", &["ConcatFields"], steps::concat_fields),
     supported(
         "replace_in_string",
