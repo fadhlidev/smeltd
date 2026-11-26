@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { type FormEvent, useState } from "react";
 
+import { BrandLogo } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -46,6 +47,7 @@ export function SignInPage() {
   return (
     <main className="flex min-h-svh items-center justify-center p-4">
       <div className="w-full max-w-sm space-y-6 rounded-lg border bg-card p-6 text-card-foreground">
+        <BrandLogo height={40} alt="" className="mx-auto" />
         <div className="space-y-1">
           <h1 className="text-xl font-semibold">Sign in to Smeltd Studio</h1>
           {me.data?.enabled && me.data.user ? (

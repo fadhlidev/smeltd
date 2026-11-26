@@ -39,6 +39,17 @@ describe("StudioShell", () => {
     expect(screen.getByRole("button", { name: "Theme" })).toBeInTheDocument();
   });
 
+  it("links the brand symbol and product name home", () => {
+    renderWithUi(
+      <StudioShell>
+        <p>page body</p>
+      </StudioShell>,
+    );
+    const home = screen.getByRole("link", { name: "Smeltd Studio" });
+    expect(home).toHaveAttribute("href", "/projects");
+    expect(home.querySelectorAll("img")).toHaveLength(2);
+  });
+
   it("keeps only the theme menu in the footer when no footer is given", () => {
     const { container } = renderWithUi(
       <StudioShell>

@@ -43,6 +43,14 @@ describe("SignInPage", () => {
     expect(body).toEqual({ user: "ana", password: "pw" });
   });
 
+  it("shows the brand logo above the title", () => {
+    const { container } = renderWithQuery(<SignInPage />);
+    const title = screen.getByRole("heading", { name: "Sign in to Smeltd Studio" });
+    const logo = container.querySelector("img");
+    expect(logo).not.toBeNull();
+    expect(logo?.compareDocumentPosition(title)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
   it("says a wrong login plainly and lets the user retry", async () => {
     server.use(http.post("/api/session", () => HttpResponse.json({ error: { code: "x", message: "m" } }, { status: 401 })));
     renderWithQuery(<SignInPage />);
