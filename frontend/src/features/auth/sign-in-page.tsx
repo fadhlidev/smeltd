@@ -49,7 +49,7 @@ export function SignInPage() {
       <div className="w-full max-w-sm space-y-6 rounded-lg border bg-card p-6 text-card-foreground">
         <BrandLogo height={40} alt="" className="mx-auto" />
         <div className="space-y-1">
-          <h1 className="text-xl font-semibold">Sign in to Smeltd Studio</h1>
+          <h1 className="text-xl font-semibold">Sign in to smeltd Studio</h1>
           {me.data?.enabled && me.data.user ? (
             <p className="text-sm text-muted-foreground">Signed in as {me.data.user}; sign in again to switch.</p>
           ) : null}

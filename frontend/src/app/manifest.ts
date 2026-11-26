@@ -9,8 +9,8 @@ export const BRAND_SURFACE = "#1C1917";
  */
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Smeltd Studio",
-    short_name: "Smeltd",
+    name: "smeltd Studio",
+    short_name: "smeltd",
     description: "Design, run, and monitor smeltd pipelines and workflows",
     start_url: "/projects",
     display: "standalone",

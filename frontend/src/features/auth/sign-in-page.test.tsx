@@ -45,7 +45,7 @@ describe("SignInPage", () => {
 
   it("shows the brand logo above the title", () => {
     const { container } = renderWithQuery(<SignInPage />);
-    const title = screen.getByRole("heading", { name: "Sign in to Smeltd Studio" });
+    const title = screen.getByRole("heading", { name: "Sign in to smeltd Studio" });
     const logo = container.querySelector("img");
     expect(logo).not.toBeNull();
     expect(logo?.compareDocumentPosition(title)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);

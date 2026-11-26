@@ -34,10 +34,10 @@ export function AppSidebar({ footer }: { footer?: ReactNode }) {
       <SidebarHeader>
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton asChild size="lg" tooltip="Smeltd Studio">
+            <SidebarMenuButton asChild size="lg" tooltip="smeltd Studio">
               <Link href="/projects">
                 <BrandSymbol size={32} alt="" className="size-8 shrink-0" />
-                <span className="font-semibold">Smeltd Studio</span>
+                <span className="font-semibold">smeltd Studio</span>
               </Link>
             </SidebarMenuButton>
           </SidebarMenuItem>

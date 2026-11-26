@@ -15,7 +15,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Smeltd Studio",
+  title: "smeltd Studio",
   description: "Design, run, and monitor smeltd pipelines and workflows",
   twitter: { card: "summary_large_image" },
 };

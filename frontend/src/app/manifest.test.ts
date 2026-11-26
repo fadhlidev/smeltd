@@ -8,7 +8,7 @@ import manifest, { BRAND_SURFACE } from "./manifest";
 describe("manifest", () => {
   it("names the app and opens on projects", () => {
     const m = manifest();
-    expect(m.name).toBe("Smeltd Studio");
+    expect(m.name).toBe("smeltd Studio");
     expect(m.start_url).toBe("/projects");
     expect(m.theme_color).toBe(BRAND_SURFACE);
     expect(m.background_color).toBe(BRAND_SURFACE);

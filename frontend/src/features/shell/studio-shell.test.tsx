@@ -45,7 +45,7 @@ describe("StudioShell", () => {
         <p>page body</p>
       </StudioShell>,
     );
-    const home = screen.getByRole("link", { name: "Smeltd Studio" });
+    const home = screen.getByRole("link", { name: "smeltd Studio" });
     expect(home).toHaveAttribute("href", "/projects");
     expect(home.querySelectorAll("img")).toHaveLength(2);
   });
