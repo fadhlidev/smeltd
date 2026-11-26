@@ -10,6 +10,7 @@
 //! Source vocabulary stays inside this crate; everything it outputs uses
 //! Smeltd's own.
 
+mod batch;
 mod connections;
 mod convert;
 mod error;
@@ -18,17 +19,21 @@ mod ids;
 pub mod mapping;
 mod output;
 mod params;
+mod paths;
 mod pipeline;
 mod report;
+mod upload;
 mod vars;
 mod workflow;
 mod xml;
 
 use smeltd_spec::model::Definition;
 
+pub use batch::import;
 pub use error::ImportError;
 pub use output::{FileKind, OutputFile};
 pub use report::{Code, Entry, Level, Report};
+pub use upload::{Limits, Source};
 
 /// Everything one import produced.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
@@ -71,45 +76,80 @@ impl SourceKind {
 /// single steps go to the report instead.
 pub fn import_file(name: &str, bytes: &[u8]) -> Result<Import, ImportError> {
     let source = name.replace('\\', "/");
-    let kind = SourceKind::of(&source).ok_or_else(|| ImportError::UnknownKind {
-        file: source.clone(),
+    convert_one(&source, bytes)?.finish()
+}
+
+/// One source file converted, its definition not yet written as YAML so
+/// a batch can still point its references at the other files.
+#[derive(Debug)]
+pub(crate) struct Converted {
+    /// Output path of the definition.
+    pub path: String,
+    /// Source path, forward slashes.
+    pub source: String,
+    /// The definition.
+    pub definition: Definition,
+    /// Connection files it declares.
+    pub connections: Vec<OutputFile>,
+    /// What happened.
+    pub report: Report,
+}
+
+impl Converted {
+    /// The files and the report, the definition written as YAML.
+    ///
+    /// # Errors
+    /// [`ImportError::Write`] when the definition can't be written.
+    pub(crate) fn finish(self) -> Result<Import, ImportError> {
+        let kind = match self.definition {
+            Definition::Pipeline(_) => FileKind::Pipeline,
+            Definition::Workflow(_) => FileKind::Workflow,
+        };
+        let content = output::to_yaml(&self.source, &self.definition)?;
+        let mut files = vec![OutputFile {
+            path: self.path,
+            kind,
+            source: self.source,
+            content,
+        }];
+        files.extend(self.connections);
+        Ok(Import {
+            files,
+            report: self.report,
+        })
+    }
+}
+
+/// Reads and converts the source `source` (forward slashes) holding
+/// `bytes`.
+///
+/// # Errors
+/// See [`import_file`].
+pub(crate) fn convert_one(source: &str, bytes: &[u8]) -> Result<Converted, ImportError> {
+    let kind = SourceKind::of(source).ok_or_else(|| ImportError::UnknownKind {
+        file: source.to_owned(),
     })?;
-    let text = xml::decode(&source, bytes)?;
-    let doc = xml::parse(&source, &text)?;
-    let (dir, stem) = split(&source);
-    let (definition, mut report, kind, ext) = match kind {
+    let text = xml::decode(source, bytes)?;
+    let doc = xml::parse(source, &text)?;
+    let (dir, stem) = split(source);
+    let (definition, mut report, ext) = match kind {
         SourceKind::Pipeline => {
-            let (p, report) = pipeline::convert(&source, &doc, stem)?;
-            (
-                Definition::Pipeline(p),
-                report,
-                FileKind::Pipeline,
-                "pipeline",
-            )
+            let (p, report) = pipeline::convert(source, &doc, stem)?;
+            (Definition::Pipeline(p), report, "pipeline")
         }
         SourceKind::Workflow => {
-            let (w, report) = workflow::convert(&source, &doc, stem)?;
-            (
-                Definition::Workflow(w),
-                report,
-                FileKind::Workflow,
-                "workflow",
-            )
+            let (w, report) = workflow::convert(source, &doc, stem)?;
+            (Definition::Workflow(w), report, "workflow")
         }
     };
-    let content = output::to_yaml(&source, &definition)?;
-    let mut files = vec![OutputFile {
+    let connections = connections::convert(source, doc.root_element(), &mut report);
+    Ok(Converted {
         path: format!("{dir}{}.{ext}.yaml", ids::slug(stem)),
-        kind,
-        source: source.clone(),
-        content,
-    }];
-    files.extend(connections::convert(
-        &source,
-        doc.root_element(),
-        &mut report,
-    ));
-    Ok(Import { files, report })
+        source: source.to_owned(),
+        definition,
+        connections,
+        report,
+    })
 }
 
 /// `(folder with trailing slash or "", file stem)` of a forward-slash path.

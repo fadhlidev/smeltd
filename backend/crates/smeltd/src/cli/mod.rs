@@ -320,14 +320,17 @@ pub enum Command {
         #[command(flatten)]
         values: ValueArgs,
     },
-    /// Convert a .ktr (pipeline) file into a Smeltd definition file and
-    /// print what changed. Steps with no counterpart become `dummy`
+    /// Convert .ktr (pipeline) and .kjb (workflow) files into Smeltd
+    /// definition files and print what changed. Takes files, ZIP archives,
+    /// repository .xml exports and folders (searched for .ktr/.kjb). Tasks
+    /// that run another file point at its converted file when it is part
+    /// of the import. Steps with no counterpart become `dummy`
     /// placeholders. Exit 2 when something needs a look.
     #[cfg(feature = "import")]
     Import {
-        /// File to convert.
-        #[arg(value_name = "FILE")]
-        input: PathBuf,
+        /// Files, archives, exports or folders to convert.
+        #[arg(value_name = "PATH", required = true)]
+        inputs: Vec<PathBuf>,
         /// Folder the converted files go to.
         #[arg(long, default_value = ".", value_name = "DIR")]
         out: PathBuf,
@@ -340,6 +343,22 @@ pub enum Command {
         /// Print the files and the report as JSON.
         #[arg(long)]
         json: bool,
+        /// Most definition files one import may hold (archives unpacked).
+        #[arg(
+            long,
+            env = "SMELTD_IMPORT_MAX_FILES",
+            default_value_t = 2_000,
+            value_name = "N"
+        )]
+        max_files: usize,
+        /// Most bytes one import may read (archives unpacked).
+        #[arg(
+            long,
+            env = "SMELTD_IMPORT_MAX_BYTES",
+            default_value_t = 268_435_456,
+            value_name = "BYTES"
+        )]
+        max_bytes: u64,
     },
     /// Create a new project folder: `smeltd.yaml`, `pipelines/`,
     /// `workflows/`, `connections/` and `env/`, with a runnable example.

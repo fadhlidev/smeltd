@@ -43,6 +43,38 @@ pub enum ImportError {
         /// Root element found.
         found: String,
     },
+    /// A path inside the upload that could land outside the output folder.
+    #[error(
+        "{file} holds the path \"{path}\", which leaves the import folder. Only relative paths without \"..\" can be imported."
+    )]
+    UnsafePath {
+        /// Upload (or archive) it came from.
+        file: String,
+        /// The offending path.
+        path: String,
+    },
+    /// The upload is bigger than the import limits allow.
+    #[error("{file} is too big to import: {what}. Split the upload or raise the limit.")]
+    TooBig {
+        /// Upload (or archive entry) that crossed the limit.
+        file: String,
+        /// Which limit, in plain words.
+        what: String,
+    },
+    /// A ZIP archive that can't be read.
+    #[error("{file} can't be read as a ZIP archive.")]
+    Archive {
+        /// Archive name.
+        file: String,
+        /// Reader message.
+        detail: String,
+    },
+    /// Nothing in the upload can be imported.
+    #[error("{file} holds no .ktr, .kjb or repository .xml file to import.")]
+    Empty {
+        /// Upload name.
+        file: String,
+    },
     /// A converted definition could not be written as YAML.
     #[error("{file} could not be written as YAML.")]
     Write {
@@ -59,8 +91,28 @@ impl ImportError {
         match self {
             Self::Encoding { detail, .. }
             | Self::Xml { detail, .. }
+            | Self::Archive { detail, .. }
             | Self::Write { detail, .. } => Some(detail),
-            Self::UnknownKind { .. } | Self::WrongRoot { .. } => None,
+            Self::UnknownKind { .. }
+            | Self::WrongRoot { .. }
+            | Self::UnsafePath { .. }
+            | Self::TooBig { .. }
+            | Self::Empty { .. } => None,
+        }
+    }
+
+    /// The file the error is about, as named in the upload.
+    pub fn file(&self) -> &str {
+        match self {
+            Self::UnknownKind { file }
+            | Self::Encoding { file, .. }
+            | Self::Xml { file, .. }
+            | Self::WrongRoot { file, .. }
+            | Self::UnsafePath { file, .. }
+            | Self::TooBig { file, .. }
+            | Self::Archive { file, .. }
+            | Self::Empty { file }
+            | Self::Write { file, .. } => file,
         }
     }
 }
@@ -102,5 +154,54 @@ mod tests {
             detail: "d".into(),
         };
         assert_eq!(e.detail(), Some("d"));
+        assert_eq!(e.file(), "a");
+    }
+
+    /// Upload-level errors: paths, limits, archives, empty uploads.
+    #[test]
+    fn upload_errors() {
+        let e = ImportError::UnsafePath {
+            file: "u.zip".into(),
+            path: "../x.ktr".into(),
+        };
+        assert!(e.to_string().contains("\"../x.ktr\""), "{e}");
+        assert_eq!((e.detail(), e.file()), (None, "u.zip"));
+        let e = ImportError::TooBig {
+            file: "u.zip".into(),
+            what: "more than 2 files".into(),
+        };
+        assert_eq!(
+            e.to_string(),
+            "u.zip is too big to import: more than 2 files. Split the upload or raise the limit."
+        );
+        assert_eq!(e.detail(), None);
+        let e = ImportError::Archive {
+            file: "u.zip".into(),
+            detail: "bad".into(),
+        };
+        assert_eq!(e.detail(), Some("bad"));
+        let e = ImportError::Empty { file: "u".into() };
+        assert!(e.to_string().starts_with("u holds no"));
+        assert_eq!((e.detail(), e.file()), (None, "u"));
+        for e in [
+            ImportError::UnknownKind { file: "k".into() },
+            ImportError::Xml {
+                file: "k".into(),
+                line: 1,
+                column: 1,
+                detail: String::new(),
+            },
+            ImportError::WrongRoot {
+                file: "k".into(),
+                expected: "x",
+                found: "y".into(),
+            },
+            ImportError::Write {
+                file: "k".into(),
+                detail: String::new(),
+            },
+        ] {
+            assert_eq!(e.file(), "k");
+        }
     }
 }

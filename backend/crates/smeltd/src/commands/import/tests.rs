@@ -29,11 +29,13 @@ fn setup(tag: &str, name: &str, src: &str) -> (PathBuf, PathBuf) {
 /// `import` command for `input` into `out`.
 fn cmd(input: PathBuf, out: PathBuf, dry_run: bool, overwrite: bool, json: bool) -> Command {
     Command::Import {
-        input,
+        inputs: vec![input],
         out,
         dry_run,
         overwrite,
         json,
+        max_files: 2_000,
+        max_bytes: 1 << 28,
     }
 }
 
@@ -122,4 +124,68 @@ fn entry_lines() {
         String::from_utf8(out).expect("utf8"),
         "error: m\n  --> a.ktr\ninfo: n\n  --> a.ktr (step \"s\")\n"
     );
+}
+
+/// Folders, archives and several inputs import together; references
+/// between them resolve.
+#[tokio::test]
+async fn folders_and_archives() {
+    let (dir, _) = setup("many", "skip.txt", "x");
+    let src = dir.join("src");
+    std::fs::create_dir_all(src.join("etl")).expect("dir");
+    std::fs::create_dir_all(src.join(".hidden")).expect("dir");
+    std::fs::write(src.join("etl/Clean.ktr"), CLEAN).expect("write");
+    std::fs::write(src.join(".hidden/x.ktr"), CLEAN).expect("write");
+    std::fs::write(src.join("notes.txt"), "x").expect("write");
+    let job = "<job><name>Main</name><entries>\
+        <entry><name>Start</name><type>SPECIAL</type><start>Y</start></entry>\
+        <entry><name>p</name><type>TRANS</type><filename>Clean.ktr</filename></entry>\
+        </entries><hops><hop><from>Start</from><to>p</to><enabled>Y</enabled>\
+        <unconditional>Y</unconditional></hop></hops></job>";
+    std::fs::write(src.join("main.kjb"), job).expect("write");
+    let out = dir.join("out");
+    let (r, stdout, _) = capture(cmd(src.clone(), out.clone(), false, false, false)).await;
+    assert_eq!(exit::code(&r), 0, "{r:?}\n{stdout}");
+    let main = std::fs::read_to_string(out.join("main.workflow.yaml")).expect("main");
+    assert!(main.contains("pipeline: etl/clean.pipeline.yaml"), "{main}");
+    assert!(out.join("etl/clean.pipeline.yaml").exists());
+    assert!(!out.join(".hidden").exists());
+
+    let empty = dir.join("empty");
+    std::fs::create_dir_all(&empty).expect("dir");
+    let (r, _, _) = capture(cmd(empty, out.clone(), true, false, false)).await;
+    assert_eq!(exit::code(&r), 1);
+    assert!(format!("{:#}", r.expect_err("empty")).contains("No .ktr or .kjb files"));
+}
+
+/// The byte limit stops reading before a file is loaded.
+#[tokio::test]
+async fn byte_limit() {
+    let (dir, file) = setup("limit", "c.ktr", CLEAN);
+    let c = Command::Import {
+        inputs: vec![file],
+        out: dir.join("out"),
+        dry_run: true,
+        overwrite: false,
+        json: false,
+        max_files: 10,
+        max_bytes: 10,
+    };
+    let (r, _, _) = capture(c).await;
+    assert_eq!(exit::code(&r), 1);
+    assert!(format!("{:#}", r.expect_err("big")).contains("too big to import"));
+}
+
+/// Connection files are checked as connections, not as definitions.
+#[tokio::test]
+async fn checks_connections() {
+    let src = "<transformation><connection><name>db</name><type>POSTGRESQL</type>\
+        <server>h</server><database>d</database><username>u</username>\
+        <password>Encrypted 2be98afc86aa7f2e4cb79ce10df90acde</password></connection>\
+        <step><name>a</name><type>Dummy</type></step></transformation>";
+    let (dir, file) = setup("conn", "c.ktr", src);
+    let (r, stdout, stderr) = capture(cmd(file, dir.join("out"), true, false, false)).await;
+    assert!(stdout.contains("connections/db.yaml"), "{stdout}");
+    assert!(!stderr.contains("error"), "{stderr}");
+    assert_eq!(exit::code(&r), 2, "{r:?}");
 }

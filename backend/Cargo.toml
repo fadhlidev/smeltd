@@ -161,6 +161,7 @@ similar = "3.2.1"
 # formula node's expressions become an AST translated to SQL.
 formualizer-parse = { version = "4.2.0", default-features = false }
 # Read-only XML tree for the one-way importer; no DTDs, so no entity expansion.
+zip = { version = "9.8.2", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 roxmltree = { version = "0.21.2", default-features = false, features = ["std", "positions"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }

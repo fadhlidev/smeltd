@@ -86,18 +86,24 @@ pub async fn dispatch(
         Command::Init { dir } => init::init(&dir, out),
         #[cfg(feature = "import")]
         Command::Import {
-            input,
+            inputs,
             out: out_dir,
             dry_run,
             overwrite,
             json,
+            max_files,
+            max_bytes,
         } => import::import(
             &import::Options {
-                input: &input,
+                inputs: &inputs,
                 out_dir: &out_dir,
                 dry_run,
                 overwrite,
                 json,
+                limits: smeltd_import_pentaho::Limits {
+                    max_files,
+                    max_bytes,
+                },
             },
             out,
             err,
