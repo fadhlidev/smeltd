@@ -8,6 +8,8 @@
  * palette) calls and jsdom doesn't implement; layout never happens in jsdom, so
  * doing nothing is the faithful answer. Async queries wait up to 5 s (see
  * `configure` below) so a busy machine doesn't fail a correct test.
+ * jsdom's `Blob` has no `stream()`, which Node's fetch reads file parts of
+ * a multipart form with (uploads would hang); it is added from `arrayBuffer()`.
  */
 import "@testing-library/jest-dom/vitest";
 
@@ -50,3 +52,18 @@ Element.prototype.scrollIntoView ??= () => {};
 // jsdom does no layout; the code editor measures text ranges, so give them empty boxes.
 Range.prototype.getClientRects ??= () => ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] }) as unknown as DOMRectList;
 Range.prototype.getBoundingClientRect ??= () => new DOMRect();
+
+// Node's fetch reads `FormData` file parts with `stream()`, which jsdom's Blob lacks.
+/** The blob's whole content as a one-chunk stream. */
+function blobStream(this: Blob): ReadableStream<Uint8Array<ArrayBuffer>> {
+  /** Reads the blob's bytes. */
+  const read = () => this.arrayBuffer();
+  return new ReadableStream<Uint8Array<ArrayBuffer>>({
+    /** Hands over the whole content as one chunk. */
+    async start(controller) {
+      controller.enqueue(new Uint8Array(await read()));
+      controller.close();
+    },
+  });
+}
+Blob.prototype.stream ??= blobStream;

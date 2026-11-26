@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { FilePlus, FolderTree, Search } from "lucide-react";
+import { FilePlus, FileUp, FolderTree, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -9,6 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Can } from "@/features/auth";
+import { ImportDialog } from "@/features/import";
 import { errorMessage } from "@/lib/smeltd/http";
 
 import { fileTreeQuery } from "./api";
@@ -30,6 +32,7 @@ export function Explorer() {
   const [query, setQuery] = useState("");
   const [newIn, setNewIn] = useState<string | null>(null);
   const [toDelete, setToDelete] = useState<TreeNode | null>(null);
+  const [importing, setImporting] = useState(false);
   const { active, open } = useTabsStore();
   const actions = useFileActions();
   const nodes = useMemo(() => buildTree(data ?? []), [data]);
@@ -61,6 +64,11 @@ export function Explorer() {
         <Button variant="ghost" size="icon-sm" aria-label="New file" onClick={() => setNewIn(ROOT_ID)}>
           <FilePlus />
         </Button>
+        <Can need="editor">
+          <Button variant="ghost" size="icon-sm" aria-label="Import" title="Import" onClick={() => setImporting(true)}>
+            <FileUp />
+          </Button>
+        </Can>
       </div>
       <div className="min-h-0 flex-1 overflow-auto">
         {isPending ? (
@@ -91,6 +99,14 @@ export function Explorer() {
         folder={newIn}
         onClose={() => setNewIn(null)}
         onCreate={(path) => actions.create.mutate(path, { onSuccess: () => setNewIn(null) })}
+      />
+      <ImportDialog
+        open={importing}
+        onClose={() => setImporting(false)}
+        onImported={(path) => {
+          setImporting(false);
+          open(path);
+        }}
       />
       <DeleteDialog
         node={toDelete}

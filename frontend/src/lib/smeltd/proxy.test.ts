@@ -6,6 +6,7 @@ import {
   hasDotSegment,
   pickForwardHeaders,
   pickRelayHeaders,
+  proxyTimeout,
   proxyToBackend,
   unreachableResponse,
 } from "@/lib/smeltd/proxy";
@@ -23,6 +24,13 @@ describe("buildTargetUrl", () => {
 
   it("handles an empty path", () => {
     expect(buildTargetUrl("http://b", [], "").href).toBe("http://b/api/v1/");
+  });
+});
+
+describe("proxyTimeout", () => {
+  it("gives imports longer than other requests", () => {
+    expect(proxyTimeout(["import", "preview"])).toBeGreaterThan(proxyTimeout(["files"]));
+    expect(proxyTimeout([])).toBe(proxyTimeout(["files"]));
   });
 });
 

@@ -3,6 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { serveCatalog } from "@/features/canvas/test-utils";
+import { PIPELINE_FILE, serveApply, servePreview, upload } from "@/features/import/test-utils";
 import { API, server, startMswServer } from "@/test/msw";
 
 import { Explorer } from "./explorer";
@@ -136,5 +138,27 @@ describe("Explorer: new file", () => {
     await user.click(screen.getByRole("button", { name: "Actions for pipelines" }));
     await user.click(screen.getByRole("menuitem", { name: "New file here" }));
     expect(screen.getByRole("textbox", { name: "File path" })).toHaveValue("pipelines/");
+  });
+});
+
+describe("Explorer: import", () => {
+  it("imports into the project, then opens the first definition", async () => {
+    const user = userEvent.setup();
+    serveCatalog();
+    servePreview({ files: [PIPELINE_FILE], report: [] });
+    serveApply();
+    await renderExplorer();
+    await user.click(screen.getByRole("button", { name: "Import" }));
+    const dialog = screen.getByRole("dialog", { name: "Import" });
+    await user.upload(within(dialog).getByLabelText("Files to import"), upload("load.ktr"));
+    await user.click(await within(dialog).findByRole("button", { name: "Import 1" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(useTabsStore.getState().active).toBe("load.pipeline.yaml");
+  });
+
+  it("is not offered to viewers", async () => {
+    server.use(http.get(`${API}/auth/me`, () => HttpResponse.json({ enabled: true, user: "v", role: "viewer" })));
+    await renderExplorer();
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Import" })).toBeNull());
   });
 });

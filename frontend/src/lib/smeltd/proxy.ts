@@ -28,6 +28,14 @@ export const RELAYED_HEADERS = ["etag"] as const;
 /** Upper bound for one proxied request; long runs report progress via WebSocket instead. */
 const PROXY_TIMEOUT_MS = 30_000;
 
+/** Upper bound for an import: converting a big upload takes longer, and the server bounds it itself. */
+const IMPORT_TIMEOUT_MS = 120_000;
+
+/** How long a proxied request to `path` may take: imports get longer than the rest. */
+export function proxyTimeout(path: readonly string[]): number {
+  return path[0] === "import" ? IMPORT_TIMEOUT_MS : PROXY_TIMEOUT_MS;
+}
+
 /**
  * True if any segment is `.` or `..`. `encodeURIComponent` leaves those unchanged and
  * URL parsing would collapse them, letting a request escape the `/api/v1` prefix.
@@ -104,7 +112,7 @@ export async function proxyToBackend(req: Request, path: readonly string[], sess
       method: req.method,
       headers: backendHeaders(req.headers, session),
       body: hasBody ? await req.arrayBuffer() : undefined,
-      signal: AbortSignal.timeout(PROXY_TIMEOUT_MS),
+      signal: AbortSignal.timeout(proxyTimeout(path)),
     });
     return new Response(res.body, { status: res.status, headers: pickRelayHeaders(res.headers) });
   } catch {

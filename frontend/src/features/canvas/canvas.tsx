@@ -62,6 +62,8 @@ const NO_BREAKPOINTS: ReadonlyMap<string, string> = new Map();
  * `problems` (the engine's, by step id) are badged on their steps, and
  * `metrics` (of the file's last run, by step id) shown under them, and
  * `breakpoints` (conditions in words, by step id) marked on them.
+ * `readOnly` shows the graph to look at only: pan and zoom, nothing moves,
+ * links, deletes or reacts to the editing hotkeys.
  */
 export function Canvas({
   store,
@@ -69,12 +71,14 @@ export function Canvas({
   problems = NO_PROBLEMS,
   metrics = NO_METRICS,
   breakpoints = NO_BREAKPOINTS,
+  readOnly = false,
 }: {
   store: CanvasStore;
   label: string;
   problems?: ReadonlyMap<string, StepProblems>;
   metrics?: ReadonlyMap<string, StepMetrics>;
   breakpoints?: ReadonlyMap<string, string>;
+  readOnly?: boolean;
 }) {
   const { graph, ...view } = useStore(
     store,
@@ -99,6 +103,7 @@ export function Canvas({
 
   const hotkeys = useHotkeys<HTMLDivElement>(CANVAS_HOTKEYS, (_, key) => runHotkey(store, key.keys?.[0], !!key.shift), {
     preventDefault: true,
+    enabled: !readOnly,
   });
   /** Keeps both the hotkey scope and our own handle on the canvas box. */
   const setBox = useCallback(
@@ -117,6 +122,7 @@ export function Canvas({
     );
   /** Places a step type dropped from the palette where it was dropped. */
   const onDrop = (e: DragEvent) => {
+    if (readOnly) return;
     const type = e.dataTransfer.getData(STEP_MIME);
     if (!type) return;
     e.preventDefault();
@@ -136,7 +142,7 @@ export function Canvas({
         if (!e.currentTarget.contains(document.activeElement)) e.currentTarget.focus({ preventScroll: true });
       }}
       onDragOver={(e) => {
-        if (!e.dataTransfer.types.includes(STEP_MIME)) return;
+        if (readOnly || !e.dataTransfer.types.includes(STEP_MIME)) return;
         e.preventDefault();
         e.dataTransfer.dropEffect = "copy";
       }}
@@ -151,7 +157,10 @@ export function Canvas({
         onConnect={(c: Connection) => store.getState().link(connectionToLink(store.getState().graph.kind, c))}
         isValidConnection={(c) => linkProblem(store.getState().graph, connectionToLink(store.getState().graph.kind, c)) === null}
         onDelete={onDelete}
-        deleteKeyCode={["Backspace", "Delete"]}
+        deleteKeyCode={readOnly ? null : ["Backspace", "Delete"]}
+        nodesDraggable={!readOnly}
+        nodesConnectable={!readOnly}
+        elementsSelectable={!readOnly}
         fitView
         proOptions={{ hideAttribution: true }}
       >
