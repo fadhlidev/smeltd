@@ -10,7 +10,7 @@ pub(super) const NODES: &[MappingEntry] = &[
     supported("dummy", &["Dummy"], steps::dummy),
     supported("filter_records", &["FilterRows"], steps::filter_records),
     supported("switch", &["SwitchCase"], steps::switch),
-    planned("csv_file_input", &["CsvInput"], "1"),
+    supported("csv_file_input", &["CsvInput"], steps::csv_file_input),
     supported("data_grid", &["DataGrid"], steps::data_grid),
     supported(
         "generate_records",
@@ -18,13 +18,13 @@ pub(super) const NODES: &[MappingEntry] = &[
         steps::generate_records,
     ),
     supported("get_system_info", &["SystemInfo"], steps::get_system_info),
-    planned("json_input", &["JsonInput"], "1"),
-    planned("excel_input", &["ExcelInput"], "1"),
+    supported("json_input", &["JsonInput"], steps::json_input),
+    supported("excel_input", &["ExcelInput"], steps::excel_input),
     planned("table_input", &["TableInput"], "1"),
-    planned(
+    supported(
         "text_file_input",
         &["OldTextFileInput", "TextFileInput"],
-        "1",
+        steps::text_file_input,
     ),
     supported("to_result", &["RowsToResult"], steps::to_result),
     supported("get_variables", &["GetVariable"], steps::get_variables),
@@ -35,13 +35,17 @@ pub(super) const NODES: &[MappingEntry] = &[
     supported("stream_lookup", &["StreamLookup"], steps::stream_lookup),
     planned("delete", &["Delete"], "1"),
     planned("upsert", &["InsertUpdate"], "1"),
-    planned("json_output", &["JsonOutput"], "1"),
-    planned("excel_output", &["TypeExitExcelWriterStep"], "1"),
+    supported("json_output", &["JsonOutput"], steps::json_output),
+    supported(
+        "excel_output",
+        &["TypeExitExcelWriterStep"],
+        steps::excel_output,
+    ),
     planned("table_output", &["TableOutput"], "1"),
-    planned(
+    supported(
         "text_file_output",
         &["TextFileOutput", "TextFileOutputLegacy"],
-        "1",
+        steps::text_file_output,
     ),
     planned("update", &["Update"], "1"),
     planned("execute_sql_script", &["ExecSQL"], "1"),

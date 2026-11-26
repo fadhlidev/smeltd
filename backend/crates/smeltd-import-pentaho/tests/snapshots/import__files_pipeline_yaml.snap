@@ -1,0 +1,115 @@
+---
+source: crates/smeltd-import-pentaho/tests/import.rs
+expression: "i.files[0].content"
+---
+apiVersion: smeltd/v1
+kind: Pipeline
+name: File demo
+tags:
+  - imported
+nodes:
+  - id: customers
+    type: csv_file_input
+    delimiter: ;
+    fields:
+      - name: id
+        type: integer
+      - format:
+          mask: "%Y/%m/%d"
+        name: born
+        type: date
+      - format:
+          decimal: ","
+          grouping: "."
+        name: amount
+        scale: 2
+        type: big_number
+    file: files/customers.txt
+    header: true
+    quote: "\""
+  - id: orders
+    type: text_file_input
+    compression: gzip
+    encoding: windows-1252
+    fields:
+      - name: id
+        type: integer
+        width: 6
+      - name: name
+        width: 20
+    file: in/orders-*.txt
+    file_name_field: source
+    format: fixed
+    header: true
+  - id: events
+    type: json_input
+    fields:
+      - name: id
+        path: $.events[*].id
+        type: integer
+      - format:
+          mask: "%Y-%m-%d %H:%M:%S"
+        name: at
+        path: $.events[*].at
+        type: timestamp
+    file: files/events.json
+  - id: sales
+    type: excel_input
+    fields:
+      - name: region
+      - name: amount
+        type: number
+    file: in/sales.xlsx
+    file_name_field: source
+    header: true
+    sheets:
+      - Q1
+      - Q2
+    skip_rows: 2
+  - id: save_text
+    type: text_file_output
+    delimiter: ;
+    encoding: UTF-8
+    fields:
+      - name: id
+      - format:
+          mask: "%d.%m.%Y"
+        name: born
+      - format:
+          decimal: ","
+          grouping: "."
+          mask: "#,##0.00"
+        name: amount
+    file: out/customers.csv
+    header: true
+    line_end: crlf
+    "null": "?"
+    quote: "\""
+    quote_all: true
+  - id: save_json
+    type: json_output
+    block: data
+    encoding: UTF-8
+    fields:
+      - key: order_id
+        name: id
+      - name: name
+    file: out/orders.json
+  - id: save_workbook
+    type: excel_output
+    fields:
+      - key: Region
+        name: region
+      - name: amount
+    file: out/sales.xlsx
+    header: true
+    sheet: Sales
+links:
+  - from: customers
+    to: save_text
+  - from: orders
+    to: save_json
+  - from: events
+    to: save_json
+  - from: sales
+    to: save_workbook

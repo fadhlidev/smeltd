@@ -1,0 +1,167 @@
+---
+source: crates/smeltd-import-pentaho/tests/import.rs
+expression: i.report
+---
+[
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "files.ktr",
+    "step": "Customers",
+    "id": "customers",
+    "message": "Converted.",
+    "detail": "CsvInput"
+  },
+  {
+    "level": "warning",
+    "code": "dropped_setting",
+    "source": "files.ktr",
+    "step": "Customers",
+    "id": "customers",
+    "message": "Setting \"lazy_conversion\" was left out: Smeltd decides how it reads."
+  },
+  {
+    "level": "warning",
+    "code": "changed_setting",
+    "source": "files.ktr",
+    "step": "Customers",
+    "id": "customers",
+    "message": "Setting \"fields\" was changed: field \"amount\" is not trimmed"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "files.ktr",
+    "step": "Orders",
+    "id": "orders",
+    "message": "Converted.",
+    "detail": "TextFileInput"
+  },
+  {
+    "level": "warning",
+    "code": "dropped_setting",
+    "source": "files.ktr",
+    "step": "Orders",
+    "id": "orders",
+    "message": "Setting \"rownum_field\" was left out: Smeltd adds no such field."
+  },
+  {
+    "level": "warning",
+    "code": "dropped_setting",
+    "source": "files.ktr",
+    "step": "Orders",
+    "id": "orders",
+    "message": "Setting \"error_ignored\" was left out: records that don't fit go down the error link."
+  },
+  {
+    "level": "warning",
+    "code": "changed_setting",
+    "source": "files.ktr",
+    "step": "Orders",
+    "id": "orders",
+    "message": "Setting \"nr_headerlines\" was changed: only the first line is skipped",
+    "detail": "source value: 2"
+  },
+  {
+    "level": "warning",
+    "code": "changed_setting",
+    "source": "files.ktr",
+    "step": "Orders",
+    "id": "orders",
+    "message": "Setting \"fields\" was changed: field \"name\": its null-if text was left out"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "files.ktr",
+    "step": "Events",
+    "id": "events",
+    "message": "Converted.",
+    "detail": "JsonInput"
+  },
+  {
+    "level": "warning",
+    "code": "dropped_setting",
+    "source": "files.ktr",
+    "step": "Events",
+    "id": "events",
+    "message": "Setting \"limit\" was left out: every record is read; add a filter to keep fewer."
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "files.ktr",
+    "step": "Sales",
+    "id": "sales",
+    "message": "Converted.",
+    "detail": "ExcelInput"
+  },
+  {
+    "level": "warning",
+    "code": "changed_setting",
+    "source": "files.ktr",
+    "step": "Sales",
+    "id": "sales",
+    "message": "Setting \"fields\" was changed: field \"amount\" drops its format: number cells hold numbers"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "files.ktr",
+    "step": "Save text",
+    "id": "save_text",
+    "message": "Converted.",
+    "detail": "TextFileOutput"
+  },
+  {
+    "level": "warning",
+    "code": "dropped_setting",
+    "source": "files.ktr",
+    "step": "Save text",
+    "id": "save_text",
+    "message": "Setting \"add_date\" was left out: the file name is used as written."
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "files.ktr",
+    "step": "Save json",
+    "id": "save_json",
+    "message": "Converted.",
+    "detail": "JsonOutput"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "files.ktr",
+    "step": "Save workbook",
+    "id": "save_workbook",
+    "message": "Converted.",
+    "detail": "TypeExitExcelWriterStep"
+  },
+  {
+    "level": "warning",
+    "code": "changed_setting",
+    "source": "files.ktr",
+    "step": "Save workbook",
+    "id": "save_workbook",
+    "message": "Setting \"extention\" was changed: workbooks are written as xlsx",
+    "detail": "source value: xls"
+  },
+  {
+    "level": "warning",
+    "code": "dropped_setting",
+    "source": "files.ktr",
+    "step": "Save workbook",
+    "id": "save_workbook",
+    "message": "Setting \"autosizecolums\" was left out: it has no counterpart."
+  },
+  {
+    "level": "warning",
+    "code": "changed_setting",
+    "source": "files.ktr",
+    "step": "Save workbook",
+    "id": "save_workbook",
+    "message": "Setting \"fields\" was changed: field \"amount\" is written without its cell format"
+  }
+]

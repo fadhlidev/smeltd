@@ -104,3 +104,13 @@ fn formula_pipeline() {
     insta::assert_snapshot!("formula_pipeline_yaml", i.files[0].content);
     insta::assert_json_snapshot!("formula_pipeline_report", i.report);
 }
+
+/// File readers and writers keep their files, layouts and fields.
+#[test]
+fn files_pipeline() {
+    let i = fixture("files.ktr");
+    assert_valid(&i);
+    assert_eq!(i.report.count(Code::Placeholder), 0, "{:?}", i.report);
+    insta::assert_snapshot!("files_pipeline_yaml", i.files[0].content);
+    insta::assert_json_snapshot!("files_pipeline_report", i.report);
+}
