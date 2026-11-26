@@ -10,6 +10,7 @@ use crate::{fields, xml};
 mod compute;
 mod condition;
 mod context;
+mod database;
 mod file_in;
 mod file_out;
 mod files;
@@ -23,6 +24,9 @@ mod text;
 pub use compute::{calculator, group_by, memory_group_by};
 pub use context::{
     data_grid, from_result, get_system_info, get_variables, set_variables, to_result,
+};
+pub use database::{
+    database_lookup, delete, execute_sql_script, table_input, table_output, update, upsert,
 };
 pub use file_in::{csv_file_input, excel_input, json_input, text_file_input};
 pub use file_out::{excel_output, json_output, text_file_output};

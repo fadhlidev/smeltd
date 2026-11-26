@@ -1,0 +1,107 @@
+---
+source: crates/smeltd-import-pentaho/tests/import.rs
+expression: i.report
+---
+[
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "database.ktr",
+    "step": "Create table",
+    "id": "create_table",
+    "message": "Converted.",
+    "detail": "ExecSQL"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "database.ktr",
+    "step": "Orders",
+    "id": "orders",
+    "message": "Converted.",
+    "detail": "TableInput"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "database.ktr",
+    "step": "Customer",
+    "id": "customer",
+    "message": "Converted.",
+    "detail": "DBLookup"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "database.ktr",
+    "step": "Save",
+    "id": "save",
+    "message": "Converted.",
+    "detail": "TableOutput"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "database.ktr",
+    "step": "Upsert",
+    "id": "upsert",
+    "message": "Converted.",
+    "detail": "InsertUpdate"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "database.ktr",
+    "step": "Update",
+    "id": "update",
+    "message": "Converted.",
+    "detail": "Update"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "database.ktr",
+    "step": "Delete",
+    "id": "delete",
+    "message": "Converted.",
+    "detail": "Delete"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "database.ktr",
+    "step": "Archive",
+    "id": "archive",
+    "message": "Converted.",
+    "detail": "ExecSQL"
+  },
+  {
+    "level": "warning",
+    "code": "changed_setting",
+    "source": "database.ktr",
+    "step": "Archive",
+    "id": "archive",
+    "message": "Setting \"sql\" was changed: the parameter marks are kept as \"?\"; change them if the database uses others"
+  },
+  {
+    "level": "warning",
+    "code": "secret_reference",
+    "source": "database.ktr",
+    "message": "The password of connection \"Shop.DB\" was replaced by ${secret:SHOP_DB_PASSWORD}. Store it with: smeltd secret set SHOP_DB_PASSWORD",
+    "detail": "connections/shop_db.yaml"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "database.ktr",
+    "message": "Connection \"Shop.DB\" became connections/shop_db.yaml.",
+    "detail": "POSTGRESQL"
+  },
+  {
+    "level": "error",
+    "code": "skipped",
+    "source": "database.ktr",
+    "message": "Connection \"Archive\" was not converted: Smeltd can't reach a database of type \"ORACLE\". Write connections/archive.yaml by hand for the nodes using it.",
+    "detail": "ORACLE"
+  }
+]

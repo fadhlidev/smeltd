@@ -1,7 +1,7 @@
 //! End-to-end import of the fixture files: snapshot of the YAML and the
 //! report, and every converted file passes the engine's full check.
 
-use smeltd_import_pentaho::{Code, Import, import_file};
+use smeltd_import_pentaho::{Code, FileKind, Import, import_file};
 
 /// Imports the fixture `name`.
 fn fixture(name: &str) -> Import {
@@ -14,6 +14,13 @@ fn fixture(name: &str) -> Import {
 fn assert_valid(i: &Import) {
     let reg = smeltd_engine::Registry::builtin();
     for f in &i.files {
+        if f.kind == FileKind::Connection {
+            let map =
+                smeltd_spec::connection::parse_connection_file(&f.content).expect("connection");
+            let ds = smeltd_engine::connections::check_written(&map);
+            assert!(!ds.has_errors(), "{}:\n{}\n{ds:?}", f.path, f.content);
+            continue;
+        }
         let (_, ds) = reg.check_source(&f.content);
         assert!(!ds.has_errors(), "{}:\n{}\n{ds:?}", f.path, f.content);
     }
@@ -113,4 +120,22 @@ fn files_pipeline() {
     assert_eq!(i.report.count(Code::Placeholder), 0, "{:?}", i.report);
     insta::assert_snapshot!("files_pipeline_yaml", i.files[0].content);
     insta::assert_json_snapshot!("files_pipeline_report", i.report);
+}
+
+/// Database nodes reference connection files, which come out next to the
+/// pipeline with their passwords as secret references.
+#[test]
+fn database_pipeline() {
+    let i = fixture("database.ktr");
+    assert_valid(&i);
+    assert_eq!(i.report.count(Code::Placeholder), 0, "{:?}", i.report);
+    let paths: Vec<&str> = i.files.iter().map(|f| f.path.as_str()).collect();
+    assert_eq!(
+        paths,
+        ["database.pipeline.yaml", "connections/shop_db.yaml"]
+    );
+    assert_eq!(i.report.count(Code::SecretReference), 1);
+    insta::assert_snapshot!("database_pipeline_yaml", i.files[0].content);
+    insta::assert_snapshot!("database_connection_yaml", i.files[1].content);
+    insta::assert_json_snapshot!("database_pipeline_report", i.report);
 }

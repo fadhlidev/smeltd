@@ -10,6 +10,7 @@
 //! Source vocabulary stays inside this crate; everything it outputs uses
 //! Smeltd's own.
 
+mod connections;
 mod convert;
 mod error;
 mod fields;
@@ -69,17 +70,20 @@ pub fn import_file(name: &str, bytes: &[u8]) -> Result<Import, ImportError> {
     let (dir, stem) = split(&source);
     match kind {
         SourceKind::Pipeline => {
-            let (p, report) = pipeline::convert(&source, &doc, stem)?;
+            let (p, mut report) = pipeline::convert(&source, &doc, stem)?;
             let content = output::to_yaml(&source, &Definition::Pipeline(p))?;
-            Ok(Import {
-                files: vec![OutputFile {
-                    path: format!("{dir}{}.pipeline.yaml", ids::slug(stem)),
-                    kind: FileKind::Pipeline,
-                    source,
-                    content,
-                }],
-                report,
-            })
+            let mut files = vec![OutputFile {
+                path: format!("{dir}{}.pipeline.yaml", ids::slug(stem)),
+                kind: FileKind::Pipeline,
+                source: source.clone(),
+                content,
+            }];
+            files.extend(connections::convert(
+                &source,
+                doc.root_element(),
+                &mut report,
+            ));
+            Ok(Import { files, report })
         }
     }
 }

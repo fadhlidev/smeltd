@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<transformation>
+  <info>
+    <name>Database demo</name>
+  </info>
+  <connection>
+    <name>Shop.DB</name>
+    <server>${DB_HOST}</server>
+    <type>POSTGRESQL</type>
+    <access>Native</access>
+    <database>shop</database>
+    <port>5432</port>
+    <username>etl</username>
+    <password>Encrypted 2be98afc86aa7f2e4cb79ce10cc9da0ce</password>
+    <attributes/>
+  </connection>
+  <connection>
+    <name>Archive</name>
+    <server>archive.internal</server>
+    <type>ORACLE</type>
+    <access>Native</access>
+    <database>arch</database>
+    <port>1521</port>
+    <username>etl</username>
+    <password>Encrypted </password>
+  </connection>
+  <order>
+    <hop><from>Create table</from><to>Orders</to><enabled>Y</enabled></hop>
+    <hop><from>Orders</from><to>Customer</to><enabled>Y</enabled></hop>
+    <hop><from>Customer</from><to>Save</to><enabled>Y</enabled></hop>
+    <hop><from>Save</from><to>Upsert</to><enabled>Y</enabled></hop>
+    <hop><from>Upsert</from><to>Update</to><enabled>Y</enabled></hop>
+    <hop><from>Update</from><to>Delete</to><enabled>Y</enabled></hop>
+    <hop><from>Delete</from><to>Archive</to><enabled>Y</enabled></hop>
+  </order>
+  <step>
+    <name>Create table</name>
+    <type>ExecSQL</type>
+    <connection>Shop.DB</connection>
+    <execute_each_row>N</execute_each_row>
+    <replace_variables>N</replace_variables>
+    <sql>CREATE TABLE IF NOT EXISTS orders_copy (id BIGINT, total NUMERIC)</sql>
+    <set_params>N</set_params>
+    <arguments>
+    </arguments>
+  </step>
+  <step>
+    <name>Orders</name>
+    <type>TableInput</type>
+    <connection>Shop.DB</connection>
+    <sql>SELECT id, customer_id, total FROM orders WHERE region = '${REGION}'</sql>
+    <limit>0</limit>
+    <execute_each_row>N</execute_each_row>
+    <variables_active>Y</variables_active>
+  </step>
+  <step>
+    <name>Customer</name>
+    <type>DBLookup</type>
+    <connection>Shop.DB</connection>
+    <cache>Y</cache>
+    <lookup>
+      <schema>sales</schema>
+      <table>customers</table>
+      <orderby/>
+      <fail_on_multiple>N</fail_on_multiple>
+      <eat_row_on_failure>N</eat_row_on_failure>
+      <key><name>customer_id</name><field>id</field><condition>=</condition><name2/></key>
+      <value><name>name</name><rename>customer_name</rename><default/><type>String</type></value>
+    </lookup>
+  </step>
+  <step>
+    <name>Save</name>
+    <type>TableOutput</type>
+    <connection>Shop.DB</connection>
+    <schema/>
+    <table>orders_copy</table>
+    <truncate>Y</truncate>
+    <specify_fields>Y</specify_fields>
+    <fields>
+      <field><column_name>id</column_name><stream_name>id</stream_name></field>
+      <field><column_name>amount</column_name><stream_name>total</stream_name></field>
+    </fields>
+  </step>
+  <step>
+    <name>Upsert</name>
+    <type>InsertUpdate</type>
+    <connection>Shop.DB</connection>
+    <update_bypassed>N</update_bypassed>
+    <lookup>
+      <table>totals</table>
+      <key><name>id</name><field>id</field><condition>=</condition><name2/></key>
+      <value><name>id</name><rename>id</rename><update>N</update></value>
+      <value><name>amount</name><rename>total</rename><update>Y</update></value>
+    </lookup>
+  </step>
+  <step>
+    <name>Update</name>
+    <type>Update</type>
+    <connection>Shop.DB</connection>
+    <error_ignored>Y</error_ignored>
+    <lookup>
+      <table>totals</table>
+      <key><name>id</name><field>id</field><condition>=</condition><name2/></key>
+      <value><name>seen</name><rename>customer_name</rename></value>
+    </lookup>
+  </step>
+  <step>
+    <name>Delete</name>
+    <type>Delete</type>
+    <connection>Shop.DB</connection>
+    <lookup>
+      <table>stale</table>
+      <key><name>id</name><field>order_id</field><condition>=</condition><name2/></key>
+    </lookup>
+  </step>
+  <step>
+    <name>Archive</name>
+    <type>ExecSQL</type>
+    <connection>Archive</connection>
+    <execute_each_row>Y</execute_each_row>
+    <set_params>Y</set_params>
+    <sql>INSERT INTO archived (id) VALUES (?)</sql>
+    <arguments>
+      <argument><name>id</name></argument>
+    </arguments>
+  </step>
+</transformation>

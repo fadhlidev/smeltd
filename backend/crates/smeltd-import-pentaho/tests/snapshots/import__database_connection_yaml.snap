@@ -1,0 +1,10 @@
+---
+source: crates/smeltd-import-pentaho/tests/import.rs
+expression: "i.files[1].content"
+---
+type: postgres
+host: ${DB_HOST}
+port: 5432
+database: shop
+user: etl
+password: ${secret:SHOP_DB_PASSWORD}

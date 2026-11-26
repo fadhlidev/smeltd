@@ -1,0 +1,89 @@
+---
+source: crates/smeltd-import-pentaho/tests/import.rs
+expression: "i.files[0].content"
+---
+apiVersion: smeltd/v1
+kind: Pipeline
+name: Database demo
+tags:
+  - imported
+params:
+  REGION:
+    type: string
+    description: Used by the imported file. Set it per run or in the environment file.
+nodes:
+  - id: create_table
+    type: execute_sql_script
+    connection: shop_db
+    sql: CREATE TABLE IF NOT EXISTS orders_copy (id BIGINT, total NUMERIC)
+  - id: orders
+    type: table_input
+    connection: shop_db
+    sql: SELECT id, customer_id, total FROM orders WHERE region = '${REGION}'
+  - id: customer
+    type: database_lookup
+    connection: shop_db
+    keys:
+      - column: id
+        name: customer_id
+    schema: sales
+    table: customers
+    values:
+      - column: name
+        name: customer_name
+  - id: save
+    type: table_output
+    connection: shop_db
+    fields:
+      - name: id
+      - column: amount
+        name: total
+    table: orders_copy
+    truncate: true
+  - id: upsert
+    type: upsert
+    connection: shop_db
+    fields:
+      - column: amount
+        name: total
+    keys:
+      - name: id
+    table: totals
+  - id: update
+    type: update
+    connection: shop_db
+    fields:
+      - column: seen
+        name: customer_name
+    keys:
+      - name: id
+    table: totals
+  - id: delete
+    type: delete
+    connection: shop_db
+    keys:
+      - column: order_id
+        name: id
+    table: stale
+  - id: archive
+    type: execute_sql_script
+    connection: archive
+    each_record: true
+    params:
+      - name: id
+    sql: INSERT INTO archived (id) VALUES (?)
+links:
+  - from: create_table
+    to: orders
+  - from: orders
+    to: customer
+  - from: customer
+    to: save
+  - from: save
+    to: upsert
+  - from: upsert
+    to: update
+  - from: update
+    to: delete
+  - from: delete
+    to: archive
