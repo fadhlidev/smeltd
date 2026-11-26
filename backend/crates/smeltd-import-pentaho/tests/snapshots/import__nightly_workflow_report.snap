@@ -1,0 +1,146 @@
+---
+source: crates/smeltd-import-pentaho/tests/import.rs
+expression: i.report
+---
+[
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "nightly.kjb",
+    "step": "Start",
+    "id": "start",
+    "message": "Converted.",
+    "detail": "SPECIAL"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "nightly.kjb",
+    "step": "Orders table?",
+    "id": "orders_table",
+    "message": "Converted.",
+    "detail": "TABLE_EXISTS"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "nightly.kjb",
+    "step": "Input there?",
+    "id": "input_there",
+    "message": "Converted.",
+    "detail": "FILE_EXISTS"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "nightly.kjb",
+    "step": "Load orders",
+    "id": "load_orders",
+    "message": "Converted.",
+    "detail": "TRANS"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "nightly.kjb",
+    "step": "Enough rows?",
+    "id": "enough_rows",
+    "message": "Converted.",
+    "detail": "EVAL_TABLE_CONTENT"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "nightly.kjb",
+    "step": "Mark done",
+    "id": "mark_done",
+    "message": "Converted.",
+    "detail": "SET_VARIABLES"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "nightly.kjb",
+    "step": "Check day",
+    "id": "check_day",
+    "message": "Converted.",
+    "detail": "SIMPLE_EVAL"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "nightly.kjb",
+    "step": "Analyze",
+    "id": "analyze",
+    "message": "Converted.",
+    "detail": "SQL"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "nightly.kjb",
+    "step": "Archive",
+    "id": "archive",
+    "message": "Converted.",
+    "detail": "SHELL"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "nightly.kjb",
+    "step": "Refresh marts",
+    "id": "refresh_marts",
+    "message": "Converted.",
+    "detail": "JOB"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "nightly.kjb",
+    "step": "Done",
+    "id": "done",
+    "message": "Converted.",
+    "detail": "SUCCESS"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "nightly.kjb",
+    "step": "Wait",
+    "id": "wait",
+    "message": "Converted.",
+    "detail": "DELAY"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "nightly.kjb",
+    "step": "Alert",
+    "id": "alert",
+    "message": "Converted.",
+    "detail": "MAIL"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "nightly.kjb",
+    "step": "Stop",
+    "id": "stop",
+    "message": "Converted.",
+    "detail": "ABORT"
+  },
+  {
+    "level": "warning",
+    "code": "secret_reference",
+    "source": "nightly.kjb",
+    "message": "The password of connection \"warehouse\" was replaced by ${secret:WAREHOUSE_PASSWORD}. Store it with: smeltd secret set WAREHOUSE_PASSWORD",
+    "detail": "connections/warehouse.yaml"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "nightly.kjb",
+    "message": "Connection \"warehouse\" became connections/warehouse.yaml.",
+    "detail": "POSTGRESQL"
+  }
+]

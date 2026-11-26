@@ -7,6 +7,7 @@ use serde_json::{Map, Value};
 use crate::convert::Ctx;
 use crate::{fields, xml};
 
+mod checks;
 mod compute;
 mod condition;
 mod context;
@@ -14,13 +15,19 @@ mod database;
 mod file_in;
 mod file_out;
 mod files;
+mod flow;
 mod formula;
 mod join;
 mod keys;
+mod mail;
 mod route;
 mod shape;
 mod text;
 
+pub use checks::{
+    check_connections, evaluate_records_number, file_exists, files_exist, simple_evaluation,
+    sql_task, table_exists,
+};
 pub use compute::{calculator, group_by, memory_group_by};
 pub use context::{
     data_grid, from_result, get_system_info, get_variables, set_variables, to_result,
@@ -30,9 +37,11 @@ pub use database::{
 };
 pub use file_in::{csv_file_input, excel_input, json_input, text_file_input};
 pub use file_out::{excel_output, json_output, text_file_output};
+pub use flow::{abort, delay, run_pipeline, run_workflow, set_values, shell, special, success};
 pub use formula::formula;
 pub use join::{merge_join, stream_lookup};
 pub use keys::{sort, unique_rows_hash, unique_rows_sorted};
+pub use mail::mail;
 pub use route::{abort_pipeline, append_streams, filter_records, switch};
 pub use shape::{add_constants, add_sequence, concat_fields, select_values, split_fields};
 pub use text::{if_null, null_if, replace_in_string, string_operations, value_mapper};

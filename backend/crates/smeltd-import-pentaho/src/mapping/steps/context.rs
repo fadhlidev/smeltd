@@ -172,7 +172,7 @@ pub fn set_variables(c: &mut Ctx<'_, '_>) {
 
 /// Why Smeltd can't set the variable `name`: built-ins and `SMELTD_*` names
 /// are kept for smeltd itself. Mirrors the engine's own check.
-fn settable(name: &str) -> Result<(), &'static str> {
+pub(super) fn settable(name: &str) -> Result<(), &'static str> {
     if smeltd_spec::vars::BUILTINS.contains(&name) {
         return Err("is set by smeltd itself.");
     }

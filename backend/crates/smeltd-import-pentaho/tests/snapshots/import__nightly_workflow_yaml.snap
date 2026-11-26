@@ -1,0 +1,179 @@
+---
+source: crates/smeltd-import-pentaho/tests/import.rs
+expression: "i.files[0].content"
+---
+apiVersion: smeltd/v1
+kind: Workflow
+name: Nightly load
+description: Loads orders every night
+tags:
+  - imported
+params:
+  DAY:
+    type: string
+    default: today
+    description: Day to load
+tasks:
+  - id: start
+    type: start
+  - id: orders_table
+    type: table_exists
+    connection: warehouse
+    schema: public
+    table: orders
+  - id: input_there
+    type: file_exists
+    file: in/orders_${DAY}.csv
+  - id: load_orders
+    type: run_pipeline
+    pipeline: load_orders.pipeline.yaml
+  - id: enough_rows
+    type: evaluate_records_number_in_a_table
+    condition:
+      field: rows
+      op: ge
+      value: 10
+    connection: warehouse
+    schema: public
+    table: orders
+  - id: mark_done
+    type: set_variables
+    variables:
+      - name: LOADED_DAY
+        value: ${DAY}
+  - id: check_day
+    type: simple_evaluation
+    condition:
+      field: value
+      op: ne
+      value: skip
+    variables:
+      - name: value
+        variable: LOADED_DAY
+  - id: analyze
+    type: sql
+    connection: warehouse
+    sql: ANALYZE public.orders
+  - id: archive
+    type: shell
+    dir: "."
+    script: mv in/orders_${DAY}.csv done/
+  - id: refresh_marts
+    type: run_workflow
+    workflow: marts/refresh.workflow.yaml
+  - id: done
+    type: success
+  - id: wait
+    type: wait_for
+    seconds: 300.0
+  - id: alert
+    type: mail
+    body: See the run report.
+    from: ETL <etl@example.com>
+    server:
+      host: smtp.local
+      port: 587
+      security: starttls
+    subject: Nightly load failed
+    to:
+      - ops@example.com
+  - id: stop
+    type: abort
+    message: Nightly load failed
+edges:
+  - from: start
+    to: orders_table
+    when: always
+  - from: orders_table
+    to: input_there
+    when: on_success
+  - from: orders_table
+    to: alert
+    when: on_failure
+  - from: input_there
+    to: load_orders
+    when: on_success
+  - from: input_there
+    to: wait
+    when: on_failure
+  - from: wait
+    to: input_there
+    when: always
+  - from: load_orders
+    to: enough_rows
+    when: on_success
+  - from: load_orders
+    to: alert
+    when: on_failure
+  - from: enough_rows
+    to: mark_done
+    when: on_success
+  - from: enough_rows
+    to: alert
+    when: on_failure
+  - from: mark_done
+    to: check_day
+    when: on_success
+  - from: check_day
+    to: analyze
+    when: on_success
+  - from: analyze
+    to: archive
+    when: on_success
+  - from: archive
+    to: refresh_marts
+    when: on_success
+  - from: refresh_marts
+    to: done
+    when: on_success
+  - from: alert
+    to: stop
+    when: always
+layout:
+  alert:
+    - 544
+    - 192
+  analyze:
+    - 928
+    - 64
+  archive:
+    - 1056
+    - 64
+  check_day:
+    - 800
+    - 64
+  done:
+    - 1312
+    - 64
+  enough_rows:
+    - 544
+    - 64
+  input_there:
+    - 288
+    - 64
+  load_orders:
+    - 416
+    - 64
+  mark_done:
+    - 672
+    - 64
+  orders_table:
+    - 160
+    - 64
+  refresh_marts:
+    - 1184
+    - 64
+  start:
+    - 32
+    - 64
+  stop:
+    - 672
+    - 192
+  wait:
+    - 288
+    - 192
+notes:
+  - at:
+      - 32
+      - 300
+    text: Runs at 02:00

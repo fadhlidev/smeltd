@@ -45,6 +45,11 @@ pub struct Ctx<'a, 'i> {
     pub abandoned: Option<String>,
     /// What the user should know.
     pub findings: Vec<Finding>,
+    /// Workflow tasks only: run once per record of the previous result.
+    pub each_record: bool,
+    /// The type the step becomes instead of its mapping row's, for source
+    /// types that cover several (e.g. a begin marker or a no-op).
+    pub retype: Option<&'static str>,
 }
 
 impl<'a, 'i> Ctx<'a, 'i> {
@@ -58,6 +63,8 @@ impl<'a, 'i> Ctx<'a, 'i> {
             default_port: None,
             abandoned: None,
             findings: Vec::new(),
+            each_record: false,
+            retype: None,
         }
     }
 
@@ -74,6 +81,13 @@ impl<'a, 'i> Ctx<'a, 'i> {
     /// Yes/no child element `name`.
     pub fn flag(&self, name: &str) -> bool {
         xml::flag(self.node, name)
+    }
+
+    /// Yes/no child element `name` written `Y` or `T` (some settings use
+    /// true/false letters).
+    pub fn yes(&self, name: &str) -> bool {
+        self.trimmed(name)
+            .is_some_and(|t| t.eq_ignore_ascii_case("y") || t.eq_ignore_ascii_case("t"))
     }
 
     /// Sets `key` to `value`.
@@ -144,13 +158,18 @@ mod tests {
     fn builds_config_and_findings() {
         let doc = crate::xml::parse(
             "t",
-            "<step><a> x </a><r>%%R%%/a</r><b>Y</b><n>4</n><v>${N}</v><w>%%M%%</w><z>q</z></step>",
+            "<step><a> x </a><r>%%R%%/a</r><b>Y</b><n>4</n><v>${N}</v><w>%%M%%</w><z>q</z><t>t</t></step>",
         )
         .expect("xml");
         let mut c = Ctx::new(doc.root_element());
         assert_eq!(c.text("a"), Some(" x "));
         assert_eq!(c.trimmed("a"), Some("x"));
         assert!(c.flag("b"));
+        assert!(c.yes("b"));
+        assert!(!c.yes("a"));
+        assert!(c.yes("t"));
+        assert!(!c.each_record);
+        assert_eq!(c.retype, None);
         c.copy_text("a", "a");
         c.copy_text("missing", "m");
         c.copy_text("r", "r");

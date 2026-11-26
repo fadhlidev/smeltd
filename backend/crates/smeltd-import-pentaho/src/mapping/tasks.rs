@@ -1,31 +1,39 @@
 //! Workflow task rows of the mapping table, one per catalog task id,
 //! then the retired source entry ids that have no counterpart at all.
 
-use super::{MappingEntry, planned, retired};
+use super::{MappingEntry, planned, retired, steps, supported};
 
 /// Workflow task mappings.
 pub(super) const TASKS: &[MappingEntry] = &[
-    planned("check_connections", &["CHECK_DB_CONNECTIONS"], "1"),
-    planned("files_exist", &["FILES_EXIST"], "1"),
-    planned(
+    supported(
+        "check_connections",
+        &["CHECK_DB_CONNECTIONS"],
+        steps::check_connections,
+    ),
+    supported("files_exist", &["FILES_EXIST"], steps::files_exist),
+    supported(
         "evaluate_records_number_in_a_table",
         &["EVAL_TABLE_CONTENT"],
-        "1",
+        steps::evaluate_records_number,
     ),
-    planned("file_exists", &["FILE_EXISTS"], "1"),
-    planned("simple_evaluation", &["SIMPLE_EVAL"], "1"),
-    planned("table_exists", &["TABLE_EXISTS"], "1"),
-    planned("wait_for", &["DELAY"], "1"),
-    planned("dummy", &[], "1"),
-    planned("run_workflow", &["JOB"], "1"),
-    planned("set_variables", &["SET_VARIABLES"], "1"),
-    planned("start", &["SPECIAL"], "1"),
-    planned("success", &["SUCCESS"], "1"),
-    planned("run_pipeline", &["TRANS"], "1"),
-    planned("mail", &["MAIL"], "1"),
-    planned("sql", &["SQL"], "1"),
-    planned("shell", &["SHELL"], "1"),
-    planned("abort", &["ABORT"], "1"),
+    supported("file_exists", &["FILE_EXISTS"], steps::file_exists),
+    supported(
+        "simple_evaluation",
+        &["SIMPLE_EVAL"],
+        steps::simple_evaluation,
+    ),
+    supported("table_exists", &["TABLE_EXISTS"], steps::table_exists),
+    supported("wait_for", &["DELAY"], steps::delay),
+    supported("dummy", &[], steps::dummy),
+    supported("run_workflow", &["JOB"], steps::run_workflow),
+    supported("set_variables", &["SET_VARIABLES"], steps::set_values),
+    supported("start", &["SPECIAL"], steps::special),
+    supported("success", &["SUCCESS"], steps::success),
+    supported("run_pipeline", &["TRANS"], steps::run_pipeline),
+    supported("mail", &["MAIL"], steps::mail),
+    supported("sql", &["SQL"], steps::sql_task),
+    supported("shell", &["SHELL"], steps::shell),
+    supported("abort", &["ABORT"], steps::abort),
     planned("write_to_log", &["WRITE_TO_LOG"], "1"),
     planned("bulk_load_into_snowflake", &[], "3"),
     planned("check_if_a_folder_is_empty", &["FOLDER_IS_EMPTY"], "3"),

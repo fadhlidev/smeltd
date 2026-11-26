@@ -139,3 +139,21 @@ fn database_pipeline() {
     insta::assert_snapshot!("database_connection_yaml", i.files[1].content);
     insta::assert_json_snapshot!("database_pipeline_report", i.report);
 }
+
+/// A workflow with every steering, checking and messaging task converts
+/// without placeholders, keeps its loop and passes the engine's full check.
+#[test]
+fn nightly_workflow() {
+    let i = fixture("nightly.kjb");
+    assert_eq!(i.files[0].path, "nightly.workflow.yaml");
+    assert_eq!(i.files[0].kind, FileKind::Workflow);
+    assert_eq!(i.files[1].path, "connections/warehouse.yaml");
+    assert_valid(&i);
+    assert_eq!(i.report.count(Code::Placeholder), 0, "{:?}", i.report);
+    assert_eq!(
+        &smeltd_spec::fmt::format(&i.files[0].content).expect("fmt"),
+        &i.files[0].content
+    );
+    insta::assert_snapshot!("nightly_workflow_yaml", i.files[0].content);
+    insta::assert_json_snapshot!("nightly_workflow_report", i.report);
+}

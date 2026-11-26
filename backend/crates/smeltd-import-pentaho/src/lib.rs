@@ -21,6 +21,7 @@ mod params;
 mod pipeline;
 mod report;
 mod vars;
+mod workflow;
 mod xml;
 
 use smeltd_spec::model::Definition;
@@ -43,13 +44,21 @@ pub struct Import {
 pub enum SourceKind {
     /// A pipeline file (`.ktr`).
     Pipeline,
+    /// A workflow file (`.kjb`).
+    Workflow,
 }
 
 impl SourceKind {
     /// The kind of the file named `name`, `None` when it can't be imported.
     pub fn of(name: &str) -> Option<Self> {
         let ext = name.rsplit_once('.')?.1;
-        ext.eq_ignore_ascii_case("ktr").then_some(Self::Pipeline)
+        if ext.eq_ignore_ascii_case("ktr") {
+            Some(Self::Pipeline)
+        } else if ext.eq_ignore_ascii_case("kjb") {
+            Some(Self::Workflow)
+        } else {
+            None
+        }
     }
 }
 
@@ -68,28 +77,43 @@ pub fn import_file(name: &str, bytes: &[u8]) -> Result<Import, ImportError> {
     let text = xml::decode(&source, bytes)?;
     let doc = xml::parse(&source, &text)?;
     let (dir, stem) = split(&source);
-    match kind {
+    let (definition, mut report, kind, ext) = match kind {
         SourceKind::Pipeline => {
-            let (p, mut report) = pipeline::convert(&source, &doc, stem)?;
-            let content = output::to_yaml(&source, &Definition::Pipeline(p))?;
-            let mut files = vec![OutputFile {
-                path: format!("{dir}{}.pipeline.yaml", ids::slug(stem)),
-                kind: FileKind::Pipeline,
-                source: source.clone(),
-                content,
-            }];
-            files.extend(connections::convert(
-                &source,
-                doc.root_element(),
-                &mut report,
-            ));
-            Ok(Import { files, report })
+            let (p, report) = pipeline::convert(&source, &doc, stem)?;
+            (
+                Definition::Pipeline(p),
+                report,
+                FileKind::Pipeline,
+                "pipeline",
+            )
         }
-    }
+        SourceKind::Workflow => {
+            let (w, report) = workflow::convert(&source, &doc, stem)?;
+            (
+                Definition::Workflow(w),
+                report,
+                FileKind::Workflow,
+                "workflow",
+            )
+        }
+    };
+    let content = output::to_yaml(&source, &definition)?;
+    let mut files = vec![OutputFile {
+        path: format!("{dir}{}.{ext}.yaml", ids::slug(stem)),
+        kind,
+        source: source.clone(),
+        content,
+    }];
+    files.extend(connections::convert(
+        &source,
+        doc.root_element(),
+        &mut report,
+    ));
+    Ok(Import { files, report })
 }
 
 /// `(folder with trailing slash or "", file stem)` of a forward-slash path.
-fn split(path: &str) -> (&str, &str) {
+pub(crate) fn split(path: &str) -> (&str, &str) {
     let (dir, file) = match path.rfind('/') {
         Some(i) => (&path[..=i], &path[i + 1..]),
         None => ("", path),
@@ -107,6 +131,8 @@ mod tests {
     fn kinds() {
         assert_eq!(SourceKind::of("a.ktr"), Some(SourceKind::Pipeline));
         assert_eq!(SourceKind::of("dir/A.KTR"), Some(SourceKind::Pipeline));
+        assert_eq!(SourceKind::of("a.kjb"), Some(SourceKind::Workflow));
+        assert_eq!(SourceKind::of("B.KJB"), Some(SourceKind::Workflow));
         assert_eq!(SourceKind::of("a.txt"), None);
         assert_eq!(SourceKind::of("ktr"), None);
     }
@@ -134,6 +160,10 @@ mod tests {
             import_file("a.ktr", b"<job/>"),
             Err(ImportError::WrongRoot { .. })
         ));
+        assert!(matches!(
+            import_file("a.kjb", b"<transformation/>"),
+            Err(ImportError::WrongRoot { .. })
+        ));
     }
 
     /// Backslashes become forward slashes; the path is slugged.
@@ -143,5 +173,8 @@ mod tests {
         assert_eq!(i.files[0].path, "dir/load_orders.pipeline.yaml");
         assert_eq!(i.files[0].source, "dir/Load Orders.ktr");
         assert_eq!(i.files[0].kind, FileKind::Pipeline);
+        let i = import_file("Nightly Run.kjb", b"<job/>").expect("import");
+        assert_eq!(i.files[0].path, "nightly_run.workflow.yaml");
+        assert_eq!(i.files[0].kind, FileKind::Workflow);
     }
 }

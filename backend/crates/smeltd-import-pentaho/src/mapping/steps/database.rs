@@ -14,11 +14,19 @@ use crate::{vars, xml};
 /// Sets `connection` to the file name of the step's connection and returns
 /// the Smeltd database type when the connection converts. Gives up (and
 /// returns `Err`) when the step names no connection.
-fn connection(c: &mut Ctx<'_, '_>) -> Result<Option<&'static str>, ()> {
+pub(super) fn connection(c: &mut Ctx<'_, '_>) -> Result<Option<&'static str>, ()> {
     let Some(name) = c.trimmed("connection") else {
         c.give_up("it names no database connection.");
         return Err(());
     };
+    let (file, driver) = reference(c, name);
+    c.set("connection", file);
+    Ok(driver)
+}
+
+/// File name of the connection `name` and its Smeltd database type when it
+/// converts. A connection the document doesn't declare is reported.
+pub(super) fn reference(c: &mut Ctx<'_, '_>, name: &str) -> (String, Option<&'static str>) {
     let file = connections::file_name(name);
     let declared = connections::declared(c.node, name);
     if declared.is_none() {
@@ -31,15 +39,15 @@ fn connection(c: &mut Ctx<'_, '_>) -> Result<Option<&'static str>, ()> {
             detail: None,
         });
     }
-    c.set("connection", file);
-    Ok(declared
+    let driver = declared
         .and_then(|d| xml::trimmed(d, "type"))
-        .and_then(connections::driver))
+        .and_then(connections::driver);
+    (file, driver)
 }
 
 /// The SQL text of `name`: references rewritten when the source fills in
 /// variables (`replace`), else every `${` kept as literal text.
-fn sql(c: &Ctx<'_, '_>, name: &str, replace: bool) -> Option<String> {
+pub(super) fn sql(c: &Ctx<'_, '_>, name: &str, replace: bool) -> Option<String> {
     let raw = c.text(name).filter(|s| !s.trim().is_empty())?;
     Some(if replace {
         vars::rewrite(raw)

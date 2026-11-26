@@ -18,7 +18,7 @@ use crate::{params, xml};
 pub const ROOT: &str = "transformation";
 
 /// Most source characters kept in a placeholder's note.
-const NOTE_LIMIT: usize = 4000;
+pub(crate) const NOTE_LIMIT: usize = 4000;
 
 /// What one step turned into, kept until the links are known.
 struct Built {
@@ -243,7 +243,12 @@ fn copies(ctx: &Ctx<'_, '_>, source: &str, step_name: &str, id: &str, report: &m
 
 /// A sticky note next to a placeholder holding the source step, so nothing
 /// of its settings is lost.
-fn placeholder_note(text: &str, step: XmlNode<'_, '_>, step_name: &str, plugin: &str) -> Note {
+pub(crate) fn placeholder_note(
+    text: &str,
+    step: XmlNode<'_, '_>,
+    step_name: &str,
+    plugin: &str,
+) -> Note {
     let raw = text.get(step.range()).unwrap_or_default();
     let mut raw: String = raw.chars().take(NOTE_LIMIT).collect();
     if raw.len() < text.get(step.range()).map_or(0, str::len) {

@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<job>
+  <name>Nightly load</name>
+  <description>Loads orders every night</description>
+  <parameters>
+    <parameter><name>DAY</name><default_value>today</default_value><description>Day to load</description></parameter>
+  </parameters>
+  <connection>
+    <name>warehouse</name>
+    <server>db.local</server>
+    <type>POSTGRESQL</type>
+    <access>Native</access>
+    <database>dw</database>
+    <port>5432</port>
+    <username>etl</username>
+    <password>Encrypted 2be98afc86aa7f2e4cb79ce10df90acde</password>
+  </connection>
+  <entries>
+    <entry>
+      <name>Start</name><type>SPECIAL</type>
+      <start>Y</start><dummy>N</dummy><repeat>N</repeat><schedulerType>0</schedulerType>
+      <parallel>N</parallel><draw>Y</draw><nr>0</nr><xloc>32</xloc><yloc>64</yloc>
+    </entry>
+    <entry>
+      <name>Orders table?</name><type>TABLE_EXISTS</type>
+      <tablename>orders</tablename><schemaname>public</schemaname><connection>warehouse</connection>
+      <parallel>N</parallel><draw>Y</draw><nr>0</nr><xloc>160</xloc><yloc>64</yloc>
+    </entry>
+    <entry>
+      <name>Input there?</name><type>FILE_EXISTS</type>
+      <filename>${Internal.Entry.Current.Directory}/in/orders_${DAY}.csv</filename>
+      <parallel>N</parallel><draw>Y</draw><nr>0</nr><xloc>288</xloc><yloc>64</yloc>
+    </entry>
+    <entry>
+      <name>Load orders</name><type>TRANS</type>
+      <specification_method>filename</specification_method>
+      <filename>${Internal.Entry.Current.Directory}/Load Orders.ktr</filename>
+      <arg_from_previous>N</arg_from_previous><params_from_previous>N</params_from_previous>
+      <exec_per_row>N</exec_per_row><set_logfile>N</set_logfile><wait_until_finished>Y</wait_until_finished>
+      <parallel>N</parallel><draw>Y</draw><nr>0</nr><xloc>416</xloc><yloc>64</yloc>
+    </entry>
+    <entry>
+      <name>Enough rows?</name><type>EVAL_TABLE_CONTENT</type>
+      <connection>warehouse</connection><schemaname>public</schemaname><tablename>orders</tablename>
+      <success_condition>rows_count_greater_equal</success_condition><limit>10</limit>
+      <is_custom_sql>N</is_custom_sql><is_usevars>N</is_usevars>
+      <parallel>N</parallel><draw>Y</draw><nr>0</nr><xloc>544</xloc><yloc>64</yloc>
+    </entry>
+    <entry>
+      <name>Mark done</name><type>SET_VARIABLES</type>
+      <replacevars>Y</replacevars>
+      <fields><field><variable_name>LOADED_DAY</variable_name><variable_value>${DAY}</variable_value><variable_type>JVM</variable_type></field></fields>
+      <parallel>N</parallel><draw>Y</draw><nr>0</nr><xloc>672</xloc><yloc>64</yloc>
+    </entry>
+    <entry>
+      <name>Check day</name><type>SIMPLE_EVAL</type>
+      <valuetype>variable</valuetype><variablename>${LOADED_DAY}</variablename>
+      <fieldtype>string</fieldtype><successcondition>different</successcondition><comparevalue>skip</comparevalue>
+      <parallel>N</parallel><draw>Y</draw><nr>0</nr><xloc>800</xloc><yloc>64</yloc>
+    </entry>
+    <entry>
+      <name>Analyze</name><type>SQL</type>
+      <sql>ANALYZE public.orders</sql><useVariableSubstitution>F</useVariableSubstitution>
+      <sqlfromfile>F</sqlfromfile><sendOneStatement>F</sendOneStatement><connection>warehouse</connection>
+      <parallel>N</parallel><draw>Y</draw><nr>0</nr><xloc>928</xloc><yloc>64</yloc>
+    </entry>
+    <entry>
+      <name>Archive</name><type>SHELL</type>
+      <insertScript>Y</insertScript><script>mv in/orders_${DAY}.csv done/</script>
+      <work_directory>${Internal.Entry.Current.Directory}</work_directory>
+      <arg_from_previous>N</arg_from_previous><exec_per_row>N</exec_per_row><set_logfile>N</set_logfile>
+      <parallel>N</parallel><draw>Y</draw><nr>0</nr><xloc>1056</xloc><yloc>64</yloc>
+    </entry>
+    <entry>
+      <name>Refresh marts</name><type>JOB</type>
+      <specification_method>filename</specification_method>
+      <filename>${Internal.Entry.Current.Directory}/marts/Refresh.kjb</filename>
+      <parallel>N</parallel><draw>Y</draw><nr>0</nr><xloc>1184</xloc><yloc>64</yloc>
+    </entry>
+    <entry>
+      <name>Done</name><type>SUCCESS</type>
+      <parallel>N</parallel><draw>Y</draw><nr>0</nr><xloc>1312</xloc><yloc>64</yloc>
+    </entry>
+    <entry>
+      <name>Wait</name><type>DELAY</type>
+      <maximumTimeout>5</maximumTimeout><scaletime>1</scaletime>
+      <parallel>N</parallel><draw>Y</draw><nr>0</nr><xloc>288</xloc><yloc>192</yloc>
+    </entry>
+    <entry>
+      <name>Alert</name><type>MAIL</type>
+      <server>smtp.local</server><port>587</port><destination>ops@example.com</destination>
+      <replyto>etl@example.com</replyto><replytoname>ETL</replytoname>
+      <subject>Nightly load failed</subject><comment>See the run report.</comment>
+      <only_comment>Y</only_comment><use_auth>N</use_auth><use_secure_auth>Y</use_secure_auth>
+      <secureconnectiontype>TLS</secureconnectiontype>
+      <parallel>N</parallel><draw>Y</draw><nr>0</nr><xloc>544</xloc><yloc>192</yloc>
+    </entry>
+    <entry>
+      <name>Stop</name><type>ABORT</type><message>Nightly load failed</message>
+      <parallel>N</parallel><draw>Y</draw><nr>0</nr><xloc>672</xloc><yloc>192</yloc>
+    </entry>
+  </entries>
+  <hops>
+    <hop><from>Start</from><to>Orders table?</to><from_nr>0</from_nr><to_nr>0</to_nr><enabled>Y</enabled><evaluation>Y</evaluation><unconditional>Y</unconditional></hop>
+    <hop><from>Orders table?</from><to>Input there?</to><from_nr>0</from_nr><to_nr>0</to_nr><enabled>Y</enabled><evaluation>Y</evaluation><unconditional>N</unconditional></hop>
+    <hop><from>Orders table?</from><to>Alert</to><from_nr>0</from_nr><to_nr>0</to_nr><enabled>Y</enabled><evaluation>N</evaluation><unconditional>N</unconditional></hop>
+    <hop><from>Input there?</from><to>Load orders</to><from_nr>0</from_nr><to_nr>0</to_nr><enabled>Y</enabled><evaluation>Y</evaluation><unconditional>N</unconditional></hop>
+    <hop><from>Input there?</from><to>Wait</to><from_nr>0</from_nr><to_nr>0</to_nr><enabled>Y</enabled><evaluation>N</evaluation><unconditional>N</unconditional></hop>
+    <hop><from>Wait</from><to>Input there?</to><from_nr>0</from_nr><to_nr>0</to_nr><enabled>Y</enabled><evaluation>Y</evaluation><unconditional>Y</unconditional></hop>
+    <hop><from>Load orders</from><to>Enough rows?</to><from_nr>0</from_nr><to_nr>0</to_nr><enabled>Y</enabled><evaluation>Y</evaluation><unconditional>N</unconditional></hop>
+    <hop><from>Load orders</from><to>Alert</to><from_nr>0</from_nr><to_nr>0</to_nr><enabled>Y</enabled><evaluation>N</evaluation><unconditional>N</unconditional></hop>
+    <hop><from>Enough rows?</from><to>Mark done</to><from_nr>0</from_nr><to_nr>0</to_nr><enabled>Y</enabled><evaluation>Y</evaluation><unconditional>N</unconditional></hop>
+    <hop><from>Enough rows?</from><to>Alert</to><from_nr>0</from_nr><to_nr>0</to_nr><enabled>Y</enabled><evaluation>N</evaluation><unconditional>N</unconditional></hop>
+    <hop><from>Mark done</from><to>Check day</to><from_nr>0</from_nr><to_nr>0</to_nr><enabled>Y</enabled><evaluation>Y</evaluation><unconditional>N</unconditional></hop>
+    <hop><from>Check day</from><to>Analyze</to><from_nr>0</from_nr><to_nr>0</to_nr><enabled>Y</enabled><evaluation>Y</evaluation><unconditional>N</unconditional></hop>
+    <hop><from>Analyze</from><to>Archive</to><from_nr>0</from_nr><to_nr>0</to_nr><enabled>Y</enabled><evaluation>Y</evaluation><unconditional>N</unconditional></hop>
+    <hop><from>Archive</from><to>Refresh marts</to><from_nr>0</from_nr><to_nr>0</to_nr><enabled>Y</enabled><evaluation>Y</evaluation><unconditional>N</unconditional></hop>
+    <hop><from>Refresh marts</from><to>Done</to><from_nr>0</from_nr><to_nr>0</to_nr><enabled>Y</enabled><evaluation>Y</evaluation><unconditional>N</unconditional></hop>
+    <hop><from>Alert</from><to>Stop</to><from_nr>0</from_nr><to_nr>0</to_nr><enabled>Y</enabled><evaluation>Y</evaluation><unconditional>Y</unconditional></hop>
+  </hops>
+  <notepads>
+    <notepad><note>Runs at 02:00</note><xloc>32</xloc><yloc>300</yloc></notepad>
+  </notepads>
+</job>
