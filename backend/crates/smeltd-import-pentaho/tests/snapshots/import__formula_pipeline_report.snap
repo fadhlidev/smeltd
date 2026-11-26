@@ -1,0 +1,24 @@
+---
+source: crates/smeltd-import-pentaho/tests/import.rs
+expression: i.report
+---
+[
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "formula.ktr",
+    "step": "Orders",
+    "id": "orders",
+    "message": "Converted.",
+    "detail": "DataGrid"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "formula.ktr",
+    "step": "Score",
+    "id": "score",
+    "message": "Converted.",
+    "detail": "Formula"
+  }
+]

@@ -11,6 +11,7 @@ publish.workspace = true
 smeltd-core.workspace = true
 smeltd-spec.workspace = true
 encoding_rs.workspace = true
+formualizer-parse.workspace = true
 roxmltree.workspace = true
 serde.workspace = true
 serde_json.workspace = true

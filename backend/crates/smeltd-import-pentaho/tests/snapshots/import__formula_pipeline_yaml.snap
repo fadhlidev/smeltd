@@ -1,0 +1,44 @@
+---
+source: crates/smeltd-import-pentaho/tests/import.rs
+expression: "i.files[0].content"
+---
+apiVersion: smeltd/v1
+kind: Pipeline
+name: Formula demo
+tags:
+  - imported
+nodes:
+  - id: orders
+    type: data_grid
+    fields:
+      - name: name
+      - name: price
+        type: number
+      - name: qty
+        type: integer
+    rows:
+      - - pen
+        - "2.5"
+        - "4"
+  - id: score
+    type: formula
+    fields:
+      - expression: ("price" * "qty")
+        name: total
+        type: number
+      - expression: >-
+          (CASE WHEN (("total" > 5) AND (NOT ("name" IS NULL))) THEN 'big' ELSE 'small'
+          END)
+        name: band
+        type: string
+      - expression: >-
+          concat(concat(concat(upper(left("name", 1)), substr("name", 2,
+          character_length("name"))), ' x'), ((("qty" % 3) + 3) % 3))
+        name: label
+        type: string
+      - expression: round((CAST("qty" AS DOUBLE) / 2), 1)
+        name: half
+        type: number
+links:
+  - from: orders
+    to: score

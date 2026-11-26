@@ -2526,6 +2526,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "formualizer-common"
+version = "4.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "893fbc84536f522b3e3106f92e47a91d8d2ebaf88c71b461d30f5a6b14fd0406"
+dependencies = [
+ "chrono",
+]
+
+[[package]]
+name = "formualizer-parse"
+version = "4.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "46bf2e67dbddfd4bdfe9406fdf410aec457eef8a41441075479493018ab587b1"
+dependencies = [
+ "formualizer-common",
+ "once_cell",
+ "smallvec",
+]
+
+[[package]]
 name = "fraction"
 version = "0.17.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6190,6 +6210,7 @@ name = "smeltd-import-pentaho"
 version = "0.1.0"
 dependencies = [
  "encoding_rs",
+ "formualizer-parse",
  "insta",
  "proptest",
  "roxmltree",

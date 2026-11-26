@@ -45,7 +45,7 @@ pub(super) const NODES: &[MappingEntry] = &[
     ),
     planned("update", &["Update"], "1"),
     planned("execute_sql_script", &["ExecSQL"], "1"),
-    planned("formula", &["Formula"], "1"),
+    supported("formula", &["Formula"], steps::formula),
     supported("group_by", &["GroupBy"], steps::group_by),
     supported(
         "memory_group_by",

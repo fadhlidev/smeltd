@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<transformation>
+  <info>
+    <name>Formula demo</name>
+  </info>
+  <order>
+    <hop><from>Orders</from><to>Score</to><enabled>Y</enabled></hop>
+  </order>
+  <step>
+    <name>Orders</name>
+    <type>DataGrid</type>
+    <fields>
+      <field><name>name</name><type>String</type></field>
+      <field><name>price</name><type>Number</type></field>
+      <field><name>qty</name><type>Integer</type></field>
+    </fields>
+    <data>
+      <line><item>pen</item><item>2.5</item><item>4</item></line>
+    </data>
+  </step>
+  <step>
+    <name>Score</name>
+    <type>Formula</type>
+    <formula>
+      <field_name>total</field_name>
+      <formula_string>[price]*[qty]</formula_string>
+      <value_type>Number</value_type><value_length>-1</value_length><value_precision>-1</value_precision>
+      <replace_field/>
+    </formula>
+    <formula>
+      <field_name>band</field_name>
+      <formula_string>IF(AND([total]&gt;5;NOT(ISBLANK([name])));"big";"small")</formula_string>
+      <value_type>String</value_type>
+      <replace_field/>
+    </formula>
+    <formula>
+      <field_name>label</field_name>
+      <formula_string>UPPER(LEFT([name];1)) &amp; MID([name];2;LEN([name])) &amp; " x" &amp; MOD([qty];3)</formula_string>
+      <value_type>String</value_type>
+      <replace_field/>
+    </formula>
+    <formula>
+      <field_name>half</field_name>
+      <formula_string>ROUND([qty]/2;1)</formula_string>
+      <value_type>Number</value_type>
+      <replace_field/>
+    </formula>
+  </step>
+</transformation>
