@@ -114,12 +114,15 @@ fn placeholder_notes() {
 #[test]
 fn placeholder_messages() {
     let (p, r) = conv(
-        "<step><name>a</name><type>DataGrid</type></step>\
+        "<step><name>a</name><type>ParquetInput</type></step>\
          <step><name>b</name><type>SAPINPUT</type></step>",
     );
     assert!(p.nodes.iter().all(|n| n.node_type == "dummy"));
     let m: Vec<&str> = r.entries().iter().map(|e| e.message.as_str()).collect();
-    assert!(m[0].contains("\"data_grid\" arrives in phase 1"), "{m:?}");
+    assert!(
+        m[0].contains("\"parquet_input\" arrives in phase 3"),
+        "{m:?}"
+    );
     assert!(m[1].contains("retired"), "{m:?}");
 }
 

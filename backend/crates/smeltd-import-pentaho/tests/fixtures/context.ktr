@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<transformation>
+  <info>
+    <name>Context demo</name>
+    <parameters>
+      <parameter><name>REGION</name><default_value>asia</default_value><description>Sales region</description></parameter>
+    </parameters>
+  </info>
+  <order>
+    <hop><from>Grid</from><to>Facts</to><enabled>Y</enabled></hop>
+    <hop><from>Facts</from><to>Vars</to><enabled>Y</enabled></hop>
+    <hop><from>Vars</from><to>Remember</to><enabled>Y</enabled></hop>
+    <hop><from>Remember</from><to>Keep</to><enabled>Y</enabled></hop>
+    <hop><from>Previous</from><to>Keep</to><enabled>Y</enabled></hop>
+  </order>
+  <step>
+    <name>Grid</name>
+    <type>DataGrid</type>
+    <fields>
+      <field><name>code</name><type>String</type><set_empty_string>N</set_empty_string></field>
+      <field><name>since</name><type>Date</type><format>dd/MM/yyyy</format></field>
+      <field><name>total</name><type>Number</type><decimal>,</decimal><group>.</group><format>#,##0.00</format></field>
+    </fields>
+    <data>
+      <line><item>ID</item><item>02/01/2024</item><item>1.234,50</item></line>
+    </data>
+  </step>
+  <step>
+    <name>Facts</name>
+    <type>SystemInfo</type>
+    <fields>
+      <field><name>loaded_at</name><type>system date (fixed)</type></field>
+      <field><name>host</name><type>Hostname</type></field>
+    </fields>
+  </step>
+  <step>
+    <name>Vars</name>
+    <type>GetVariable</type>
+    <fields>
+      <field><name>region</name><variable>${REGION}</variable><type>String</type><trim_type>none</trim_type></field>
+    </fields>
+  </step>
+  <step>
+    <name>Remember</name>
+    <type>SetVariable</type>
+    <fields>
+      <field><field_name>code</field_name><variable_name>LAST_CODE</variable_name><variable_type>ROOT_JOB</variable_type></field>
+    </fields>
+  </step>
+  <step>
+    <name>Previous</name>
+    <type>RowsFromResult</type>
+    <fields>
+      <field><name>code</name><type>String</type></field>
+    </fields>
+  </step>
+  <step>
+    <name>Keep</name>
+    <type>RowsToResult</type>
+  </step>
+</transformation>

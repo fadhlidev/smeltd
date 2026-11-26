@@ -61,3 +61,14 @@ fn fields_pipeline() {
     insta::assert_snapshot!("fields_pipeline_yaml", i.files[0].content);
     insta::assert_json_snapshot!("fields_pipeline_report", i.report);
 }
+
+/// Grids, system facts, variables and results convert without
+/// placeholders and pass the engine's full check.
+#[test]
+fn context_pipeline() {
+    let i = fixture("context.ktr");
+    assert_valid(&i);
+    assert_eq!(i.report.count(Code::Placeholder), 0, "{:?}", i.report);
+    insta::assert_snapshot!("context_pipeline_yaml", i.files[0].content);
+    insta::assert_json_snapshot!("context_pipeline_report", i.report);
+}

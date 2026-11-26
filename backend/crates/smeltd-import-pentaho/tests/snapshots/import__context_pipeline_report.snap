@@ -1,0 +1,60 @@
+---
+source: crates/smeltd-import-pentaho/tests/import.rs
+expression: i.report
+---
+[
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "context.ktr",
+    "step": "Grid",
+    "id": "grid",
+    "message": "Converted.",
+    "detail": "DataGrid"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "context.ktr",
+    "step": "Facts",
+    "id": "facts",
+    "message": "Converted.",
+    "detail": "SystemInfo"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "context.ktr",
+    "step": "Vars",
+    "id": "vars",
+    "message": "Converted.",
+    "detail": "GetVariable"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "context.ktr",
+    "step": "Remember",
+    "id": "remember",
+    "message": "Converted.",
+    "detail": "SetVariable"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "context.ktr",
+    "step": "Previous",
+    "id": "previous",
+    "message": "Converted.",
+    "detail": "RowsFromResult"
+  },
+  {
+    "level": "info",
+    "code": "converted",
+    "source": "context.ktr",
+    "step": "Keep",
+    "id": "keep",
+    "message": "Converted.",
+    "detail": "RowsToResult"
+  }
+]

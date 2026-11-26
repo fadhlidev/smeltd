@@ -1,0 +1,68 @@
+---
+source: crates/smeltd-import-pentaho/tests/import.rs
+expression: "i.files[0].content"
+---
+apiVersion: smeltd/v1
+kind: Pipeline
+name: Context demo
+tags:
+  - imported
+params:
+  REGION:
+    type: string
+    default: asia
+    description: Sales region
+nodes:
+  - id: grid
+    type: data_grid
+    fields:
+      - name: code
+      - format:
+          mask: "%d/%m/%Y"
+        name: since
+        type: date
+      - format:
+          decimal: ","
+          grouping: "."
+          mask: "#,##0.00"
+        name: total
+        type: number
+    rows:
+      - - ID
+        - 02/01/2024
+        - 1.234,50
+  - id: facts
+    type: get_system_info
+    fields:
+      - info: now
+        name: loaded_at
+      - info: host_name
+        name: host
+  - id: vars
+    type: get_variables
+    fields:
+      - name: region
+        variable: REGION
+  - id: remember
+    type: set_variables
+    variables:
+      - field: code
+        variable: LAST_CODE
+  - id: previous
+    type: from_result
+    fields:
+      - name: code
+        type: string
+  - id: keep
+    type: to_result
+links:
+  - from: grid
+    to: facts
+  - from: facts
+    to: vars
+  - from: vars
+    to: remember
+  - from: remember
+    to: keep
+  - from: previous
+    to: keep
