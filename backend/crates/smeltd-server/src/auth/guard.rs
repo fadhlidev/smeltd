@@ -5,8 +5,8 @@
 //!   /auth/login`, and the worker routes other than `GET /workers` (they
 //!   check the worker token themselves).
 //! - Viewer: every `GET`, plus checks that change nothing (`POST
-//!   /validate`, `POST /fields`) and the caller's own session and tokens
-//!   (`/auth/...`).
+//!   /validate`, `POST /fields`, `POST /import/preview`) and the caller's
+//!   own session and tokens (`/auth/...`).
 //! - Admin: setting and removing secrets.
 //! - Editor: everything else (editing files, starting and stopping runs,
 //!   schedules, notifications, connections, git).
@@ -65,7 +65,10 @@ fn needs(method: &Method, path: &str) -> Option<Role> {
     if route.starts_with("/workers/") || (route == "/workers" && *method == Method::POST) {
         return None;
     }
-    if read || route.starts_with("/auth/") || matches!(route, "/validate" | "/fields") {
+    if read
+        || route.starts_with("/auth/")
+        || matches!(route, "/validate" | "/fields" | "/import/preview")
+    {
         return Some(Role::Viewer);
     }
     if route.starts_with("/secrets/") {

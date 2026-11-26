@@ -9,6 +9,7 @@
 //! - [`project`]: `GET /api/v1/project` (the project folder being served)
 //! - [`files`]: `/api/v1/files`, `/history`, `/diff`, `/restore` (project files and revisions)
 //! - [`git`]: status, branches, log, diff, commit, pull, push and switch under `/api/v1/git`
+//! - [`import`]: `POST /api/v1/import/preview` and `/apply` (uploaded .ktr/.kjb files into definitions)
 //! - [`openapi`]: `GET /api/v1/openapi.json` (this API, described) and `GET /api/docs`
 //!
 //! Errors from every route go through [`error::ApiError`].
@@ -21,6 +22,7 @@ pub mod environments;
 pub mod error;
 pub mod files;
 pub mod git;
+pub mod import;
 pub mod metrics;
 pub mod names;
 pub mod notifications;
@@ -74,13 +76,17 @@ pub struct ServerConfig {
     /// Users file (env `SMELTD_USERS_FILE`); while it holds no user,
     /// sign-in is off.
     pub users: PathBuf,
+    /// How much one import upload may hold (env `SMELTD_IMPORT_MAX_FILES`,
+    /// `SMELTD_IMPORT_MAX_BYTES`).
+    pub import: import::ImportLimits,
 }
 
 /// Builds the full application router. It is kept separate from [`serve`] so
 /// tests can drive it in-process without opening a socket. Runs read
 /// `${secret:NAME}` from the store at `secrets` and work in `project`;
 /// `files` serves that project's files, `git_bin` runs git writes,
-/// `runs` holds the runs it starts and `auth` says who may do what.
+/// `runs` holds the runs it starts, `auth` says who may do what and
+/// `import` bounds import uploads.
 pub fn router(
     secrets: StoreLocation,
     project: Arc<Project>,
@@ -88,6 +94,7 @@ pub fn router(
     git_bin: PathBuf,
     runs: Arc<runs::Runs>,
     auth: Arc<auth::Auth>,
+    import: import::ImportLimits,
 ) -> Router {
     let git = git::GitState {
         dir: project.dir.clone(),
@@ -96,7 +103,7 @@ pub fn router(
     };
     let ops = metrics::routes(Arc::clone(&runs), project.dir.clone());
     let guard = axum::middleware::from_fn_with_state(Arc::clone(&auth), auth::guard);
-    let (app, doc) = api(secrets, project, files, git, runs, auth).split_for_parts();
+    let (app, doc) = api(secrets, project, files, git, runs, auth, import).split_for_parts();
     Router::new()
         .merge(system::root_routes())
         .merge(ops)
@@ -116,6 +123,7 @@ fn api(
     git: git::GitState,
     runs: Arc<runs::Runs>,
     auth: Arc<auth::Auth>,
+    import: import::ImportLimits,
 ) -> OpenApiRouter {
     let api = OpenApiRouter::new()
         .merge(system::api_routes())
@@ -126,6 +134,7 @@ fn api(
         .merge(files::routes(Arc::clone(&files)))
         .merge(git::routes(git))
         .merge(environments::routes(Arc::clone(&files)))
+        .merge(import::routes(Arc::clone(&files), import))
         .merge(secrets::routes(secrets.clone()))
         .merge({
             let state = runs::RunsState {
@@ -202,6 +211,7 @@ pub async fn serve(cfg: ServerConfig) -> smeltd_core::Result<()> {
         cfg.git,
         Arc::clone(&runs),
         users,
+        cfg.import,
     );
     let closing = Arc::clone(&runs);
     let served = axum::serve(listener, app)
@@ -296,6 +306,7 @@ pub(crate) mod test_util {
             git.into(),
             runs,
             users,
+            crate::import::ImportLimits::default(),
         )
     }
 
@@ -313,6 +324,7 @@ pub(crate) mod test_util {
             "git".into(),
             std::sync::Arc::default(),
             auth,
+            crate::import::ImportLimits::default(),
         )
     }
 
@@ -391,6 +403,7 @@ mod tests {
             scheduler: true,
             worker_token: None,
             users: crate::test_util::temp_dir("serve-users").join("users.json"),
+            import: crate::import::ImportLimits::default(),
         };
         let e = crate::serve(cfg).await.expect_err("missing project");
         assert!(e.to_string().contains("can't be opened"), "{e}");

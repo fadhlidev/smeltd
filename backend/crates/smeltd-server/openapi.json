@@ -702,6 +702,48 @@
         ],
         "type": "object"
       },
+      "ErrorBody": {
+        "description": "Body of every error answer.",
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/ErrorDetail",
+            "description": "What went wrong."
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "type": "object"
+      },
+      "ErrorDetail": {
+        "description": "The error inside [`ErrorBody`].",
+        "properties": {
+          "code": {
+            "description": "Stable snake_case code that clients branch on.",
+            "type": "string"
+          },
+          "issues": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Diagnostics",
+                "description": "Every problem found in a definition, when that is what failed."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "description": "One plain sentence a person can act on.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
       "Event": {
         "description": "How a run ended, as a notification listens for it.",
         "enum": [
@@ -863,6 +905,172 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "ImportApplied": {
+        "description": "Answer of `POST /import/apply`.",
+        "properties": {
+          "files": {
+            "description": "Files written, in the order of the preview.",
+            "items": {
+              "$ref": "#/components/schemas/WrittenFile"
+            },
+            "type": "array"
+          },
+          "report": {
+            "description": "What happened, step by step.",
+            "items": {
+              "$ref": "#/components/schemas/ImportEntry"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "files",
+          "report"
+        ],
+        "type": "object"
+      },
+      "ImportCode": {
+        "description": "What happened, as a stable code.",
+        "enum": [
+          "converted",
+          "placeholder",
+          "skipped",
+          "dropped_setting",
+          "changed_setting",
+          "unresolved_reference",
+          "secret_reference"
+        ],
+        "type": "string"
+      },
+      "ImportEntry": {
+        "description": "One line of the import report.",
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ImportCode",
+            "description": "What happened."
+          },
+          "detail": {
+            "description": "Technical detail, for debugging.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Id of the node or task it became.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "level": {
+            "$ref": "#/components/schemas/ImportLevel",
+            "description": "How much it matters."
+          },
+          "message": {
+            "description": "One plain sentence, safe to show as-is.",
+            "type": "string"
+          },
+          "source": {
+            "description": "Source file (path inside the upload).",
+            "type": "string"
+          },
+          "step": {
+            "description": "Step name in the source file, when it is about one step.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "level",
+          "code",
+          "source",
+          "message"
+        ],
+        "type": "object"
+      },
+      "ImportFileKind": {
+        "description": "What a produced file holds.",
+        "enum": [
+          "pipeline",
+          "workflow",
+          "connection"
+        ],
+        "type": "string"
+      },
+      "ImportLevel": {
+        "description": "How much a report entry matters.",
+        "enum": [
+          "info",
+          "warning",
+          "error"
+        ],
+        "type": "string"
+      },
+      "ImportPreview": {
+        "description": "Answer of `POST /import/preview`.",
+        "properties": {
+          "files": {
+            "description": "Files the import would write.",
+            "items": {
+              "$ref": "#/components/schemas/ImportedFile"
+            },
+            "type": "array"
+          },
+          "report": {
+            "description": "What happened, step by step.",
+            "items": {
+              "$ref": "#/components/schemas/ImportEntry"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "files",
+          "report"
+        ],
+        "type": "object"
+      },
+      "ImportedFile": {
+        "description": "One file the import produces.",
+        "properties": {
+          "content": {
+            "description": "File content (YAML).",
+            "type": "string"
+          },
+          "exists": {
+            "description": "A file is already at `path`; applying needs `overwrite`.",
+            "type": "boolean"
+          },
+          "issues": {
+            "$ref": "#/components/schemas/Diagnostics",
+            "description": "What the engine's check finds in it (empty when it can run)."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ImportFileKind",
+            "description": "What it holds."
+          },
+          "path": {
+            "description": "Project-relative path it goes to.",
+            "type": "string"
+          },
+          "source": {
+            "description": "Source file it came from, as uploaded.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "kind",
+          "source",
+          "content",
+          "exists",
+          "issues"
+        ],
         "type": "object"
       },
       "Job": {
@@ -4241,6 +4449,185 @@
         ]
       }
     },
+    "/api/v1/import/apply": {
+      "post": {
+        "operationId": "apply_import",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "description": "The form of `POST /import/apply` (describes the API only).",
+                "properties": {
+                  "file": {
+                    "description": "Files to convert; the file name (folders included) is the source path.",
+                    "items": {
+                      "format": "binary",
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "folder": {
+                    "description": "Project folder the definitions go to (default: the project root).",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "overwrite": {
+                    "description": "`true` replaces files that already exist.",
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "file"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportApplied"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not a form, no file, or nothing to import."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Files exist and `overwrite` is off; nothing was written."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Over the upload limits."
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Built without the importer."
+          }
+        },
+        "summary": "`POST /import/apply`: converts the upload and writes every file.\nNothing is written when one exists and `overwrite` isn't `true`.",
+        "tags": [
+          "import"
+        ]
+      }
+    },
+    "/api/v1/import/preview": {
+      "post": {
+        "operationId": "preview_import",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "description": "The form of `POST /import/preview` (describes the API only).",
+                "properties": {
+                  "file": {
+                    "description": "Files to convert; the file name (folders included) is the source path.",
+                    "items": {
+                      "format": "binary",
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "folder": {
+                    "description": "Project folder the definitions go to (default: the project root).",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "file"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportPreview"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not a form, no file, or nothing to import."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Over the upload limits."
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Built without the importer."
+          }
+        },
+        "summary": "`POST /import/preview`: the files an upload converts to, whether each\nalready exists, the engine's check of each, and the report. Writes\nnothing.",
+        "tags": [
+          "import"
+        ]
+      }
+    },
     "/api/v1/nodes": {
       "get": {
         "operationId": "list_nodes",
@@ -5586,6 +5973,10 @@
     {
       "description": "Environment variable files.",
       "name": "environments"
+    },
+    {
+      "description": "Definitions converted from uploaded files of other tools.",
+      "name": "import"
     },
     {
       "description": "Secret names (values are write-only).",

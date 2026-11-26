@@ -34,6 +34,7 @@ pub const UI_PATH: &str = "/api/docs";
         (name = "git", description = "Git state of the project folder."),
         (name = "connections", description = "Shared connections and their test, browse and preview."),
         (name = "environments", description = "Environment variable files."),
+        (name = "import", description = "Definitions converted from uploaded files of other tools."),
         (name = "secrets", description = "Secret names (values are write-only)."),
         (name = "runs", description = "Runs, previews and their live events."),
         (name = "schedules", description = "Runs started on a cron pattern."),

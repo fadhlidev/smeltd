@@ -135,6 +135,61 @@ impl Files {
         Ok((w.created, w.etag_text))
     }
 
+    /// Writes every `(path, bytes)` of `files` in one step under the change
+    /// lock. Without `overwrite` nothing is written when one of them
+    /// exists (409 naming them all); with it, existing files are replaced
+    /// and their old content kept as a revision. A failure part-way (disk
+    /// full) leaves the files written before it.
+    ///
+    /// # Errors
+    /// 400 for a bad path, 409 for existing files without `overwrite`,
+    /// I/O failures.
+    pub(crate) async fn put_all(
+        self: &Arc<Self>,
+        files: Vec<(String, Vec<u8>)>,
+        overwrite: bool,
+    ) -> Result<Vec<WrittenFile>, ApiError> {
+        let parsed = files
+            .into_iter()
+            .map(|(raw, bytes)| Ok((RelPath::parse(&raw)?, bytes)))
+            .collect::<Result<Vec<_>, FileError>>()?;
+        self.run(true, move |s| {
+            let mut exists = Vec::with_capacity(parsed.len());
+            for (path, _) in &parsed {
+                exists.push(s.read_opt(path)?.is_some());
+            }
+            if !overwrite {
+                let taken: Vec<&str> = parsed
+                    .iter()
+                    .zip(&exists)
+                    .filter(|(_, e)| **e)
+                    .map(|((p, _), _)| p.as_str())
+                    .collect();
+                if !taken.is_empty() {
+                    return Err(FileError::AlreadyExists(format!(
+                        "Nothing was written: these files already exist: {}. Turn on overwrite to replace them.",
+                        taken.join(", ")
+                    )));
+                }
+            }
+            let mut out = Vec::with_capacity(parsed.len());
+            for ((path, bytes), existed) in parsed.iter().zip(exists) {
+                let pre = Precondition {
+                    if_match: existed.then(headers::IfMatch::any),
+                    if_none_match: None,
+                };
+                let w = s.write(path, bytes, &pre)?;
+                out.push(WrittenFile {
+                    path: path.as_str().to_owned(),
+                    etag: w.etag_text,
+                    size: w.size,
+                });
+            }
+            Ok(out)
+        })
+        .await
+    }
+
     /// Deletes the project file `raw` under the rules of
     /// `DELETE /files/{path}` (needs `If-Match`).
     pub(crate) async fn remove(

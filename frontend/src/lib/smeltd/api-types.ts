@@ -511,6 +511,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/import/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * `POST /import/apply`: converts the upload and writes every file.
+         *     Nothing is written when one exists and `overwrite` isn't `true`.
+         */
+        post: operations["apply_import"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/import/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * `POST /import/preview`: the files an upload converts to, whether each
+         *     already exists, the engine's check of each, and the report. Writes
+         *     nothing.
+         */
+        post: operations["preview_import"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/nodes": {
         parameters: {
             query?: never;
@@ -1346,6 +1387,19 @@ export interface components {
             /** @description Environment names, sorted. */
             environments: string[];
         };
+        /** @description Body of every error answer. */
+        ErrorBody: {
+            /** @description What went wrong. */
+            error: components["schemas"]["ErrorDetail"];
+        };
+        /** @description The error inside [`ErrorBody`]. */
+        ErrorDetail: {
+            /** @description Stable snake_case code that clients branch on. */
+            code: string;
+            issues?: components["schemas"]["Diagnostics"] | null;
+            /** @description One plain sentence a person can act on. */
+            message: string;
+        };
         /**
          * @description How a run ended, as a notification listens for it.
          * @enum {string}
@@ -1403,6 +1457,67 @@ export interface components {
              */
             error?: string | null;
             report?: components["schemas"]["RunReport"] | null;
+        };
+        /** @description Answer of `POST /import/apply`. */
+        ImportApplied: {
+            /** @description Files written, in the order of the preview. */
+            files: components["schemas"]["WrittenFile"][];
+            /** @description What happened, step by step. */
+            report: components["schemas"]["ImportEntry"][];
+        };
+        /**
+         * @description What happened, as a stable code.
+         * @enum {string}
+         */
+        ImportCode: "converted" | "placeholder" | "skipped" | "dropped_setting" | "changed_setting" | "unresolved_reference" | "secret_reference";
+        /** @description One line of the import report. */
+        ImportEntry: {
+            /** @description What happened. */
+            code: components["schemas"]["ImportCode"];
+            /** @description Technical detail, for debugging. */
+            detail?: string | null;
+            /** @description Id of the node or task it became. */
+            id?: string | null;
+            /** @description How much it matters. */
+            level: components["schemas"]["ImportLevel"];
+            /** @description One plain sentence, safe to show as-is. */
+            message: string;
+            /** @description Source file (path inside the upload). */
+            source: string;
+            /** @description Step name in the source file, when it is about one step. */
+            step?: string | null;
+        };
+        /**
+         * @description What a produced file holds.
+         * @enum {string}
+         */
+        ImportFileKind: "pipeline" | "workflow" | "connection";
+        /**
+         * @description How much a report entry matters.
+         * @enum {string}
+         */
+        ImportLevel: "info" | "warning" | "error";
+        /** @description Answer of `POST /import/preview`. */
+        ImportPreview: {
+            /** @description Files the import would write. */
+            files: components["schemas"]["ImportedFile"][];
+            /** @description What happened, step by step. */
+            report: components["schemas"]["ImportEntry"][];
+        };
+        /** @description One file the import produces. */
+        ImportedFile: {
+            /** @description File content (YAML). */
+            content: string;
+            /** @description A file is already at `path`; applying needs `overwrite`. */
+            exists: boolean;
+            /** @description What the engine's check finds in it (empty when it can run). */
+            issues: components["schemas"]["Diagnostics"];
+            /** @description What it holds. */
+            kind: components["schemas"]["ImportFileKind"];
+            /** @description Project-relative path it goes to. */
+            path: string;
+            /** @description Source file it came from, as uploaded. */
+            source: string;
         };
         /** @description A run handed to a worker. */
         Job: {
@@ -3160,6 +3275,127 @@ export interface operations {
                     "application/json": components["schemas"]["RevisionList"];
                     "application/octet-stream": number[];
                     "text/plain": string;
+                };
+            };
+        };
+    };
+    apply_import: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** @description Files to convert; the file name (folders included) is the source path. */
+                    file: string[];
+                    /** @description Project folder the definitions go to (default: the project root). */
+                    folder?: string | null;
+                    /** @description `true` replaces files that already exist. */
+                    overwrite?: boolean | null;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportApplied"];
+                };
+            };
+            /** @description Not a form, no file, or nothing to import. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Files exist and `overwrite` is off; nothing was written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Over the upload limits. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Built without the importer. */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    preview_import: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** @description Files to convert; the file name (folders included) is the source path. */
+                    file: string[];
+                    /** @description Project folder the definitions go to (default: the project root). */
+                    folder?: string | null;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportPreview"];
+                };
+            };
+            /** @description Not a form, no file, or nothing to import. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Over the upload limits. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Built without the importer. */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };

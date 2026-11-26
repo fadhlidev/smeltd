@@ -14,7 +14,7 @@ path = "src/main.rs"
 [features]
 default = ["import"]
 # `smeltd import`: converts .ktr/.kjb files into Smeltd definitions.
-import = ["dep:smeltd-import-pentaho"]
+import = ["dep:smeltd-import-pentaho", "smeltd-server/import"]
 
 [dependencies]
 smeltd-core.workspace = true

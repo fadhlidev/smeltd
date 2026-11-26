@@ -7,10 +7,16 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+default = ["import"]
+# `/api/v1/import/*`: converts uploaded .ktr/.kjb files. Off: those routes answer 501.
+import = ["dep:smeltd-import-pentaho"]
+
 [dependencies]
 smeltd-core.workspace = true
 smeltd-spec.workspace = true
 smeltd-engine.workspace = true
+smeltd-import-pentaho = { workspace = true, optional = true }
 arrow-array.workspace = true
 arrow-json.workspace = true
 axum.workspace = true
@@ -52,6 +58,7 @@ futures-util.workspace = true
 tokio-tungstenite.workspace = true
 http-body-util.workspace = true
 tower.workspace = true
+zip.workspace = true
 
 [lints]
 workspace = true

@@ -472,6 +472,23 @@ pub enum Command {
         /// Runs the worker takes at the same time.
         #[arg(long, env = "SMELTD_WORKER_SLOTS", default_value_t = 1)]
         slots: usize,
+        /// Most definition files one import upload may hold (archives
+        /// unpacked).
+        #[arg(
+            long = "import-max-files",
+            env = "SMELTD_IMPORT_MAX_FILES",
+            default_value_t = 2_000,
+            value_name = "N"
+        )]
+        import_max_files: usize,
+        /// Most bytes one import upload may hold (archives unpacked).
+        #[arg(
+            long = "import-max-bytes",
+            env = "SMELTD_IMPORT_MAX_BYTES",
+            default_value_t = 268_435_456,
+            value_name = "BYTES"
+        )]
+        import_max_bytes: u64,
         /// Where the users file is.
         #[command(flatten)]
         users: UsersArgs,

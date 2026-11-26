@@ -26,6 +26,14 @@ fn roles_per_route() {
     assert_eq!(need(Method::POST, "/api/v1/validate"), Some(Role::Viewer));
     assert_eq!(need(Method::POST, "/api/v1/fields"), Some(Role::Viewer));
     assert_eq!(
+        need(Method::POST, "/api/v1/import/preview"),
+        Some(Role::Viewer)
+    );
+    assert_eq!(
+        need(Method::POST, "/api/v1/import/apply"),
+        Some(Role::Editor)
+    );
+    assert_eq!(
         need(Method::POST, "/api/v1/auth/tokens"),
         Some(Role::Viewer)
     );

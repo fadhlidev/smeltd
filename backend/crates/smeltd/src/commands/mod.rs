@@ -132,6 +132,8 @@ pub async fn dispatch(
             labels,
             slots,
             users,
+            import_max_files,
+            import_max_bytes,
         } => {
             let worker_token = worker_token.and_then(smeltd_server::workers::WorkerToken::new);
             if worker {
@@ -167,6 +169,10 @@ pub async fn dispatch(
                 scheduler,
                 worker_token,
                 users: users::file(&users),
+                import: smeltd_server::import::ImportLimits {
+                    max_files: import_max_files,
+                    max_bytes: import_max_bytes,
+                },
             };
             served(smeltd_server::serve(cfg).await, &project, err)
         }
@@ -348,6 +354,8 @@ mod tests {
             labels: Vec::new(),
             slots: 1,
             users: crate::cli::UsersArgs { users_file: None },
+            import_max_files: 2_000,
+            import_max_bytes: 268_435_456,
         };
         let (r, _, err) = capture(serve(dir.clone())).await;
         let e = r.expect_err("bad project file");
@@ -374,6 +382,8 @@ mod tests {
             labels: vec!["a".into()],
             slots: 1,
             users: crate::cli::UsersArgs { users_file: None },
+            import_max_files: 2_000,
+            import_max_bytes: 268_435_456,
         };
         let (r, _, _) = capture(worker(dir.clone(), None)).await;
         let e = r.expect_err("no server");

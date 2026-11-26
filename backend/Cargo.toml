@@ -14,11 +14,11 @@ publish = false
 smeltd-core = { path = "crates/smeltd-core" }
 smeltd-spec = { path = "crates/smeltd-spec" }
 smeltd-engine = { path = "crates/smeltd-engine" }
-smeltd-server = { path = "crates/smeltd-server" }
+smeltd-server = { path = "crates/smeltd-server", default-features = false }
 smeltd-import-pentaho = { path = "crates/smeltd-import-pentaho" }
 
 anyhow = "1"
-axum = { version = "0.8", features = ["ws"] }
+axum = { version = "0.8", features = ["multipart", "ws"] }
 clap = { version = "4.6", features = ["derive", "env"] }
 # Shell completion scripts generated from the clap definition (`smeltd completion`).
 clap_complete = "4.6"
