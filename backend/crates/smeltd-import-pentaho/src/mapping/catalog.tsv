@@ -83,7 +83,7 @@ node	s3_file_output	3
 node	synchronize_after_merge	3
 node	xml_output	3
 node	execute_record_sql_script	3
-node	modified_java_script_value	3
+node	javascript	3
 node	python_executor	3
 node	regex_evaluation	3
 node	analytic_query	3

@@ -130,7 +130,7 @@ pub(super) const NODES: &[MappingEntry] = &[
     planned("synchronize_after_merge", &["SynchronizeAfterMerge"], "3"),
     planned("xml_output", &["XMLOutput"], "3"),
     planned("execute_record_sql_script", &["ExecSQLRow"], "3"),
-    planned("modified_java_script_value", &["ScriptValueMod"], "3"),
+    planned("javascript", &["ScriptValueMod"], "3"),
     planned("python_executor", &[], "3"),
     planned("regex_evaluation", &["RegexEval"], "3"),
     planned("analytic_query", &["AnalyticQuery"], "3"),
