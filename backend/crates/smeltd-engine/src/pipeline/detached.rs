@@ -140,6 +140,7 @@ async fn detached(
         output,
         result,
         vars: Arc::default(),
+        env: Arc::default(),
     };
     node.run(io).await?;
     let mut batches = Vec::with_capacity(out.len());

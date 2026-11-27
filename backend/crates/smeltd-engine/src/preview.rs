@@ -121,12 +121,17 @@ pub async fn preview(
     let mut run = trimmed;
     run.links.push(link);
     let result = Arc::default();
+    let env = Arc::new(pipeline::NodeEnv::new(
+        Arc::new(registry.clone()),
+        Arc::new(ctx.clone()),
+        stop.clone(),
+    ));
     let mut steps = pipeline::execute_built(
         &run,
         nodes,
         &result,
         &ready.vars,
-        &stop,
+        &env,
         &crate::observe::Quiet,
         None,
     )

@@ -1,13 +1,15 @@
 //! `run_pipeline`: runs a pipeline file with the same engine as `smeltd run`.
 
-use std::path::Path;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use schemars::JsonSchema;
 use serde::Deserialize;
-use smeltd_core::{Diagnostic, Error};
+use smeltd_core::Diagnostic;
 use smeltd_spec::Definition;
 
+use crate::child::{Child, Kind, first_problem};
+use crate::pipeline::NodeEnv;
 use crate::registry::{Category, TaskSpec};
 use crate::report::{StepReport, StepStatus};
 use crate::result::ResultIo;
@@ -57,43 +59,26 @@ impl Task for Running {
     fn run(&self, cx: TaskContext) -> TaskFuture {
         let file = Arc::clone(&self.file);
         Box::pin(async move {
-            let path = cx.run.locate(&file)?;
-            let src = std::fs::read_to_string(&path).map_err(|e| {
-                Diagnostic::error(format!("Can't read the pipeline file \"{file}\": {e}"))
-                    .with_detail(format!("{}: {e}", path.display()))
-            })?;
-            let cant_run = |e: Error| {
-                let (summary, detail) = first_problem(&e);
-                Diagnostic::error(format!("Pipeline \"{file}\" can't run: {summary}"))
-                    .with_detail(detail)
-            };
-            let def = cx.registry.load(&src).map_err(cant_run)?;
-            if !matches!(def, Definition::Pipeline(_)) {
-                return Err(Diagnostic::error(format!(
-                    "\"{file}\" is a workflow; run_pipeline only runs pipelines."
-                ))
-                .with_detail("run_pipeline target is not a pipeline"));
-            }
-            let dir = path.parent().unwrap_or(Path::new("")).to_path_buf();
-            let ctx = (*cx.run).clone().with_definition_dir(dir);
-            let ready = crate::prepare(&cx.registry, &def, &ctx).map_err(cant_run)?;
+            let child = Child::load(&cx.registry, &cx.run, &file, Kind::Pipeline, "run_pipeline")?;
+            let (ctx, ready) = child.prepare(&cx.registry, BTreeMap::new())?;
             let Definition::Pipeline(p) = &ready.def else {
-                unreachable!("checked above")
+                unreachable!("checked by Child::load")
             };
             // A failing node cancels the whole token it gets; a child keeps
             // that inside this pipeline, so other workflow branches go on.
             let result = Arc::new(ResultIo::new(input(&cx)));
-            let steps = crate::run_pipeline(
-                &cx.registry,
-                p,
-                &ready,
-                &result,
-                &cx.cancel.child_token(),
-                &crate::observe::Quiet,
-                None,
-            )
-            .await
-            .map_err(cant_run)?;
+            let env = Arc::new(NodeEnv::new(
+                Arc::clone(&cx.registry),
+                Arc::new(ctx),
+                cx.cancel.child_token(),
+            ));
+            let steps = crate::run_pipeline(p, &ready, &result, &env, &crate::observe::Quiet, None)
+                .await
+                .map_err(|e| {
+                    let (summary, detail) = first_problem(&e);
+                    Diagnostic::error(format!("Pipeline \"{file}\" can't run: {summary}"))
+                        .with_detail(detail)
+                })?;
             let mut done = outcome(&file, p, &steps)?;
             (done.records, done.files) = result.take();
             Ok(done)
@@ -111,17 +96,6 @@ pub(super) fn input(cx: &TaskContext) -> Arc<TaskResult> {
             files: cx.previous.files.clone(),
             ..TaskResult::default()
         }),
-    }
-}
-
-/// Summary and detail of the first problem in `e`.
-pub(super) fn first_problem(e: &Error) -> (String, String) {
-    match e {
-        Error::InvalidDefinition(ds) => ds.first_error().map_or_else(
-            || (e.to_string(), e.to_string()),
-            |d| (d.summary.clone(), d.detail.clone().unwrap_or_default()),
-        ),
-        other => (other.to_string(), other.to_string()),
     }
 }
 
@@ -160,12 +134,27 @@ fn outcome(
 mod tests {
     use super::*;
 
-    /// Non-definition errors still read as one line.
+    /// A failing node fails the task with its problem; a cancelled one says so.
     #[test]
-    fn first_problem_of_other_errors() {
-        let e = Error::NotImplemented("x");
-        assert_eq!(first_problem(&e).0, "not implemented yet: x");
-        let empty = Error::InvalidDefinition(smeltd_core::Diagnostics::new());
-        assert_eq!(first_problem(&empty).0, empty.to_string());
+    fn outcome_of_failed_and_cancelled() {
+        let p: smeltd_spec::Pipeline = serde_json::from_value(serde_json::json!({
+            "apiVersion": "smeltd/v1", "name": "p", "nodes": []
+        }))
+        .expect("pipeline");
+        let s = StepReport {
+            id: "x".into(),
+            step_type: "dummy".into(),
+            status: StepStatus::Cancelled,
+            records_in: 0,
+            records_out: 0,
+            records_error: 0,
+            records_per_sec: 0.0,
+            duration_ms: 0,
+            runs: None,
+            error: None,
+            retries: Vec::new(),
+        };
+        let e = outcome("f.yaml", &p, &[s]).expect_err("cancelled");
+        assert_eq!(e.summary, "Pipeline \"f.yaml\" was cancelled.");
     }
 }

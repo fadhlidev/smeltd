@@ -13,6 +13,7 @@ use crate::debug::Watchpoint;
 use crate::result::ResultIo;
 use crate::vars::RunVars;
 
+use super::env::NodeEnv;
 use super::reject::{Rejection, rejected_batch, uncaught};
 
 /// Records that went in and out of one node. Updated by [`Input`] and
@@ -65,6 +66,8 @@ pub struct NodeIo {
     pub result: Arc<ResultIo>,
     /// The run's variables, to read and set (see [`crate::vars::RunVars`]).
     pub vars: Arc<RunVars>,
+    /// Step types, run context and cancel token (see [`NodeEnv`]).
+    pub env: Arc<NodeEnv>,
 }
 
 /// The named info streams of one node copy. A node takes each one it declared

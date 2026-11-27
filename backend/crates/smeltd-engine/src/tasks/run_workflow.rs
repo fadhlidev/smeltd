@@ -14,15 +14,16 @@
 //! stops only the child. A workflow that would run itself, directly or
 //! through other workflows, fails instead of looping forever.
 
-use std::path::Path;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use schemars::JsonSchema;
 use serde::Deserialize;
-use smeltd_core::{Diagnostic, Error};
+use smeltd_core::Diagnostic;
 use smeltd_spec::Definition;
 
-use super::run_pipeline::{first_problem, input};
+use super::run_pipeline::input;
+use crate::child::{Child, Kind, first_problem};
 use crate::registry::{Category, TaskSpec};
 use crate::report::{RunStatus, StepReport};
 use crate::workflow::{Task, TaskContext, TaskFuture, TaskResult};
@@ -71,40 +72,10 @@ impl Task for Running {
     fn run(&self, cx: TaskContext) -> TaskFuture {
         let file = Arc::clone(&self.file);
         Box::pin(async move {
-            let path = cx.run.locate(&file)?;
-            let src = std::fs::read_to_string(&path).map_err(|e| {
-                Diagnostic::error(format!("Can't read the workflow file \"{file}\": {e}"))
-                    .with_detail(format!("{}: {e}", path.display()))
-            })?;
-            // Canonical so `a/../x` and `x` are the same file; read above,
-            // so it exists.
-            let key = path.canonicalize().unwrap_or_else(|_| path.clone());
-            if cx.run.is_running_workflow(&key) {
-                return Err(Diagnostic::error(format!(
-                    "\"{file}\" runs itself, directly or through other workflows. Remove the loop."
-                ))
-                .with_detail(format!("{} is already running", key.display())));
-            }
-            let cant_run = |e: Error| {
-                let (summary, detail) = first_problem(&e);
-                Diagnostic::error(format!("Workflow \"{file}\" can't run: {summary}"))
-                    .with_detail(detail)
-            };
-            let def = cx.registry.load(&src).map_err(cant_run)?;
-            if !matches!(def, Definition::Workflow(_)) {
-                return Err(Diagnostic::error(format!(
-                    "\"{file}\" is a pipeline; run_workflow only runs workflows."
-                ))
-                .with_detail("run_workflow target is not a workflow"));
-            }
-            let dir = path.parent().unwrap_or(Path::new("")).to_path_buf();
-            let ctx = (*cx.run)
-                .clone()
-                .with_definition_dir(dir)
-                .running_workflow(key);
-            let ready = crate::prepare(&cx.registry, &def, &ctx).map_err(cant_run)?;
+            let child = Child::load(&cx.registry, &cx.run, &file, Kind::Workflow, "run_workflow")?;
+            let (ctx, ready) = child.prepare(&cx.registry, BTreeMap::new())?;
             let Definition::Workflow(w) = &ready.def else {
-                unreachable!("checked above")
+                unreachable!("checked by Child::load")
             };
             let (steps, status, ended) = Box::pin(crate::workflow::execute(
                 &cx.registry,
@@ -116,7 +87,11 @@ impl Task for Running {
                 &crate::observe::Quiet,
             ))
             .await
-            .map_err(cant_run)?;
+            .map_err(|e| {
+                let (summary, detail) = first_problem(&e);
+                Diagnostic::error(format!("Workflow \"{file}\" can't run: {summary}"))
+                    .with_detail(detail)
+            })?;
             outcome(&file, status, &steps, ended)
         })
     }

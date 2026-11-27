@@ -6,6 +6,7 @@
 //! pipelines, [`preview`] shows the records one node sends, [`report`] defines the run outcome types, [`vars`] gives
 //! `${...}` references their values, and this file holds the entry point.
 
+mod child;
 pub mod condition;
 pub mod connections;
 mod deadline;
@@ -157,9 +158,12 @@ impl Ready {
             let (steps, status) = match def {
                 Definition::Pipeline(p) => {
                     let result = Arc::default();
-                    let steps =
-                        run_pipeline(registry, p, ready, &result, &deadline.token, obs, debug)
-                            .await?;
+                    let env = Arc::new(pipeline::NodeEnv::new(
+                        Arc::new(registry.clone()),
+                        Arc::new(ctx.clone()),
+                        deadline.token.clone(),
+                    ));
+                    let steps = run_pipeline(p, ready, &result, &env, obs, debug).await?;
                     let status = RunReport::status_of(&steps);
                     (steps, status)
                 }
@@ -229,22 +233,22 @@ pub(crate) fn prepare(
     Ok(ready)
 }
 
-/// Runs a prepared pipeline with `result` as its result side and logs every
-/// node; problems have secret values hidden. With `debug`, nodes pause at
-/// its breakpoints. Also used by the `run_pipeline` task (no breakpoints).
+/// Runs a prepared pipeline with `result` as its result side in `env` and
+/// logs every node; problems have secret values hidden. With `debug`, nodes
+/// pause at its breakpoints. Also used by steps that run child pipelines
+/// (no breakpoints).
 ///
 /// # Errors
 /// [`Error::InvalidDefinition`] if a node can't be built.
 pub(crate) async fn run_pipeline(
-    registry: &Registry,
     p: &smeltd_spec::Pipeline,
     ready: &vars::Prepared,
     result: &Arc<result::ResultIo>,
-    cancel: &CancellationToken,
+    env: &Arc<pipeline::NodeEnv>,
     obs: &dyn observe::Observer,
     debug: Option<&Arc<debug::Debugger>>,
 ) -> Result<Vec<StepReport>> {
-    let mut steps = pipeline::execute(registry, p, result, &ready.vars, cancel, obs, debug).await?;
+    let mut steps = pipeline::execute(p, result, &ready.vars, env, obs, debug).await?;
     for e in steps.iter_mut().filter_map(|s| s.error.as_mut()) {
         ready.hide_diagnostic(e);
     }

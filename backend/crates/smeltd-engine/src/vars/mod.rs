@@ -61,9 +61,10 @@ pub struct RunContext {
     /// Values set by steps during the run, shared by every clone of this
     /// context so later steps see them. Highest priority after built-ins.
     set: Arc<Mutex<BTreeMap<String, Value>>>,
-    /// Workflow files being run by `run_workflow`, outermost first, so a
-    /// workflow that runs itself is caught.
-    workflows: Vec<PathBuf>,
+    /// Definition files being run by a parent step (`run_workflow`,
+    /// `sub_pipeline`, ...), outermost first, so a file that runs itself is
+    /// caught.
+    running: Vec<PathBuf>,
     /// Run-wide timeout given for this run (`--timeout`, API `timeout`); it
     /// wins over the definition's `timeout:`.
     timeout: Option<Duration>,
@@ -91,7 +92,7 @@ impl RunContext {
             definition_dir: None,
             secrets: Secrets::new(std::env::vars(), None),
             set: Arc::default(),
-            workflows: Vec::new(),
+            running: Vec::new(),
             timeout: None,
         }
         .with_process_env(std::env::vars())
@@ -101,6 +102,15 @@ impl RunContext {
     #[must_use]
     pub fn with_params(mut self, params: impl IntoIterator<Item = (String, Value)>) -> Self {
         self.params = params.into_iter().collect();
+        self
+    }
+
+    /// Adds values given for this run on top of the ones it has; a name given
+    /// twice takes the new value. A parent step uses it to hand parameters to
+    /// the definition it runs.
+    #[must_use]
+    pub fn with_more_params(mut self, params: impl IntoIterator<Item = (String, Value)>) -> Self {
+        self.params.extend(params);
         self
     }
 
@@ -185,16 +195,22 @@ impl RunContext {
         }
     }
 
-    /// This context with `file` added to the workflow files being run.
+    /// This context with `file` added to the definition files being run.
     #[must_use]
-    pub(crate) fn running_workflow(mut self, file: PathBuf) -> Self {
-        self.workflows.push(file);
+    pub(crate) fn running_file(mut self, file: PathBuf) -> Self {
+        self.running.push(file);
         self
     }
 
-    /// Whether `file` is already being run by `run_workflow` in this run.
-    pub(crate) fn is_running_workflow(&self, file: &Path) -> bool {
-        self.workflows.iter().any(|f| f == file)
+    /// Whether `file` is already being run by a parent step in this run.
+    pub(crate) fn is_running(&self, file: &Path) -> bool {
+        self.running.iter().any(|f| f == file)
+    }
+
+    /// How many definitions run this one, directly or through others (0 for
+    /// the file the run started with).
+    pub(crate) fn depth(&self) -> usize {
+        self.running.len()
     }
 
     /// Sets the start time (tests: makes `${today}` predictable).
@@ -286,13 +302,15 @@ mod tests {
         assert!(why("SMELTD_X").contains("kept for smeltd"));
     }
 
-    /// Workflow files added along the way are found again; others aren't.
+    /// Files added along the way are found again and counted; others aren't.
     #[test]
-    fn tracks_running_workflows() {
-        let c = ctx().running_workflow("/a.yaml".into());
-        assert!(c.is_running_workflow(Path::new("/a.yaml")));
-        assert!(!c.is_running_workflow(Path::new("/b.yaml")));
-        assert!(!ctx().is_running_workflow(Path::new("/a.yaml")));
+    fn tracks_running_files() {
+        let c = ctx().running_file("/a.yaml".into());
+        assert!(c.is_running(Path::new("/a.yaml")));
+        assert!(!c.is_running(Path::new("/b.yaml")));
+        assert!(!ctx().is_running(Path::new("/a.yaml")));
+        assert_eq!(ctx().depth(), 0);
+        assert_eq!(c.running_file("/b.yaml".into()).depth(), 2);
     }
 
     /// Relative files start at the definition's folder, else the project's.
@@ -337,6 +355,17 @@ mod tests {
         let c = c.with_project_dir("/p").with_env("dev", BTreeMap::new());
         assert_eq!(b(&c, "project.dir"), Some(json!("/p")));
         assert_eq!(b(&c, "env.name"), Some(json!("dev")));
+    }
+
+    /// More params add to the given ones and win on the same name.
+    #[test]
+    fn more_params_add_and_override() {
+        let c = ctx()
+            .with_params([("A".to_owned(), json!(1)), ("B".to_owned(), json!(2))])
+            .with_more_params([("B".to_owned(), json!(3)), ("C".to_owned(), json!(4))]);
+        assert_eq!(c.given("A"), Some(json!(1)));
+        assert_eq!(c.given("B"), Some(json!(3)));
+        assert_eq!(c.given("C"), Some(json!(4)));
     }
 
     /// Run values beat the environment file, which beats the process.

@@ -6,7 +6,7 @@
 //! records are split between them. Its report sums all copies.
 //!
 //! A run ends when every node has returned. The first node that fails cancels
-//! the rest, and so does the caller's [`CancellationToken`].
+//! the rest, and so does the cancel token of the run's [`NodeEnv`].
 //!
 //! A link with `input:` feeds a named info stream of its target (e.g. the
 //! records a lookup node looks up in); every copy gets all of it.
@@ -19,6 +19,7 @@
 //! [`run_detached`] runs one node on its own (benchmarks, previews).
 
 mod detached;
+mod env;
 pub mod io;
 mod node;
 pub mod reject;
@@ -31,12 +32,12 @@ use async_channel::{Receiver, Sender};
 use smeltd_core::{Diagnostic, Diagnostics, Error, KeyPath, Result};
 use smeltd_spec::{LinkKind, Pipeline};
 use tokio::task::JoinSet;
-use tokio_util::sync::CancellationToken;
 use tracing::Instrument;
 
 pub use detached::{
     Detached, run_detached, run_detached_after, run_detached_info, run_detached_rejecting,
 };
+pub use env::NodeEnv;
 pub use io::{InfoInputs, Input, NodeIo, Output, Stats};
 pub use node::{BATCH_ROWS, LINK_CAPACITY, Node, NodeFuture};
 pub use reject::{ERROR_CODE, ERROR_FIELD, ERROR_MESSAGE, Rejection};
@@ -70,23 +71,23 @@ impl Outcome {
 }
 
 /// Runs `p` to completion and returns one report per node, in file order.
-/// Every node shares `result` (see [`crate::result`]) and `vars`; with
-/// `debug`, nodes pause at its breakpoints.
+/// Every node shares `result` (see [`crate::result`]), `vars` and `env`,
+/// whose token cancels the run; with `debug`, nodes pause at its
+/// breakpoints.
 ///
 /// # Errors
 /// [`Error::InvalidDefinition`] if a node can't be built from its config.
 /// Failures while running are not errors: they are in the step reports.
 pub(crate) async fn execute(
-    registry: &Registry,
     p: &Pipeline,
     result: &Arc<ResultIo>,
     vars: &Arc<RunVars>,
-    cancel: &CancellationToken,
+    env: &Arc<NodeEnv>,
     obs: &dyn Observer,
     debug: Option<&Arc<Debugger>>,
 ) -> Result<Vec<StepReport>> {
-    let nodes = build(registry, p)?;
-    execute_built(p, nodes, result, vars, cancel, obs, debug).await
+    let nodes = build(&env.registry, p)?;
+    execute_built(p, nodes, result, vars, env, obs, debug).await
 }
 
 /// Second half of [`execute`]: runs nodes already built from `p`, one list
@@ -97,12 +98,13 @@ pub(crate) async fn execute_built(
     nodes: Vec<Vec<Box<dyn Node>>>,
     result: &Arc<ResultIo>,
     vars: &Arc<RunVars>,
-    cancel: &CancellationToken,
+    env: &Arc<NodeEnv>,
     obs: &dyn Observer,
     debug: Option<&Arc<Debugger>>,
 ) -> Result<Vec<StepReport>> {
+    let cancel = &env.cancel;
     let stats: Vec<Arc<Stats>> = p.nodes.iter().map(|_| Arc::default()).collect();
-    let ios = wire(p, &stats, result, vars, debug);
+    let ios = wire(p, &stats, result, vars, env, debug);
     let named: Vec<(String, Arc<Stats>)> = p
         .nodes
         .iter()
@@ -261,6 +263,7 @@ fn wire(
     stats: &[Arc<Stats>],
     result: &Arc<ResultIo>,
     vars: &Arc<RunVars>,
+    env: &Arc<NodeEnv>,
     debug: Option<&Arc<Debugger>>,
 ) -> Vec<Vec<NodeIo>> {
     let index = |id: &str| p.nodes.iter().position(|n| n.id == id);
@@ -363,6 +366,7 @@ fn wire(
                     output,
                     result: Arc::clone(result),
                     vars: Arc::clone(vars),
+                    env: Arc::clone(env),
                 })
                 .collect()
         })

@@ -146,6 +146,7 @@ pub(crate) mod testing {
             output,
             result: Arc::default(),
             vars: Arc::default(),
+            env: Arc::default(),
         };
         (io, rx)
     }
