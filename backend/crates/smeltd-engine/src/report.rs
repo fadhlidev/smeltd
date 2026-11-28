@@ -91,6 +91,102 @@ pub struct StepReport {
     /// again, oldest first, at most [`RETRIES_KEPT`] (the latest ones).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub retries: Vec<Retried>,
+    /// Steps that run another definition (`run_pipeline`, `sub_pipeline`,
+    /// executors, ...): the steps of that definition, in its file order.
+    /// When it ran several times, each child step adds up all its runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(no_recursion)]
+    pub children: Option<Vec<StepReport>>,
+}
+
+impl StepStatus {
+    /// Rank used to keep the worst state over several runs of one step.
+    fn rank(self) -> u8 {
+        match self {
+            Self::Skipped => 0,
+            Self::Succeeded => 1,
+            Self::Cancelled => 2,
+            Self::Failed => 3,
+        }
+    }
+}
+
+impl StepReport {
+    /// Adds another run of the same step: counters and time add up, the
+    /// worse state wins with its problem (the first one on a tie), and
+    /// children merge by id.
+    pub fn absorb(&mut self, other: Self) {
+        self.records_in += other.records_in;
+        self.records_out += other.records_out;
+        self.records_error += other.records_error;
+        self.duration_ms = self.duration_ms.saturating_add(other.duration_ms);
+        self.records_per_sec = throughput(
+            self.records_in,
+            self.records_out,
+            self.records_error,
+            Duration::from_millis(self.duration_ms),
+        );
+        self.runs = match (self.runs, other.runs) {
+            (None, None) => None,
+            (a, b) => Some(a.unwrap_or(1).saturating_add(b.unwrap_or(1))),
+        };
+        if other.status.rank() > self.status.rank() {
+            self.status = other.status;
+            self.error = other.error;
+        } else if self.error.is_none() {
+            self.error = other.error;
+        }
+        self.retries.extend(other.retries);
+        let extra = self.retries.len().saturating_sub(RETRIES_KEPT);
+        self.retries.drain(..extra);
+        if let Some(more) = other.children {
+            merge_steps(self.children.get_or_insert_with(Vec::new), more);
+        }
+    }
+}
+
+/// Merges `more` into `into` by step id, keeping `into`'s order and adding
+/// steps it lacks at the end.
+fn merge_steps(into: &mut Vec<StepReport>, more: Vec<StepReport>) {
+    for step in more {
+        match into.iter_mut().find(|s| s.id == step.id) {
+            Some(s) => s.absorb(step),
+            None => into.push(step),
+        }
+    }
+}
+
+/// Collects the step reports of the definitions one step runs, from any
+/// number of runs (copies, records, groups), merged by step id. Shared by
+/// the step and whatever runs the children.
+#[derive(Debug, Default)]
+pub struct Children(std::sync::Mutex<Option<Vec<StepReport>>>);
+
+impl Children {
+    /// Adds the steps of one child run.
+    pub fn add(&self, steps: Vec<StepReport>) {
+        let mut all = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        merge_steps(all.get_or_insert_with(Vec::new), steps);
+    }
+
+    /// What was added so far; `None` when no child ran.
+    pub fn take(&self) -> Option<Vec<StepReport>> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+    }
+
+    /// A copy of what was added so far, for live reports.
+    pub fn snapshot(&self) -> Option<Vec<StepReport>> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
 }
 
 /// Most [`StepReport::retries`] kept per step, so a task retried on every
@@ -230,6 +326,7 @@ mod tests {
             runs: None,
             error: (status == StepStatus::Failed).then(|| Diagnostic::error("boom")),
             retries: Vec::new(),
+            children: None,
         }
     }
 
@@ -239,6 +336,7 @@ mod tests {
     fn deserialises_what_it_writes() {
         let mut failed = step("a", StepStatus::Failed);
         failed.runs = Some(2);
+        failed.children = Some(vec![step("c", StepStatus::Succeeded)]);
         failed.retries = vec![Retried {
             attempt: 1,
             duration_ms: 4,
@@ -345,5 +443,72 @@ mod tests {
         assert_eq!(of(&[S::Succeeded, S::Cancelled]), RunStatus::Cancelled);
         assert_eq!(of(&[S::Cancelled, S::Failed]), RunStatus::Failed);
         assert_eq!(of(&[]), RunStatus::Succeeded);
+    }
+
+    /// Absorbing adds counters and time, keeps the worse state with its
+    /// problem, counts runs and merges children by id.
+    #[test]
+    fn absorb_adds_up_runs() {
+        let mut a = step("a", StepStatus::Succeeded);
+        a.runs = Some(1);
+        a.children = Some(vec![step("x", StepStatus::Succeeded)]);
+        let mut b = step("a", StepStatus::Failed);
+        b.runs = Some(1);
+        b.children = Some(vec![
+            step("x", StepStatus::Cancelled),
+            step("y", StepStatus::Succeeded),
+        ]);
+        a.absorb(b);
+        assert_eq!((a.records_out, a.records_error, a.duration_ms), (4, 2, 2));
+        assert_eq!(a.records_per_sec, 3000.0);
+        assert_eq!(a.runs, Some(2));
+        assert_eq!(a.status, StepStatus::Failed);
+        assert_eq!(a.error.as_ref().map(|d| d.summary.as_str()), Some("boom"));
+        let kids = a.children.as_ref().expect("children");
+        assert_eq!(kids.len(), 2);
+        assert_eq!(
+            (kids[0].status, kids[0].runs),
+            (StepStatus::Cancelled, None)
+        );
+        assert_eq!(kids[1].id, "y");
+
+        // A better later run keeps the earlier problem; runs keep counting.
+        let mut f = step("f", StepStatus::Failed);
+        f.runs = Some(2);
+        f.absorb(step("f", StepStatus::Succeeded));
+        assert_eq!((f.status, f.runs), (StepStatus::Failed, Some(3)));
+        let mut s = step("s", StepStatus::Succeeded);
+        s.absorb(step("s", StepStatus::Failed));
+        assert!(s.error.is_some());
+        let mut ok = step("o", StepStatus::Succeeded);
+        let mut retried = step("o", StepStatus::Succeeded);
+        retried.retries = vec![
+            Retried {
+                attempt: 1,
+                duration_ms: 0,
+                wait_ms: 0,
+                error: Diagnostic::error("r"),
+            };
+            RETRIES_KEPT + 3
+        ];
+        ok.absorb(retried);
+        assert_eq!(ok.retries.len(), RETRIES_KEPT);
+    }
+
+    /// Children collect runs merged by id; empty until something is added.
+    #[test]
+    fn children_collect_runs() {
+        let c = Children::default();
+        assert!(c.snapshot().is_none());
+        c.add(vec![step("a", StepStatus::Succeeded)]);
+        c.add(vec![
+            step("a", StepStatus::Succeeded),
+            step("b", StepStatus::Succeeded),
+        ]);
+        let snap = c.snapshot().expect("snapshot");
+        assert_eq!(snap.len(), 2);
+        assert_eq!(snap[0].records_out, 4);
+        assert_eq!(c.take().map(|v| v.len()), Some(2));
+        assert!(c.take().is_none());
     }
 }

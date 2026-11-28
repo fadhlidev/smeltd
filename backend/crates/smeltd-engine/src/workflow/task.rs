@@ -10,6 +10,7 @@ use smeltd_core::Diagnostic;
 use tokio_util::sync::CancellationToken;
 
 use crate::registry::Registry;
+use crate::report::Children;
 pub use crate::result::TaskResult;
 use crate::vars::{RunContext, RunVars};
 
@@ -30,6 +31,9 @@ pub struct TaskContext {
     pub vars: Arc<RunVars>,
     /// Cancelled when the run is cancelled or aborted.
     pub cancel: CancellationToken,
+    /// Where a task that runs other definitions adds their step reports;
+    /// every run of the task adds to the same one.
+    pub children: Arc<Children>,
 }
 
 /// What [`Task::run`] returns: a result, or one problem worded for the user.

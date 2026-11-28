@@ -10,6 +10,7 @@ use smeltd_core::Diagnostic;
 use smeltd_spec::Movement;
 
 use crate::debug::Watchpoint;
+use crate::report::Children;
 use crate::result::ResultIo;
 use crate::vars::RunVars;
 
@@ -26,6 +27,8 @@ pub struct Stats {
     records_out: AtomicU64,
     /// Records rejected down an error link.
     records_error: AtomicU64,
+    /// Steps of the definitions the node runs, if it runs any.
+    children: Children,
 }
 
 impl Stats {
@@ -42,6 +45,11 @@ impl Stats {
     /// Records rejected so far.
     pub fn records_error(&self) -> u64 {
         self.records_error.load(Ordering::Relaxed)
+    }
+
+    /// Steps of the definitions the node ran, merged over its copies.
+    pub fn children(&self) -> &Children {
+        &self.children
     }
 
     /// Adds `n` to a counter. Relaxed is enough: totals are read after the
@@ -177,6 +185,14 @@ pub struct Output {
     stats: Arc<Stats>,
     /// Breakpoint on this node, checked before each batch goes out.
     watch: Option<Watchpoint>,
+}
+
+impl NodeIo {
+    /// Where a node that runs other definitions adds their step reports;
+    /// they show under the node in the run report.
+    pub fn children(&self) -> &Children {
+        self.output.stats.children()
+    }
 }
 
 impl Output {

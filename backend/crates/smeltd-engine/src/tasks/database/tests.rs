@@ -144,6 +144,7 @@ async fn named_connection_outside_a_run() {
         )),
         run: std::sync::Arc::new(run),
         cancel: CancellationToken::new(),
+        children: std::sync::Arc::default(),
     };
     let d = task.run(cx).await.expect_err("not read");
     assert!(d.summary.contains("wasn't read"), "{}", d.summary);

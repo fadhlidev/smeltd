@@ -2152,6 +2152,12 @@ export interface components {
         /** @description What one node or task did. */
         StepReport: {
             /**
+             * @description Steps that run another definition (`run_pipeline`, `sub_pipeline`,
+             *     executors, ...): the steps of that definition, in its file order.
+             *     When it ran several times, each child step adds up all its runs.
+             */
+            children?: components["schemas"]["StepReport"][] | null;
+            /**
              * Format: int64
              * @description Wall time from start to end of the step (all runs, for tasks).
              */

@@ -2613,6 +2613,16 @@
       "StepReport": {
         "description": "What one node or task did.",
         "properties": {
+          "children": {
+            "description": "Steps that run another definition (`run_pipeline`, `sub_pipeline`,\nexecutors, ...): the steps of that definition, in its file order.\nWhen it ran several times, each child step adds up all its runs.",
+            "items": {
+              "$ref": "#/components/schemas/StepReport"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "duration_ms": {
             "description": "Wall time from start to end of the step (all runs, for tasks).",
             "format": "int64",

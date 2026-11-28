@@ -45,6 +45,7 @@ fn step(id: &str) -> StepReport {
         runs: None,
         error: None,
         retries: Vec::new(),
+        children: None,
     }
 }
 

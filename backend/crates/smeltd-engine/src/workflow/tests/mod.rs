@@ -8,7 +8,7 @@ use smeltd_spec::Definition;
 use tokio_util::sync::CancellationToken;
 
 use crate::registry::test_steps;
-use crate::{Registry, RunContext, RunReport, RunStatus, StepStatus, run_with};
+use crate::{Registry, RunContext, RunReport, RunStatus, StepReport, StepStatus, run_with};
 
 /// Built-in step types plus the fake ones.
 fn registry() -> Registry {

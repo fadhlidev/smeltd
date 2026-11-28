@@ -33,7 +33,9 @@ pub use task::{Task, TaskContext, TaskFuture, TaskResult};
 
 use crate::observe::Observer;
 use crate::registry::Registry;
-use crate::report::{RETRIES_KEPT, Retried, RunStatus, StepReport, StepStatus, throughput};
+use crate::report::{
+    Children, RETRIES_KEPT, Retried, RunStatus, StepReport, StepStatus, throughput,
+};
 use crate::vars::{Hider, Prepared, RunContext, RunVars};
 
 /// How one task run (or one `for_each_record` series) ended.
@@ -93,6 +95,8 @@ struct Env {
     vars: Arc<RunVars>,
     /// Child of the caller's token, cancelled by an abort too.
     cancel: CancellationToken,
+    /// Per task, in file order: steps of the definitions it ran.
+    children: Vec<Arc<Children>>,
 }
 
 /// Runs `w` from its start task, which receives `input`, and returns one
@@ -120,6 +124,7 @@ pub(crate) async fn execute(
         run: Arc::new(ctx.clone()),
         vars: Arc::clone(&ready.vars),
         cancel: cancel.child_token(),
+        children: w.tasks.iter().map(|_| Arc::default()).collect(),
     });
     let mut tally: Vec<Tally> = w.tasks.iter().map(|_| Tally::default()).collect();
     let mut running = Running::default();
@@ -176,14 +181,15 @@ pub(crate) async fn execute(
         s.retries.append(&mut end.retries);
         let extra = s.retries.len().saturating_sub(RETRIES_KEPT);
         s.retries.drain(..extra);
-        obs.step_finished(&report(t, s));
+        obs.step_finished(&report(t, s, &env.children[i]));
     }
 
     let reports: Vec<StepReport> = w
         .tasks
         .iter()
         .zip(tally)
-        .map(|(t, s)| report(t, &s))
+        .zip(&env.children)
+        .map(|((t, s), c)| report(t, &s, c))
         .collect();
     let status = if unhandled {
         RunStatus::Failed
@@ -267,6 +273,7 @@ fn run_task(
             run: Arc::clone(&env.run),
             vars: Arc::clone(&env.vars),
             cancel: env.cancel.clone(),
+            children: Arc::clone(&env.children[i]),
         };
         let task = &env.tasks[i];
         let mut end = End {
@@ -364,7 +371,7 @@ fn log_run(t: &smeltd_spec::Task, status: StepStatus, end: &End, error: Option<&
 }
 
 /// The report of task `t` from its tally; never-run tasks are `skipped`.
-fn report(t: &smeltd_spec::Task, s: &Tally) -> StepReport {
+fn report(t: &smeltd_spec::Task, s: &Tally, children: &Children) -> StepReport {
     let [records_in, records_out, records_error] = s.counts;
     StepReport {
         id: t.id.clone(),
@@ -378,6 +385,7 @@ fn report(t: &smeltd_spec::Task, s: &Tally) -> StepReport {
         runs: Some(s.runs),
         error: s.error.clone(),
         retries: s.retries.clone(),
+        children: children.snapshot(),
     }
 }
 

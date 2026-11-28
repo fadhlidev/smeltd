@@ -92,6 +92,7 @@ impl Task for Running {
                 Diagnostic::error(format!("Workflow \"{file}\" can't run: {summary}"))
                     .with_detail(detail)
             })?;
+            cx.children.add(steps.clone());
             outcome(&file, status, &steps, ended)
         })
     }

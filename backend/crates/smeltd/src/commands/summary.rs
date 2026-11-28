@@ -94,6 +94,7 @@ mod tests {
             runs: None,
             error: None,
             retries: Vec::new(),
+            children: None,
         };
         let r = RunReport {
             run_id: "id-1".into(),

@@ -79,6 +79,7 @@ impl Task for Running {
                     Diagnostic::error(format!("Pipeline \"{file}\" can't run: {summary}"))
                         .with_detail(detail)
                 })?;
+            cx.children.add(steps.clone());
             let mut done = outcome(&file, p, &steps)?;
             (done.records, done.files) = result.take();
             Ok(done)
@@ -153,6 +154,7 @@ mod tests {
             runs: None,
             error: None,
             retries: Vec::new(),
+            children: None,
         };
         let e = outcome("f.yaml", &p, &[s]).expect_err("cancelled");
         assert_eq!(e.summary, "Pipeline \"f.yaml\" was cancelled.");

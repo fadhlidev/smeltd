@@ -226,6 +226,7 @@ fn step_report(
         runs: None,
         error,
         retries: Vec::new(),
+        children: stats.children().snapshot(),
     }
 }
 

@@ -45,6 +45,13 @@ async fn runs_a_child_workflow() {
     assert_eq!(steps(&r)[1], ("c", Succeeded, Some(1)));
     assert_eq!(r.steps[1].records_in, 3);
     assert_eq!(steps(&r)[2], ("t", Succeeded, Some(3)));
+    let ids = |s: &[StepReport]| s.iter().map(|c| c.id.clone()).collect::<Vec<_>>();
+    let child = r.steps[1].children.as_deref().expect("workflow children");
+    assert_eq!(ids(child), ["s", "p", "ok"]);
+    let nodes = child[1].children.as_deref().expect("pipeline children");
+    assert_eq!(ids(nodes), ["g", "k"]);
+    assert_eq!(nodes[0].records_out, 3);
+    assert!(r.steps[0].children.is_none());
 }
 
 /// The previous result goes into the child's start task, so the child's
