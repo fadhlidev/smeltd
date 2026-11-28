@@ -54,6 +54,7 @@ pub mod sub_pipeline;
 pub mod switch;
 pub mod table_input;
 pub mod table_output;
+pub mod template_injection;
 #[cfg(test)]
 pub(crate) mod testservers;
 pub mod text_file_input;
@@ -113,6 +114,7 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<sub_pipeline::SubPipelineInput>()
         .register_node::<sub_pipeline::SubPipelineOutput>()
         .register_node::<switch::Switch>()
+        .register_node::<template_injection::TemplateInjection>()
         .register_node::<table_input::TableInput>()
         .register_node::<table_output::TableOutput>()
         .register_node::<text_file_input::TextFileInput>()

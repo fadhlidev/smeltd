@@ -1,0 +1,30 @@
+apiVersion: smeltd/v1
+kind: Pipeline
+name: template_injection
+description: Fills a template's fields and record count from metadata records, then runs it
+tags: [example]
+nodes:
+  - id: columns
+    type: data_grid
+    fields:
+      - { name: column }
+      - { name: sample }
+      - { name: count, type: integer }
+    rows:
+      - [region, eu, 3]
+      - [status, open, 3]
+  - id: fill
+    type: template_injection
+    template: sub/copy_fields.pipeline.yaml
+    inject:
+      - { node: gen, key: limit, field: count }
+      - { node: gen, key: fields, each: { name: column, value: sample } }
+  - id: log
+    type: write_to_log
+links:
+  - { from: columns, to: fill }
+  - { from: fill, to: log }
+layout:
+  columns: [80, 120]
+  fill: [300, 120]
+  log: [520, 120]

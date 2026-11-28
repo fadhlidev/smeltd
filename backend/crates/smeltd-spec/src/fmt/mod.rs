@@ -14,6 +14,9 @@
 
 mod order;
 mod rebuild;
+mod write;
+
+pub use write::to_yaml;
 
 use serde_value::Value;
 use smeltd_core::Diagnostic;

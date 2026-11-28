@@ -221,6 +221,48 @@ fn bench_executors(c: &mut Criterion) {
     group.finish();
 }
 
+/// A `template_injection` filling in `limit` and the fields of a template's
+/// `generate_records` from one metadata record, which then sends `RECORDS`
+/// records back: loading, filling in and checking the template per run.
+fn bench_template_injection(c: &mut Criterion) {
+    let dir = std::env::temp_dir().join(format!("smeltd-bench-inject-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("bench dir");
+    std::fs::write(
+        dir.join("t.pipeline.yaml"),
+        "apiVersion: smeltd/v1\nkind: Pipeline\nname: t\nnodes:\n  \
+         - { id: g, type: generate_records }\n  - { id: o, type: sub_pipeline_output }\n\
+         links: [{ from: g, to: o }]\n",
+    )
+    .expect("template");
+    let y = format!(
+        "apiVersion: smeltd/v1\nkind: Pipeline\nname: p\nnodes:\n  \
+         - {{ id: m, type: data_grid, fields: [{{ name: f }}, {{ name: n, type: integer }}], rows: [[x, {RECORDS}]] }}\n  \
+         - {{ id: i, type: template_injection, template: t.pipeline.yaml, inject: [{{ node: g, key: limit, field: n }}, {{ node: g, key: fields, each: {{ name: f, value: f }} }}] }}\n\
+         links: [{{ from: m, to: i }}]\n"
+    );
+    let def = Definition::from_yaml(&y).expect("inject definition");
+    let rt = runtime();
+    let registry = Registry::builtin();
+    let ctx = RunContext::new().with_definition_dir(&dir);
+    let go = || {
+        let report = rt
+            .block_on(smeltd_engine::run_with(
+                &registry,
+                &def,
+                &ctx,
+                &CancellationToken::new(),
+            ))
+            .expect("inject definition runs");
+        assert_eq!(report.status, RunStatus::Succeeded, "{report:?}");
+        black_box(report);
+    };
+    go();
+    let mut group = c.benchmark_group("engine");
+    group.throughput(Throughput::Elements(RECORDS));
+    group.bench_function("template_injection", |b| b.iter(go));
+    group.finish();
+}
+
 /// Reading and checking a definition: what `smeltd validate` and every run
 /// pay before any record moves.
 fn bench_load(c: &mut Criterion) {
@@ -241,6 +283,7 @@ criterion_group!(
     bench_pipelines,
     bench_sub_pipeline,
     bench_executors,
+    bench_template_injection,
     bench_workflow,
     bench_load
 );

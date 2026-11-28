@@ -154,6 +154,34 @@ proptest! {
         prop_assert_eq!(count(&d.batches), 0);
     }
 
+    /// `template_injection` reads every record as metadata and sends none
+    /// of them on: only what the template hands back comes out, and nothing
+    /// is rejected.
+    #[test]
+    fn template_injection_reads_every_record(rows in rows(), sizes in sizes()) {
+        let input = batches(&rows, &sizes);
+        let dir = scratch("inject");
+        let t = dir.join("t.pipeline.yaml");
+        std::fs::write(&t, "apiVersion: smeltd/v1\nkind: Pipeline\nname: t\nnodes:\n  - { id: g, type: generate_records, limit: 1, fields: [{ name: x, value: a }] }\n  - { id: o, type: sub_pipeline_output }\nlinks: [{ from: g, to: o }]\n").expect("template");
+        let cfg = json!({ "template": t.to_string_lossy(), "inject": [{ "node": "g", "key": "limit", "list": "id" }] });
+        let d = run("template_injection", cfg, Some(&input), Vec::new(), &[]);
+        let n = count(&input);
+        if n == 0 {
+            let d = d?;
+            prop_assert_eq!(d.records_in, 0);
+            prop_assert_eq!(count(&d.batches), 1);
+        } else {
+            // A list is not a valid limit: the template is refused after
+            // every record was read.
+            prop_assert!(d.is_err());
+        }
+        let cfg = json!({ "template": t.to_string_lossy() });
+        let d = run("template_injection", cfg, Some(&input), Vec::new(), &[])?;
+        prop_assert_eq!(d.records_in, n);
+        prop_assert_eq!(d.records_error, 0);
+        prop_assert_eq!(count(&d.batches), 1);
+    }
+
     /// `pipeline_executor` and `workflow_executor` hand every record
     /// through a child that gives it back, once and in order, whatever the
     /// group size.

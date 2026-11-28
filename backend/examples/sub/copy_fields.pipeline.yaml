@@ -1,0 +1,16 @@
+apiVersion: smeltd/v1
+kind: Pipeline
+name: copy_fields
+description: Template filled in by template_injection; generates records with the fields it is given
+tags: [example]
+nodes:
+  - id: gen
+    type: generate_records
+    limit: 1
+  - id: out
+    type: sub_pipeline_output
+links:
+  - { from: gen, to: out }
+layout:
+  gen: [80, 120]
+  out: [300, 120]

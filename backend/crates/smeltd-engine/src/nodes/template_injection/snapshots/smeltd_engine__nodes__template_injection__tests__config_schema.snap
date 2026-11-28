@@ -1,0 +1,119 @@
+---
+source: crates/smeltd-engine/src/nodes/template_injection/tests.rs
+expression: "schemars::schema_for!(TemplateInjectionConfig)"
+---
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TemplateInjectionConfig",
+  "description": "Config of [`TemplateInjection`].",
+  "type": "object",
+  "properties": {
+    "inject": {
+      "description": "Settings filled in from the incoming records.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Inject"
+      }
+    },
+    "params": {
+      "description": "Values for the template's parameters: fixed, or `{ field: name }`\nfrom the first record.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/ParamValue"
+      }
+    },
+    "run": {
+      "description": "Run the filled-in template. Turn off to only save it.",
+      "type": "boolean",
+      "default": true
+    },
+    "save_to": {
+      "description": "File to write the filled-in template to, relative to this pipeline\nfile.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    },
+    "template": {
+      "description": "Template pipeline file, relative to this pipeline file. Its step\nconfigs may be left incomplete where they are filled in.",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "template"
+  ],
+  "$defs": {
+    "Inject": {
+      "description": "One `inject:` entry: where a value goes and which records it comes from.",
+      "type": "object",
+      "properties": {
+        "each": {
+          "description": "A list with one entry per record: each setting named here takes the\nvalue of the field it maps to. Null values are left out, so the\nsetting's default applies.",
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": null
+        },
+        "field": {
+          "description": "The value of this field in the first record.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "x-smeltd-widget": "field"
+        },
+        "key": {
+          "description": "Config key that gets the value; dots reach into nested settings\n(`condition.value`).",
+          "type": "string"
+        },
+        "list": {
+          "description": "A list with this field's value from every record.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "x-smeltd-widget": "field"
+        },
+        "node": {
+          "description": "Id of the node in the template whose config gets the value.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "node",
+        "key"
+      ]
+    },
+    "ParamValue": {
+      "description": "One value handed to a child parameter.",
+      "anyOf": [
+        {
+          "description": "The value of a field of the record this run is for.",
+          "type": "object",
+          "properties": {
+            "field": {
+              "description": "Incoming field holding the value.",
+              "type": "string",
+              "x-smeltd-widget": "field"
+            }
+          },
+          "required": [
+            "field"
+          ]
+        },
+        {
+          "description": "A fixed value: text, number, true/false or null."
+        }
+      ]
+    }
+  }
+}

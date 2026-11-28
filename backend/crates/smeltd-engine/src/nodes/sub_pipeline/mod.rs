@@ -34,6 +34,7 @@ use crate::child::{Child, Kind, first_problem};
 use crate::pipeline::{LINK_CAPACITY, Node, NodeEnv, NodeFuture, NodeIo, SubPorts};
 use crate::registry::{Category, NodeSpec};
 use crate::report::{StepReport, StepStatus};
+use crate::vars::{Prepared, RunContext};
 
 pub use input::SubPipelineInput;
 pub use output::SubPipelineOutput;
@@ -125,80 +126,123 @@ impl Node for Running {
             {
                 tracing::warn!(step = %io.step, file = %self.file, "the sub-pipeline has no sub_pipeline_input; records given to it are not read");
             }
-            let (in_tx, in_rx) = async_channel::bounded::<RecordBatch>(LINK_CAPACITY);
-            let (out_tx, out_rx) = async_channel::bounded::<RecordBatch>(LINK_CAPACITY);
-            let env = Arc::new(
-                NodeEnv::new(
-                    Arc::clone(&parent.registry),
-                    Arc::new(ctx),
-                    parent.cancel.child_token(),
-                )
-                .with_sub(SubPorts::new(in_rx, out_tx)),
-            );
-            let result = Arc::clone(&io.result);
-            // Takes `env`, so the way back closes once the child is done.
-            let work = async {
-                let env = env;
-                crate::run_pipeline(p, &ready, &result, &env, &crate::observe::Quiet, None).await
+            let fed = Fed {
+                title: "Sub-pipeline",
+                file: &self.file,
+                ready: &ready,
+                ctx,
             };
-            let (input, output) = (&mut io.input, &mut io.output);
-            let feed = async move {
-                while let Some(batch) = input.recv().await {
-                    if in_tx.send(batch).await.is_err() {
-                        break;
-                    }
-                }
-            };
-            let back = async move {
-                let mut listening = true;
-                while let Ok(batch) = out_rx.recv().await {
-                    // Keep draining once nobody listens, so the child can end.
-                    if listening {
-                        listening = output.send(batch).await;
-                    }
-                }
-            };
-            let steps = {
-                let both = async { tokio::join!(work, back).0 };
-                tokio::pin!(both, feed);
-                let mut fed = false;
-                // The child may end without reading everything (it failed,
-                // or has no input node); feeding then stops with it.
-                loop {
-                    tokio::select! {
-                        steps = &mut both => break steps,
-                        () = &mut feed, if !fed => fed = true,
-                    }
-                }
-            };
-            let steps = steps.map_err(|e| {
-                let (summary, detail) = first_problem(&e);
-                Diagnostic::error(format!(
-                    "Sub-pipeline \"{}\" can't run: {summary}",
-                    self.file
-                ))
-                .with_detail(detail)
-            })?;
-            io.children().add(steps.clone());
-            outcome(&self.file, &steps, &parent)
+            fed.run(&mut io, true).await
         })
     }
 }
 
+/// A prepared child pipeline about to run inside a node, wired to the
+/// node's links through [`SubPorts`]. Shared with `template_injection`.
+pub(crate) struct Fed<'a> {
+    /// How messages name the child: `Sub-pipeline`, `Template`.
+    pub title: &'static str,
+    /// The file as written, for messages.
+    pub file: &'a str,
+    /// The child, ready to run.
+    pub ready: &'a Prepared,
+    /// What the child runs under.
+    pub ctx: RunContext,
+}
+
+impl Fed<'_> {
+    /// Runs the child, feeding it the node's input when `feed` (else its
+    /// `sub_pipeline_input` gets nothing) and sending on what reaches its
+    /// `sub_pipeline_output` nodes. The child's steps show under the node.
+    ///
+    /// # Errors
+    /// The child can't be built, one of its nodes failed, or it was
+    /// cancelled while this run goes on.
+    pub async fn run(self, io: &mut NodeIo, feed: bool) -> Result<(), Diagnostic> {
+        let Definition::Pipeline(p) = &self.ready.def else {
+            unreachable!("only pipelines are fed")
+        };
+        let parent = Arc::clone(&io.env);
+        let (in_tx, in_rx) = async_channel::bounded::<RecordBatch>(LINK_CAPACITY);
+        let (out_tx, out_rx) = async_channel::bounded::<RecordBatch>(LINK_CAPACITY);
+        let env = Arc::new(
+            NodeEnv::new(
+                Arc::clone(&parent.registry),
+                Arc::new(self.ctx),
+                parent.cancel.child_token(),
+            )
+            .with_sub(SubPorts::new(in_rx, out_tx)),
+        );
+        let result = Arc::clone(&io.result);
+        let ready = self.ready;
+        // Takes `env`, so the way back closes once the child is done.
+        let work = async {
+            let env = env;
+            crate::run_pipeline(p, ready, &result, &env, &crate::observe::Quiet, None).await
+        };
+        let (input, output) = (&mut io.input, &mut io.output);
+        let feed = async move {
+            if !feed {
+                return;
+            }
+            while let Some(batch) = input.recv().await {
+                if in_tx.send(batch).await.is_err() {
+                    break;
+                }
+            }
+        };
+        let back = async move {
+            let mut listening = true;
+            while let Ok(batch) = out_rx.recv().await {
+                // Keep draining once nobody listens, so the child can end.
+                if listening {
+                    listening = output.send(batch).await;
+                }
+            }
+        };
+        let steps = {
+            let both = async { tokio::join!(work, back).0 };
+            tokio::pin!(both, feed);
+            let mut fed = false;
+            // The child may end without reading everything (it failed,
+            // or has no input node); feeding then stops with it.
+            loop {
+                tokio::select! {
+                    steps = &mut both => break steps,
+                    () = &mut feed, if !fed => fed = true,
+                }
+            }
+        };
+        let (title, file) = (self.title, self.file);
+        let steps = steps.map_err(|e| {
+            let (summary, detail) = first_problem(&e);
+            Diagnostic::error(format!("{title} \"{file}\" can't run: {summary}"))
+                .with_detail(detail)
+        })?;
+        io.children().add(steps.clone());
+        outcome(title, file, &steps, &parent)
+    }
+}
+
 /// Fails with the child's first node problem, or when the child was
-/// cancelled while this run goes on.
+/// cancelled while this run goes on. `title` names the child in messages.
 ///
 /// # Errors
 /// As above.
-fn outcome(file: &str, steps: &[StepReport], parent: &NodeEnv) -> Result<(), Diagnostic> {
+fn outcome(
+    title: &str,
+    file: &str,
+    steps: &[StepReport],
+    parent: &NodeEnv,
+) -> Result<(), Diagnostic> {
     if let Some(e) = steps.iter().find_map(|s| s.error.as_ref()) {
-        let mut d = Diagnostic::error(format!("Sub-pipeline \"{file}\" failed: {}", e.summary));
+        let mut d = Diagnostic::error(format!("{title} \"{file}\" failed: {}", e.summary));
         d.detail = e.detail.clone();
         return Err(d);
     }
     if !parent.cancel.is_cancelled() && steps.iter().any(|s| s.status == StepStatus::Cancelled) {
         return Err(Diagnostic::error(format!(
-            "Sub-pipeline \"{file}\" was cancelled."
+            "{title} \"{file}\" was cancelled."
         )));
     }
     Ok(())

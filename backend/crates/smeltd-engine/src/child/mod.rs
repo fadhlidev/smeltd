@@ -88,6 +88,36 @@ impl Child {
         kind: Kind,
         step: &str,
     ) -> Result<Self, Diagnostic> {
+        Self::open(run, file, kind, step, Some(registry))
+    }
+
+    /// [`Child::load`] checking structure and links only, not step configs:
+    /// for templates whose configs are filled in before they run, which
+    /// [`Child::prepare`] then checks in full.
+    ///
+    /// # Errors
+    /// As [`Child::load`], except for config problems.
+    pub fn load_template(
+        run: &RunContext,
+        file: &str,
+        kind: Kind,
+        step: &str,
+    ) -> Result<Self, Diagnostic> {
+        Self::open(run, file, kind, step, None)
+    }
+
+    /// Shared body of [`Child::load`] and [`Child::load_template`]; step
+    /// configs are checked when `registry` is given.
+    ///
+    /// # Errors
+    /// As [`Child::load`].
+    fn open(
+        run: &RunContext,
+        file: &str,
+        kind: Kind,
+        step: &str,
+        registry: Option<&Registry>,
+    ) -> Result<Self, Diagnostic> {
         let path = run.locate(file)?;
         let src = std::fs::read_to_string(&path).map_err(|e| {
             Diagnostic::error(format!(
@@ -111,7 +141,11 @@ impl Child {
             ))
             .with_detail(format!("nesting depth {} reached", run.depth())));
         }
-        let def = registry.load(&src).map_err(|e| cant_run(kind, file, &e))?;
+        let def = match registry {
+            Some(r) => r.load(&src),
+            None => Definition::from_yaml(&src),
+        }
+        .map_err(|e| cant_run(kind, file, &e))?;
         let found = Kind::of(&def);
         if found != kind {
             return Err(Diagnostic::error(format!(

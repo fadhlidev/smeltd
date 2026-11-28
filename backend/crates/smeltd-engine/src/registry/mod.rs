@@ -383,6 +383,7 @@ mod tests {
                 "switch",
                 "table_input",
                 "table_output",
+                "template_injection",
                 "text_file_input",
                 "text_file_output",
                 "to_result",
