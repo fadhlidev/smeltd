@@ -1,0 +1,25 @@
+apiVersion: smeltd/v1
+kind: Pipeline
+name: tag
+description: Adds a tag to every record it is given; run by sub_pipeline
+tags: [example]
+params:
+  TAG: { type: string, default: none }
+nodes:
+  - id: in
+    type: sub_pipeline_input
+    fields:
+      - { name: id, type: integer }
+  - id: tag
+    type: add_constants
+    fields:
+      - { name: tag, value: "${TAG}" }
+  - id: out
+    type: sub_pipeline_output
+links:
+  - { from: in, to: tag }
+  - { from: tag, to: out }
+layout:
+  in: [80, 120]
+  tag: [300, 120]
+  out: [520, 120]

@@ -8,7 +8,7 @@ use serde_json::json;
 
 use super::{
     batches, batches_from, block_on, column, config, conserved, count, ids, in_order, node, rows,
-    run, sizes, sorted,
+    run, scratch, sizes, sorted,
 };
 use crate::pipeline::run_detached_rejecting;
 
@@ -118,5 +118,24 @@ proptest! {
             let d = ran.map_err(|e| TestCaseError::fail(e.to_string()))?;
             conserved("set_variables", &d, &input, 0)?;
         }
+    }
+
+    /// `sub_pipeline` hands every record through a child of input, `dummy`
+    /// and output, in order; on their own the output node passes every
+    /// record on and the input node sends none.
+    #[test]
+    fn sub_pipeline_keeps_each_record(rows in rows(), sizes in sizes()) {
+        let input = batches(&rows, &sizes);
+        let dir = scratch("sub");
+        let child = dir.join("child.pipeline.yaml");
+        std::fs::write(&child, "apiVersion: smeltd/v1\nkind: Pipeline\nname: c\nnodes:\n  - { id: i, type: sub_pipeline_input }\n  - { id: d, type: dummy }\n  - { id: o, type: sub_pipeline_output }\nlinks: [{ from: i, to: d }, { from: d, to: o }]\n").expect("child");
+        let cfg = json!({ "pipeline": child.to_string_lossy() });
+        let d = run("sub_pipeline", cfg, Some(&input), Vec::new(), &[])?;
+        conserved("sub_pipeline", &d, &input, 0)?;
+        in_order("sub_pipeline", &d.batches)?;
+        let d = run("sub_pipeline_output", json!({}), Some(&input), Vec::new(), &[])?;
+        conserved("sub_pipeline_output", &d, &input, 0)?;
+        let d = run("sub_pipeline_input", json!({}), None, Vec::new(), &[])?;
+        prop_assert_eq!(count(&d.batches), 0);
     }
 }
