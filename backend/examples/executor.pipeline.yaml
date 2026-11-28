@@ -1,0 +1,30 @@
+apiVersion: smeltd/v1
+kind: Pipeline
+name: executor
+description: Runs a child pipeline once per region and logs one count per region
+tags: [example]
+nodes:
+  - id: sales
+    type: data_grid
+    fields:
+      - { name: region }
+      - { name: amount, type: integer }
+    rows:
+      - [eu, 10]
+      - [eu, 20]
+      - [us, 5]
+  - id: per_region
+    type: pipeline_executor
+    pipeline: sub/count.pipeline.yaml
+    group_field: region
+    params:
+      REGION: { field: region }
+  - id: log
+    type: write_to_log
+links:
+  - { from: sales, to: per_region }
+  - { from: per_region, to: log }
+layout:
+  sales: [80, 120]
+  per_region: [300, 120]
+  log: [520, 120]

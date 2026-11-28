@@ -36,7 +36,7 @@ pub(crate) enum Kind {
 
 impl Kind {
     /// `"pipeline"` or `"workflow"`, as in messages.
-    fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Pipeline => "pipeline",
             Self::Workflow => "workflow",
@@ -44,7 +44,7 @@ impl Kind {
     }
 
     /// `"Pipeline"` or `"Workflow"`, to start a sentence.
-    fn title(self) -> &'static str {
+    pub(crate) fn title(self) -> &'static str {
         match self {
             Self::Pipeline => "Pipeline",
             Self::Workflow => "Workflow",

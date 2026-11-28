@@ -368,6 +368,7 @@ mod tests {
                 "memory_group_by",
                 "merge_join",
                 "null_if",
+                "pipeline_executor",
                 "replace_in_string",
                 "select_values",
                 "set_variables",
@@ -389,6 +390,7 @@ mod tests {
                 "update",
                 "upsert",
                 "value_mapper",
+                "workflow_executor",
                 "write_to_log",
             ]
         );

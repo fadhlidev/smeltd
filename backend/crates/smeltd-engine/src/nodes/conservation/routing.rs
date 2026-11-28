@@ -138,4 +138,21 @@ proptest! {
         let d = run("sub_pipeline_input", json!({}), None, Vec::new(), &[])?;
         prop_assert_eq!(count(&d.batches), 0);
     }
+
+    /// `pipeline_executor` and `workflow_executor` hand every record
+    /// through a child that gives it back, once and in order, whatever the
+    /// group size.
+    #[test]
+    fn executors_keep_each_record(rows in rows(), sizes in sizes(), group in 1_usize..5) {
+        let input = batches(&rows, &sizes);
+        let dir = scratch("exec");
+        std::fs::write(dir.join("c.pipeline.yaml"), "apiVersion: smeltd/v1\nkind: Pipeline\nname: c\nnodes:\n  - { id: r, type: from_result }\n  - { id: o, type: to_result }\nlinks: [{ from: r, to: o }]\n").expect("child");
+        std::fs::write(dir.join("c.workflow.yaml"), "apiVersion: smeltd/v1\nkind: Workflow\nname: c\ntasks: [{ id: s, type: start }]\nedges: []\n").expect("child");
+        for (ty, key, file) in [("pipeline_executor", "pipeline", "c.pipeline.yaml"), ("workflow_executor", "workflow", "c.workflow.yaml")] {
+            let cfg = json!({ key: dir.join(file).to_string_lossy(), "group_size": group });
+            let d = run(ty, cfg, Some(&input), Vec::new(), &[])?;
+            conserved(ty, &d, &input, 0)?;
+            in_order(ty, &d.batches)?;
+        }
+    }
 }

@@ -150,6 +150,64 @@ fn bench_sub_pipeline(c: &mut Criterion) {
     group.finish();
 }
 
+/// Child runs per executor bench: each run gets `RECORDS / RUNS` records.
+const RUNS: u64 = 1_000;
+
+/// `RECORDS` records through each executor in groups of `RECORDS / RUNS`:
+/// the cost of starting a child run per group. The pipeline child reads
+/// the group and hands it back; the workflow child hands it straight back.
+fn bench_executors(c: &mut Criterion) {
+    let dir = std::env::temp_dir().join(format!("smeltd-bench-exec-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("bench dir");
+    std::fs::write(
+        dir.join("child.pipeline.yaml"),
+        "apiVersion: smeltd/v1\nkind: Pipeline\nname: child\nnodes:\n  \
+         - { id: r, type: from_result }\n  - { id: o, type: to_result }\n\
+         links: [{ from: r, to: o }]\n",
+    )
+    .expect("child pipeline");
+    std::fs::write(
+        dir.join("child.workflow.yaml"),
+        "apiVersion: smeltd/v1\nkind: Workflow\nname: child\ntasks:\n  \
+         - { id: s, type: start }\nedges: []\n",
+    )
+    .expect("child workflow");
+    let rt = runtime();
+    let registry = Registry::builtin();
+    let ctx = RunContext::new().with_definition_dir(&dir);
+    let mut group = c.benchmark_group("engine");
+    group.throughput(Throughput::Elements(RECORDS));
+    for (ty, key, ext) in [
+        ("pipeline_executor", "pipeline", "pipeline"),
+        ("workflow_executor", "workflow", "workflow"),
+    ] {
+        let y = chain(1, 1).replace(
+            "links:\n",
+            &format!(
+                "  - {{ id: e, type: {ty}, {key}: child.{ext}.yaml, group_size: {} }}\n\
+                 links:\n  - {{ from: n1, to: e }}\n",
+                RECORDS / RUNS
+            ),
+        );
+        let def = Definition::from_yaml(&y).expect("executor definition");
+        let go = || {
+            let report = rt
+                .block_on(smeltd_engine::run_with(
+                    &registry,
+                    &def,
+                    &ctx,
+                    &CancellationToken::new(),
+                ))
+                .expect("executor definition runs");
+            assert_eq!(report.status, RunStatus::Succeeded, "{report:?}");
+            black_box(report);
+        };
+        go();
+        group.bench_function(ty, |b| b.iter(go));
+    }
+    group.finish();
+}
+
 /// Reading and checking a definition: what `smeltd validate` and every run
 /// pay before any record moves.
 fn bench_load(c: &mut Criterion) {
@@ -169,6 +227,7 @@ criterion_group!(
     benches,
     bench_pipelines,
     bench_sub_pipeline,
+    bench_executors,
     bench_workflow,
     bench_load
 );

@@ -18,6 +18,7 @@ pub mod dummy;
 pub mod excel_input;
 pub mod excel_output;
 pub mod execute_sql_script;
+pub mod executor;
 mod feed;
 mod field_value;
 pub(crate) mod file_read;
@@ -102,6 +103,8 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<stream_lookup::StreamLookup>()
         .register_node::<string_operations::StringOperations>()
         .register_node::<sub_pipeline::SubPipeline>()
+        .register_node::<executor::PipelineExecutor>()
+        .register_node::<executor::WorkflowExecutor>()
         .register_node::<sub_pipeline::SubPipelineInput>()
         .register_node::<sub_pipeline::SubPipelineOutput>()
         .register_node::<switch::Switch>()

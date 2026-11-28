@@ -1,0 +1,24 @@
+apiVersion: smeltd/v1
+kind: Pipeline
+name: count
+description: Counts the sales of one group handed in by an executor
+tags: [example]
+params:
+  REGION: { type: string, required: true }
+nodes:
+  - id: group
+    type: from_result
+  - id: count
+    type: memory_group_by
+    aggregates:
+      - { name: records, field: amount, op: count }
+  - id: region
+    type: add_constants
+    fields:
+      - { name: region, value: "${REGION}" }
+  - id: back
+    type: to_result
+links:
+  - { from: group, to: count }
+  - { from: count, to: region }
+  - { from: region, to: back }
