@@ -6,6 +6,7 @@ pub mod add_constants;
 pub mod add_sequence;
 mod append;
 pub mod append_streams;
+pub mod blocking;
 pub mod calculator;
 pub mod concat_fields;
 mod constant;
@@ -44,6 +45,7 @@ pub mod select_values;
 pub mod set_variables;
 pub mod sort;
 pub mod split_fields;
+mod spool;
 mod sql_write;
 mod stamp;
 pub mod stream_lookup;
@@ -62,6 +64,7 @@ pub mod unique_rows;
 pub mod update;
 pub mod upsert;
 pub mod value_mapper;
+pub mod wait_for_nodes;
 pub mod write_to_log;
 
 use crate::registry::Registry;
@@ -104,6 +107,8 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<string_operations::StringOperations>()
         .register_node::<sub_pipeline::SubPipeline>()
         .register_node::<executor::PipelineExecutor>()
+        .register_node::<blocking::Blocking>()
+        .register_node::<wait_for_nodes::WaitForNodes>()
         .register_node::<executor::WorkflowExecutor>()
         .register_node::<sub_pipeline::SubPipelineInput>()
         .register_node::<sub_pipeline::SubPipelineOutput>()

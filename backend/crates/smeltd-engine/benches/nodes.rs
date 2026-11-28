@@ -128,6 +128,9 @@ fn transforms() -> Vec<Case> {
             "sort",
             json!({ "fields": [{ "name": "qty", "order": "descending" }, { "name": "price" }] }),
         ),
+        case("blocking", json!({})),
+        // Run on its own there is nothing to wait for: the pass-through cost.
+        case("wait_for_nodes", json!({ "nodes": ["a"] })),
         case(
             "unique_rows_sorted",
             json!({ "fields": ["code"], "count_field": "n" }),

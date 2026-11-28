@@ -345,6 +345,7 @@ mod tests {
                 "add_constants",
                 "add_sequence",
                 "append_streams",
+                "blocking",
                 "calculator",
                 "concat_fields",
                 "csv_file_input",
@@ -390,6 +391,7 @@ mod tests {
                 "update",
                 "upsert",
                 "value_mapper",
+                "wait_for_nodes",
                 "workflow_executor",
                 "write_to_log",
             ]

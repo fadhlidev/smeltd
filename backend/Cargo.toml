@@ -66,6 +66,8 @@ arrow-csv = "59.3"
 arrow-schema = "59.3"
 # Record batches to JSON objects (`json_output`); same release as arrow.
 arrow-json = "59.3"
+# Spill files of nodes that hold records (`blocking`, `wait_for_nodes`); same release as arrow.
+arrow-ipc = { version = "59.3", default-features = false }
 # Value formatting for log and preview output.
 arrow-cast = { version = "59.3", default-features = false }
 # Row picking (`take`) to split rejected records off a batch.
@@ -147,6 +149,8 @@ tower-http = { version = "0.7", features = ["cors", "trace"] }
 # `..`, absolute paths and symlinks can't reach outside it; atomic writes.
 cap-std = "4.0.3"
 cap-tempfile = "4.0.3"
+# Anonymous spill files, removed by the OS once closed.
+tempfile = "3.27"
 # Typed `ETag` / `If-Match` / `If-None-Match` headers (hyper project).
 headers = "0.4.2"
 # Git reads for the project (status, branches, log, file at HEAD). Pure Rust,

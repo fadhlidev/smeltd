@@ -20,6 +20,7 @@
 
 mod detached;
 mod env;
+mod finished;
 pub mod io;
 mod node;
 pub mod reject;
@@ -38,6 +39,7 @@ pub use detached::{
     Detached, run_detached, run_detached_after, run_detached_info, run_detached_rejecting,
 };
 pub use env::{NodeEnv, SubPorts};
+pub use finished::Finished;
 pub use io::{InfoInputs, Input, NodeIo, Output, Stats};
 pub use node::{BATCH_ROWS, LINK_CAPACITY, Node, NodeFuture};
 pub use reject::{ERROR_CODE, ERROR_FIELD, ERROR_MESSAGE, Rejection};
@@ -102,6 +104,8 @@ pub(crate) async fn execute_built(
     obs: &dyn Observer,
     debug: Option<&Arc<Debugger>>,
 ) -> Result<Vec<StepReport>> {
+    // Every pipeline gets its own finish signals, children included.
+    let env = &Arc::new((**env).clone().with_finished(Finished::new(p)));
     let cancel = &env.cancel;
     let stats: Vec<Arc<Stats>> = p.nodes.iter().map(|_| Arc::default()).collect();
     let ios = wire(p, &stats, result, vars, env, debug);
@@ -180,6 +184,7 @@ pub(crate) async fn execute_built(
         });
         left[slot] -= 1;
         if left[slot] == 0 {
+            env.finished.finish(slot);
             obs.step_finished(&step_report(
                 &p.nodes[slot],
                 ends[slot].as_ref(),

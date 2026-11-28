@@ -89,6 +89,21 @@ proptest! {
         prop_assert!(keys.is_sorted_by_key(|k| (k.is_none(), *k)), "order {:?}", keys);
     }
 
+    /// `blocking` and `wait_for_nodes` send every record once, in arrival
+    /// order; `blocking` with `last_only` sends only the last one.
+    #[test]
+    fn holders_keep_order(rows in rows(), sizes in sizes()) {
+        let input = batches(&rows, &sizes);
+        let d = run("blocking", json!({}), Some(&input), Vec::new(), &[])?;
+        conserved("blocking", &d, &input, 0)?;
+        in_order("blocking", &d.batches)?;
+        let d = run("wait_for_nodes", json!({ "nodes": ["a"] }), Some(&input), Vec::new(), &[])?;
+        conserved("wait_for_nodes", &d, &input, 0)?;
+        in_order("wait_for_nodes", &d.batches)?;
+        let d = run("blocking", json!({ "last_only": true }), Some(&input), Vec::new(), &[])?;
+        prop_assert_eq!(ids(&d.batches), ids(&input).last().copied().into_iter().collect::<Vec<_>>());
+    }
+
     /// Both group-bys fold every record into exactly one group: one record
     /// per distinct key, and the row counts add up to the input.
     #[test]

@@ -8,6 +8,7 @@ use arrow_array::RecordBatch;
 use async_channel::{Receiver, Sender};
 use tokio_util::sync::CancellationToken;
 
+use super::finished::Finished;
 use crate::registry::Registry;
 use crate::vars::RunContext;
 
@@ -23,6 +24,9 @@ pub struct NodeEnv {
     /// Set when this pipeline runs as a sub-pipeline: where its
     /// `sub_pipeline_input` reads and its `sub_pipeline_output` writes.
     pub sub: Option<Arc<SubPorts>>,
+    /// Which nodes of this pipeline finished; set by the executor for each
+    /// pipeline it runs.
+    pub finished: Arc<Finished>,
 }
 
 /// The channels between a `sub_pipeline` node and the pipeline it runs.
@@ -66,7 +70,15 @@ impl NodeEnv {
             run,
             cancel,
             sub: None,
+            finished: Arc::default(),
         }
+    }
+
+    /// This environment with `finished` as the finish signals of its nodes.
+    #[must_use]
+    pub(crate) fn with_finished(mut self, finished: Finished) -> Self {
+        self.finished = Arc::new(finished);
+        self
     }
 
     /// This environment with `sub` as its sub-pipeline ports.

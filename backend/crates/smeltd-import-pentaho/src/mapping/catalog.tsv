@@ -50,8 +50,8 @@ node	mysql_bulk_loader	3
 node	postgresql_bulk_loader	3
 node	combination_lookup_update	3
 node	dimension_lookup_update	3
-node	block_this_step_until_steps_finish	3
-node	blocking_step	3
+node	wait_for_nodes	3
+node	blocking	3
 node	detect_empty_stream	3
 node	template_injection	3
 node	identify_last_record_in_a_stream	3
