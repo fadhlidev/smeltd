@@ -129,7 +129,7 @@ node	copybook_input	5
 node	sftp_put	5
 node	script	5
 node	annotate_stream	5
-node	java_filter	5
+node	script_filter	5
 node	prioritize_streams	5
 node	shared_dimension	5
 node	single_threader	5
@@ -181,7 +181,7 @@ node	read_metadata_from_copybook	5
 node	automatic_documentation_output	5
 node	ldap_output	5
 node	microsoft_access_output	5
-node	pentaho_reporting_output	5
+node	report_output	5
 node	properties_output	5
 node	rss_output	5
 node	sql_file_output	5
@@ -196,8 +196,8 @@ node	get_session_variables	5
 node	set_session_variables	5
 node	rule_accumulator	5
 node	rule_executor	5
-node	user_defined_java_class	5
-node	user_defined_java_expression	5
+node	user_defined_node	5
+node	user_defined_expression	5
 node	output_steps_metrics	5
 node	r_script_executor	5
 node	reservoir_sampling	5
@@ -215,7 +215,7 @@ node	mqtt_producer	5
 node	add_xml	5
 node	add_value_fields_changing_sequence	5
 node	closure_generator	5
-node	get_id_from_slave_server	5
+node	get_id_from_worker	5
 node	record_flattener	5
 node	set_field_value	5
 node	set_field_value_to_a_constant	5
@@ -289,12 +289,12 @@ task	google_bigquery_loader	5
 task	hadoop_copy_files	5
 task	hadoop_workflow_executor	5
 task	oozie_workflow_executor	5
-task	pentaho_mapreduce	5
+task	pipeline_mapreduce	5
 task	spark_submit	5
 task	sqoop_export	5
 task	sqoop_import	5
-task	start_a_pdi_cluster_on_yarn	5
-task	stop_a_pdi_cluster_on_yarn	5
+task	start_worker_cluster_on_yarn	5
+task	stop_worker_cluster_on_yarn	5
 task	bulk_load_from_mysql_into_file	5
 task	bulk_load_into_amazon_redshift	5
 task	bulk_load_into_azure_sql_db	5
