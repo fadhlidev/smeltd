@@ -51,7 +51,7 @@ describe("setConfig", () => {
   });
 
   it("never lets config overwrite a step key", () => {
-    const next = setConfig(START, "a", { id: "z", type: "other", copies: 9, movement: "copy", limit: 3, fields: ["x"] });
+    const next = setConfig(START, "a", { id: "z", type: "other", copies: 9, movement: "copy", partition_by: ["k"], limit: 3, fields: ["x"] });
     expect(next).toBe(START);
   });
 
@@ -62,7 +62,7 @@ describe("setConfig", () => {
 
   it("round-trips any config: what is set is what configOf reads back", () => {
     const value = fc.oneof(fc.string(), fc.integer(), fc.boolean(), fc.array(fc.string(), { maxLength: 3 }));
-    const key = fc.stringMatching(/^[a-z_]{1,8}$/).filter((k) => !["id", "type", "copies", "movement"].includes(k));
+    const key = fc.stringMatching(/^[a-z_]{1,8}$/).filter((k) => !["id", "type", "copies", "movement", "partition_by"].includes(k));
     fc.assert(
       fc.property(fc.dictionary(key, value), (config) => {
         const next = setConfig(START, "b", config);

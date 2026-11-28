@@ -111,6 +111,41 @@ async fn copies_share_the_input() {
     }
 }
 
+/// With `partition_by` every record still reaches one copy once; a missing
+/// key field fails the node, not the run silently.
+#[tokio::test]
+async fn partitioned_copies_keep_every_record() {
+    let def = pipeline(
+        "[{ id: gen, type: generate_records, limit: 30000 },
+          { id: seq, type: add_sequence, field: id },
+          { id: key, type: calculator, fields: [{ name: k, op: rem, a: id, value: 7 }] },
+          { id: mid, type: echo, copies: 4, partition_by: [k] },
+          { id: log, type: write_to_log, level: debug }]",
+        "[{ from: gen, to: seq }, { from: seq, to: key }, { from: key, to: mid }, { from: mid, to: log }]",
+    );
+    let report = go(&def).await.expect("run");
+    assert_eq!(
+        report.status,
+        RunStatus::Succeeded,
+        "{:?}",
+        report.first_error()
+    );
+    let mid = &report.steps[3];
+    assert_eq!((mid.records_in, mid.records_out), (30_000, 30_000));
+    assert_eq!(report.steps[4].records_in, 30_000);
+
+    let def = pipeline(
+        "[{ id: gen, type: generate_records, limit: 10 },
+          { id: mid, type: echo, copies: 2, partition_by: [nope] }]",
+        "[{ from: gen, to: mid }]",
+    );
+    let report = go(&def).await.expect("run");
+    assert_eq!(report.status, RunStatus::Failed);
+    let err = report.first_error().expect("error");
+    assert_eq!(err.location.step.as_deref(), Some("mid"));
+    assert!(err.summary.contains("\"nope\""), "{}", err.summary);
+}
+
 /// One failing copy fails the node and the run.
 #[tokio::test]
 async fn failing_copy_fails_the_node() {

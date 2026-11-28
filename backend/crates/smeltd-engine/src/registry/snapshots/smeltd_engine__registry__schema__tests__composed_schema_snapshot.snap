@@ -165,6 +165,7 @@ expression: registry().json_schema()
               "copies": true,
               "id": true,
               "movement": true,
+              "partition_by": true,
               "type": true
             },
             "unevaluatedProperties": false
@@ -187,6 +188,7 @@ expression: registry().json_schema()
               "copies": true,
               "id": true,
               "movement": true,
+              "partition_by": true,
               "type": true
             },
             "unevaluatedProperties": false
@@ -209,6 +211,7 @@ expression: registry().json_schema()
               "copies": true,
               "id": true,
               "movement": true,
+              "partition_by": true,
               "type": true
             },
             "unevaluatedProperties": false
@@ -230,6 +233,13 @@ expression: registry().json_schema()
         "movement": {
           "$ref": "#/$defs/Movement",
           "description": "How records leave when several links share an output."
+        },
+        "partition_by": {
+          "description": "Fields whose values pick the copy each record goes to: records with\nthe same values always reach the same copy. Empty: copies share the\nrecords in arrival order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "type": {
           "description": "Registry id of the node implementation (e.g. `generate_records`).",

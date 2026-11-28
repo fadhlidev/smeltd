@@ -52,6 +52,7 @@ impl Place {
                 "type",
                 "copies",
                 "movement",
+                "partition_by",
                 "for_each_record",
                 "timeout",
                 "retry",
@@ -121,9 +122,10 @@ mod tests {
     #[test]
     fn ranks_keys() {
         assert_eq!(Place::Step.rank(Some("id")), 0);
-        assert_eq!(Place::Step.rank(Some("limit")), 7);
-        assert_eq!(Place::Step.rank(None), 7);
-        assert_eq!(Place::Step.rank(Some("retry")), 6);
+        assert_eq!(Place::Step.rank(Some("partition_by")), 4);
+        assert_eq!(Place::Step.rank(Some("limit")), 8);
+        assert_eq!(Place::Step.rank(None), 8);
+        assert_eq!(Place::Step.rank(Some("retry")), 7);
         assert_eq!(Place::Root.rank(Some("timeout")), 6);
         assert_eq!(Place::Other.rank(Some("id")), 0);
         assert!(Place::Other.keys().is_empty());

@@ -67,7 +67,7 @@ const GRID = { x: 220, y: 120, paste: 40 };
  * config: the config form leaves them alone, since its schema doesn't list them.
  */
 const STEP_KEYS: Record<GraphKind, readonly string[]> = {
-  Pipeline: ["id", "type", "copies", "movement"],
+  Pipeline: ["id", "type", "copies", "movement", "partition_by"],
   Workflow: ["id", "type", "for_each_record", "timeout", "retry"],
 };
 

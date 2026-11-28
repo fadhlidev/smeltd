@@ -87,6 +87,19 @@ fn bench_pipelines(c: &mut Criterion) {
             b.iter(|| run(&rt, &registry, &def));
         });
     }
+    // Hash partitioning: every batch is split between 4 copies by key.
+    let partitioned = format!(
+        "apiVersion: smeltd/v1\nkind: Pipeline\nname: partitioned\nnodes:\n  \
+         - {{ id: gen, type: generate_records, limit: {RECORDS} }}\n  \
+         - {{ id: seq, type: add_sequence, field: id }}\n  \
+         - {{ id: mid, type: dummy, copies: 4, partition_by: [id] }}\n\
+         links:\n  - {{ from: gen, to: seq }}\n  - {{ from: seq, to: mid }}\n"
+    );
+    let def = Definition::from_yaml(&partitioned).expect("partitioned definition");
+    run(&rt, &registry, &def);
+    group.bench_function("pipeline_partitioned_x4", |b| {
+        b.iter(|| run(&rt, &registry, &def));
+    });
     group.finish();
 }
 

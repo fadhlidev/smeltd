@@ -1,0 +1,30 @@
+apiVersion: smeltd/v1
+kind: Pipeline
+name: partitioned
+description: Runs a node in 4 copies, records with the same key always reaching the same copy
+tags: [example]
+nodes:
+  - id: gen
+    type: generate_records
+    limit: 100000
+  - id: seq
+    type: add_sequence
+    field: id
+  - id: key
+    type: calculator
+    fields:
+      - { name: bucket, op: rem, a: id, value: 10 }
+  - id: per_bucket
+    type: write_to_log
+    copies: 4
+    partition_by: [bucket]
+    level: debug
+links:
+  - { from: gen, to: seq }
+  - { from: seq, to: key }
+  - { from: key, to: per_bucket }
+layout:
+  gen: [80, 120]
+  seq: [300, 120]
+  key: [520, 120]
+  per_bucket: [740, 120]

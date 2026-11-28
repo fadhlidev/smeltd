@@ -73,6 +73,11 @@ pub struct Node {
     /// How records leave when several links share an output.
     #[serde(default, skip_serializing_if = "is_default")]
     pub movement: Movement,
+    /// Fields whose values pick the copy each record goes to: records with
+    /// the same values always reach the same copy. Empty: copies share the
+    /// records in arrival order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub partition_by: Vec<String>,
     /// Node-specific config, validated against the node's JSON Schema.
     #[serde(flatten)]
     pub config: BTreeMap<String, serde_json::Value>,
@@ -399,6 +404,21 @@ mod tests {
             (3.into(), "distribute".into())
         );
         assert!(serde_saphyr::from_str::<Node>("{ id: a, type: x, movement: shuffle }").is_err());
+    }
+
+    /// `partition_by` is its own key, not config, and is left out when empty.
+    #[test]
+    fn partition_by() {
+        let n: Node = serde_saphyr::from_str("{ id: a, type: x }").expect("node");
+        assert!(n.partition_by.is_empty());
+        let json = serde_json::to_value(&n).expect("serialise");
+        assert!(json.get("partition_by").is_none());
+        let n: Node = serde_saphyr::from_str("{ id: a, type: x, copies: 2, partition_by: [k, j] }")
+            .expect("node");
+        assert_eq!(n.partition_by, ["k", "j"]);
+        assert!(n.config.is_empty());
+        let json = serde_json::to_value(&n).expect("serialise");
+        assert_eq!(json["partition_by"], serde_json::json!(["k", "j"]));
     }
 
     /// Each condition fires on the outcomes it names.

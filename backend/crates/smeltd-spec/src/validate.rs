@@ -129,19 +129,47 @@ fn check_api_version(api: &str) -> Option<Diagnostic> {
     })
 }
 
-/// Rejects `copies: 0`: a node that never runs would silently drop its input.
+/// Rejects `copies: 0` (a node that never runs would silently drop its
+/// input) and blank `partition_by` fields, and flags `partition_by` on a
+/// node with one copy, where it does nothing.
 fn check_copies(p: &crate::Pipeline) -> Vec<Diagnostic> {
-    p.nodes
-        .iter()
-        .enumerate()
-        .filter(|(_, n)| n.copies == 0)
-        .map(|(i, n)| {
-            Diagnostic::error(format!("Node \"{}\" needs at least 1 copy to run.", n.id))
-                .with_detail(format!("nodes[{i}].copies is 0"))
+    let mut out = Vec::new();
+    for (i, n) in p.nodes.iter().enumerate() {
+        let at = |key: &str| KeyPath::root().key("nodes").index(i).key(key);
+        if n.copies == 0 {
+            out.push(
+                Diagnostic::error(format!("Node \"{}\" needs at least 1 copy to run.", n.id))
+                    .with_detail(format!("nodes[{i}].copies is 0"))
+                    .at_step(&n.id)
+                    .at_path(at("copies")),
+            );
+        }
+        for (j, f) in n.partition_by.iter().enumerate() {
+            if f.trim().is_empty() {
+                out.push(
+                    Diagnostic::error(format!(
+                        "Node \"{}\" has an empty field name in \"partition_by\".",
+                        n.id
+                    ))
+                    .with_detail(format!("nodes[{i}].partition_by[{j}] is blank"))
+                    .at_step(&n.id)
+                    .at_path(at("partition_by").index(j)),
+                );
+            }
+        }
+        if n.copies == 1 && !n.partition_by.is_empty() {
+            out.push(
+                Diagnostic::warning(format!(
+                    "Node \"{}\" runs as one copy, so \"partition_by\" does nothing. Set \"copies\" above 1 or remove it.",
+                    n.id
+                ))
+                .with_detail(format!("nodes[{i}].copies is 1"))
                 .at_step(&n.id)
-                .at_path(KeyPath::root().key("nodes").index(i).key("copies"))
-        })
-        .collect()
+                .at_path(at("partition_by")),
+            );
+        }
+    }
+    out
 }
 
 /// Reports every repeated step id, pointing at each repeat (not the first use).
@@ -262,6 +290,41 @@ mod tests {
                 "nodes[0].copies is 0".to_owned(),
                 "nodes[0].copies".to_owned()
             )]
+        );
+    }
+
+    /// A blank `partition_by` field is an error at its index; `partition_by`
+    /// on one copy is a warning; on several copies with real fields it's fine.
+    #[test]
+    fn checks_partition_by() {
+        let head = "apiVersion: smeltd/v1\nkind: Pipeline\nname: p\nnodes:\n";
+        let p = problems(&format!(
+            "{head}  - {{ id: a, type: x, copies: 2, partition_by: [k, ' '] }}\n"
+        ));
+        assert_eq!(
+            p,
+            [(
+                "Node \"a\" has an empty field name in \"partition_by\".".to_owned(),
+                "nodes[0].partition_by[1] is blank".to_owned(),
+                "nodes[0].partition_by[1]".to_owned()
+            )]
+        );
+        let d = raw(&format!(
+            "{head}  - {{ id: a, type: x, partition_by: [k] }}\n"
+        ))
+        .diagnose();
+        let w: Vec<_> = d.iter().collect();
+        assert_eq!(w.len(), 1, "{w:?}");
+        assert_eq!(w[0].severity, smeltd_core::Severity::Warning);
+        assert_eq!(
+            w[0].summary,
+            "Node \"a\" runs as one copy, so \"partition_by\" does nothing. Set \"copies\" above 1 or remove it."
+        );
+        assert!(
+            problems(&format!(
+                "{head}  - {{ id: a, type: x, copies: 3, partition_by: [k] }}\n"
+            ))
+            .is_empty()
         );
     }
 

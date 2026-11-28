@@ -220,6 +220,7 @@ fn upstream_of(p: &Pipeline, id: &str) -> (Pipeline, Vec<smeltd_spec::Node>) {
         node_type: "preview".into(),
         copies: 1,
         movement: Movement::default(),
+        partition_by: Vec::new(),
         config: std::collections::BTreeMap::new(),
     });
     let links = p

@@ -204,6 +204,7 @@ fn node(
             node_type: node_type.to_owned(),
             copies,
             movement: Movement::Copy,
+            partition_by: Vec::new(),
             config: if node_type == "dummy" {
                 BTreeMap::new()
             } else {

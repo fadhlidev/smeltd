@@ -3,7 +3,9 @@
 //! (backpressure) instead of piling records up in memory.
 //!
 //! A node with `copies: N` runs as N tasks that share one input queue, so the
-//! records are split between them. Its report sums all copies.
+//! records are split between them. Its report sums all copies. With
+//! `partition_by`, each copy gets its own queue instead and a router sends
+//! records with equal key fields to the same copy (see [`partition`]).
 //!
 //! A run ends when every node has returned. The first node that fails cancels
 //! the rest, and so does the cancel token of the run's [`NodeEnv`].
@@ -23,6 +25,7 @@ mod env;
 mod finished;
 pub mod io;
 mod node;
+mod partition;
 pub mod reject;
 
 use std::sync::Arc;
@@ -42,6 +45,7 @@ pub use env::{NodeEnv, SubPorts};
 pub use finished::Finished;
 pub use io::{InfoInputs, Input, NodeIo, Output, Stats};
 pub use node::{BATCH_ROWS, LINK_CAPACITY, Node, NodeFuture};
+use partition::Partitioner;
 pub use reject::{ERROR_CODE, ERROR_FIELD, ERROR_MESSAGE, Rejection};
 
 use crate::debug::Debugger;
@@ -108,7 +112,7 @@ pub(crate) async fn execute_built(
     let env = &Arc::new((**env).clone().with_finished(Finished::new(p)));
     let cancel = &env.cancel;
     let stats: Vec<Arc<Stats>> = p.nodes.iter().map(|_| Arc::default()).collect();
-    let ios = wire(p, &stats, result, vars, env, debug);
+    let (ios, routers) = wire(p, &stats, result, vars, env, debug);
     let named: Vec<(String, Arc<Stats>)> = p
         .nodes
         .iter()
@@ -118,24 +122,35 @@ pub(crate) async fn execute_built(
     obs.counters(&named);
     // Copies still going per node, so a node is reported when its last
     // copy ends.
-    let mut left: Vec<usize> = nodes.iter().map(Vec::len).collect();
+    let mut left: Vec<usize> = nodes
+        .iter()
+        .zip(&routers)
+        .map(|(c, r)| c.len() + usize::from(r.is_some()))
+        .collect();
 
     let mut tasks = JoinSet::new();
     let mut slots = std::collections::HashMap::new();
-    for (i, copies) in nodes.into_iter().zip(ios).enumerate() {
+    for (i, (copies, router)) in nodes.into_iter().zip(ios).zip(routers).enumerate() {
         obs.step_started(&p.nodes[i].id);
-        for (copy, (node, io)) in copies.0.into_iter().zip(copies.1).enumerate() {
+        let n = &p.nodes[i];
+        // The router is part of the node: its failure is the node's.
+        let runs = copies
+            .0
+            .into_iter()
+            .zip(copies.1)
+            .map(|(node, io)| node.run(io))
+            .chain(router.map(|r| -> NodeFuture { Box::pin(r.run()) }));
+        for (copy, run) in runs.enumerate() {
             let cancel = cancel.clone();
             // Child of the caller's run span, so every line a node writes
             // names its run and step, and filters like
             // `[node{step=load}]=debug` reach one node.
-            let n = &p.nodes[i];
             let span = tracing::info_span!("node", step = %n.id, r#type = %n.node_type, copy);
             let handle = tasks.spawn(
                 async move {
                     let started = Instant::now();
                     let outcome = tokio::select! {
-                        result = node.run(io) => match result {
+                        result = run => match result {
                             // Upstream nodes stop sending when the run is cancelled, so
                             // a node that ends after that saw only part of the data.
                             Ok(()) if cancel.is_cancelled() => Outcome::Cancelled,
@@ -271,7 +286,7 @@ fn wire(
     vars: &Arc<RunVars>,
     env: &Arc<NodeEnv>,
     debug: Option<&Arc<Debugger>>,
-) -> Vec<Vec<NodeIo>> {
+) -> (Vec<Vec<NodeIo>>, Vec<Option<Partitioner>>) {
     let index = |id: &str| p.nodes.iter().position(|n| n.id == id);
     let copies = |n: &smeltd_spec::Node| n.copies.max(1) as usize;
     let mut main_tx = Vec::with_capacity(p.nodes.len());
@@ -336,6 +351,26 @@ fn wire(
     // Only the links hold senders now, so an input ends when all of its
     // upstream nodes are done.
     drop(main_tx);
+    let mut routers = Vec::with_capacity(p.nodes.len());
+    // Per node, the main queue of each copy: the shared one, or with
+    // `partition_by` one per copy that its router fills.
+    let copy_rx: Vec<Vec<Option<Receiver<RecordBatch>>>> = main_rx
+        .into_iter()
+        .zip(&p.nodes)
+        .map(|(rx, n)| match rx {
+            Some(rx) if partitioned(n) => {
+                let (txs, rxs): (Vec<_>, Vec<_>) = (0..copies(n))
+                    .map(|_| async_channel::bounded(LINK_CAPACITY))
+                    .unzip();
+                routers.push(Some(Partitioner::new(&n.partition_by, rx, txs)));
+                rxs.into_iter().map(Some).collect()
+            }
+            rx => {
+                routers.push(None);
+                vec![rx; copies(n)]
+            }
+        })
+        .collect();
     let mut info_rx: Vec<Vec<Vec<NamedRx>>> = info
         .into_iter()
         .zip(&p.nodes)
@@ -349,19 +384,21 @@ fn wire(
             per_copy
         })
         .collect();
-    p.nodes
+    let ios = p
+        .nodes
         .iter()
         .enumerate()
-        .zip(main_rx)
+        .zip(copy_rx)
         .zip(outputs)
-        .map(|(((i, n), rx), outputs)| {
+        .map(|(((i, n), rxs), outputs)| {
             let stats = &stats[i];
             outputs
                 .into_iter()
                 .zip(std::mem::take(&mut info_rx[i]))
-                .map(|(output, streams)| NodeIo {
+                .zip(rxs)
+                .map(|((output, streams), rx)| NodeIo {
                     step: n.id.as_str().into(),
-                    input: Input::new(rx.clone(), stats.clone()),
+                    input: Input::new(rx, stats.clone()),
                     info: InfoInputs::new(
                         streams
                             .into_iter()
@@ -376,7 +413,13 @@ fn wire(
                 })
                 .collect()
         })
-        .collect()
+        .collect();
+    (ios, routers)
+}
+
+/// True when `n` splits its input between several copies by key.
+fn partitioned(n: &smeltd_spec::Node) -> bool {
+    n.copies > 1 && !n.partition_by.is_empty()
 }
 
 /// One info queue of one copy: input name and its receiving end.
