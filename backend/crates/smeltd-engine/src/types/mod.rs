@@ -6,6 +6,7 @@
 //! format masks (`%d/%m/%Y`, `#,##0.00`).
 
 pub mod convert;
+mod json;
 
 use std::collections::HashMap;
 
@@ -13,6 +14,7 @@ use arrow_schema::{DataType, Field, TimeUnit};
 use smeltd_core::ValueType;
 
 pub use convert::{BadValue, BadValueOr, Converter, Format};
+pub use json::json_value;
 
 /// Timezone stored on every timestamp column. Values are instants; the offset
 /// they were written with is applied when they are parsed.

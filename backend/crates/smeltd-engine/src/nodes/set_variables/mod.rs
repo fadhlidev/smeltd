@@ -19,11 +19,7 @@ mod tests;
 
 use std::collections::HashSet;
 
-use arrow_array::cast::AsArray;
-use arrow_array::types::{Float64Type, Int64Type};
-use arrow_array::{Array, RecordBatch};
-use arrow_cast::display::{ArrayFormatter, FormatOptions};
-use arrow_schema::DataType;
+use arrow_array::RecordBatch;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
@@ -146,32 +142,7 @@ fn read(variables: &[SetVariable], batch: &RecordBatch) -> Result<Vec<Value>, Di
                 Diagnostic::error(format!("There is no field \"{}\".", v.field))
                     .at_path(KeyPath::root().key("variables").index(i).key("field"))
             })?;
-            json_value(column.as_ref())
+            crate::types::json_value(column.as_ref(), 0)
         })
         .collect()
-}
-
-/// The first value of `column` as JSON: numbers and true/false keep their
-/// type, everything else is its text as other nodes show it.
-///
-/// # Errors
-/// Arrow failing to show the value (a bug).
-fn json_value(column: &dyn Array) -> Result<Value, Diagnostic> {
-    if column.is_null(0) {
-        return Ok(Value::Null);
-    }
-    Ok(match column.data_type() {
-        DataType::Int64 => column.as_primitive::<Int64Type>().value(0).into(),
-        DataType::Float64 => column.as_primitive::<Float64Type>().value(0).into(),
-        DataType::Boolean => column.as_boolean().value(0).into(),
-        _ => {
-            let shown = ArrayFormatter::try_new(column, &FormatOptions::default())
-                .map_err(|e| {
-                    Diagnostic::error("The value could not be read.").with_detail(e.to_string())
-                })?
-                .value(0)
-                .to_string();
-            Value::String(shown)
-        }
-    })
 }

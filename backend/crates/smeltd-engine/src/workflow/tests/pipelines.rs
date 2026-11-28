@@ -270,3 +270,43 @@ async fn set_variables_reach_later_tasks() {
     let b = &r.steps[2];
     assert_eq!((b.records_in, b.records_out), (3, 3));
 }
+
+/// `params:` hands fixed values and, per record, field values to the
+/// pipeline's parameters; a field value without a record fails the task.
+#[tokio::test]
+async fn params_reach_the_pipeline() {
+    let dir = temp_dir("params");
+    std::fs::write(
+        dir.join("gen.pipeline.yaml"),
+        "apiVersion: smeltd/v1\nkind: Pipeline\nname: g\nparams: { N: { type: integer, required: true } }\nnodes: [{ id: g, type: generate_records, limit: '${N}' }, { id: k, type: keep }]\nlinks: [{ from: g, to: k }]\n",
+    )
+    .expect("write");
+    let def = workflow(
+        "[{ id: s, type: start }, { id: e, type: emit, rows: 3 },
+          { id: p, type: run_pipeline, pipeline: gen.pipeline.yaml, for_each_record: true,
+            params: { N: { field: n } } },
+          { id: f, type: run_pipeline, pipeline: gen.pipeline.yaml, params: { N: 4 } },
+          { id: x, type: run_pipeline, pipeline: gen.pipeline.yaml, params: { N: { field: n } } }]",
+        "[{ from: s, to: e }, { from: e, to: p }, { from: s, to: f }, { from: s, to: x }]",
+    );
+    let r = go_with(&def, &ctx().with_definition_dir(&dir)).await;
+    assert_eq!(steps(&r)[2], ("p", Succeeded, Some(3)));
+    // N = 0, 1, 2; a per-record run counts at least the record it was given.
+    assert_eq!(r.steps[2].records_in, 1 + 1 + 2);
+    assert_eq!(r.steps[3].records_in, 4);
+    let e = r.steps[4].error.as_ref().expect("no record");
+    assert!(e.summary.contains("Run the step per record"), "{e:?}");
+}
+
+/// Reserved parameter names are refused when the workflow is checked.
+#[tokio::test]
+async fn params_names_are_checked() {
+    let def = workflow(
+        "[{ id: s, type: start }, { id: p, type: run_pipeline, pipeline: x.pipeline.yaml, params: { run.id: 1 } }]",
+        "[{ from: s, to: p }]",
+    );
+    let e = run_with(&registry(), &def, &ctx(), &CancellationToken::new())
+        .await
+        .expect_err("invalid");
+    assert!(e.to_string().contains("set by smeltd itself"), "{e}");
+}

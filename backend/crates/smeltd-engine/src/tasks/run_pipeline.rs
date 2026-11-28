@@ -1,6 +1,8 @@
 //! `run_pipeline`: runs a pipeline file with the same engine as `smeltd run`.
+//!
+//! `params:` hands values to the pipeline's parameters; with
+//! `for_each_record`, `{ field: name }` takes them from the record.
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use schemars::JsonSchema;
@@ -8,6 +10,7 @@ use serde::Deserialize;
 use smeltd_core::Diagnostic;
 use smeltd_spec::Definition;
 
+use crate::child::params::{self, Params};
 use crate::child::{Child, Kind, first_problem};
 use crate::pipeline::NodeEnv;
 use crate::registry::{Category, TaskSpec};
@@ -24,12 +27,18 @@ pub struct RunPipeline;
 pub struct RunPipelineConfig {
     /// Pipeline file, relative to this workflow file.
     pub pipeline: String,
+    /// Values for the pipeline's parameters: fixed values, or `{ field: name }`
+    /// to take a field of the record with `for_each_record`.
+    #[serde(default)]
+    pub params: Params,
 }
 
 /// Runnable [`RunPipeline`].
 struct Running {
     /// The `pipeline` value as written, for messages.
     file: Arc<str>,
+    /// Values for the pipeline's parameters.
+    params: Arc<Params>,
 }
 
 impl TaskSpec for RunPipeline {
@@ -41,13 +50,17 @@ impl TaskSpec for RunPipeline {
     const EXAMPLE: &'static str = r#"- id: load
   type: run_pipeline
   pipeline: load_orders.pipeline.yaml   # relative to the workflow file
+  params:
+    DAY: "${today}"
 "#;
 
     /// Keeps the file name; the file is read when the task runs, so edits
     /// made between runs (e.g. in a loop) are picked up.
     fn build(c: RunPipelineConfig) -> Result<Box<dyn Task>, Diagnostic> {
+        params::check(&c.params)?;
         Ok(Box::new(Running {
             file: c.pipeline.into(),
+            params: Arc::new(c.params),
         }))
     }
 }
@@ -58,9 +71,11 @@ impl Task for Running {
     /// node failed. The records and files its nodes add become the result.
     fn run(&self, cx: TaskContext) -> TaskFuture {
         let file = Arc::clone(&self.file);
+        let params = Arc::clone(&self.params);
         Box::pin(async move {
+            let values = params::resolve(&params, cx.record.as_ref().map(|r| (r, 0)))?;
             let child = Child::load(&cx.registry, &cx.run, &file, Kind::Pipeline, "run_pipeline")?;
-            let (ctx, ready) = child.prepare(&cx.registry, BTreeMap::new())?;
+            let (ctx, ready) = child.prepare(&cx.registry, values)?;
             let Definition::Pipeline(p) = &ready.def else {
                 unreachable!("checked by Child::load")
             };

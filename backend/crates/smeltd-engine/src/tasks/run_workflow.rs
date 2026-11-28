@@ -4,9 +4,11 @@
 //! - id: nightly
 //!   type: run_workflow
 //!   workflow: load/nightly.workflow.yaml
+//!   params: { REGION: eu }
 //! ```
 //!
-//! The child runs with the same engine, run id, values and secrets; values
+//! The child runs with the same engine, run id, values and secrets, plus
+//! `params:` (fixed, or `{ field: name }` per record); values
 //! set in it stay set for the rest of the run. Its start task receives this
 //! task's previous result (or the one record, with `for_each_record`), and
 //! what its branches end with becomes this task's result. The child fails
@@ -14,7 +16,6 @@
 //! stops only the child. A workflow that would run itself, directly or
 //! through other workflows, fails instead of looping forever.
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use schemars::JsonSchema;
@@ -23,6 +24,7 @@ use smeltd_core::Diagnostic;
 use smeltd_spec::Definition;
 
 use super::run_pipeline::input;
+use crate::child::params::{self, Params};
 use crate::child::{Child, Kind, first_problem};
 use crate::registry::{Category, TaskSpec};
 use crate::report::{RunStatus, StepReport};
@@ -37,12 +39,18 @@ pub struct RunWorkflow;
 pub struct RunWorkflowConfig {
     /// Workflow file, relative to this workflow file.
     pub workflow: String,
+    /// Values for the workflow's parameters: fixed values, or `{ field: name }`
+    /// to take a field of the record with `for_each_record`.
+    #[serde(default)]
+    pub params: Params,
 }
 
 /// Runnable [`RunWorkflow`].
 struct Running {
     /// The `workflow` value as written, for messages.
     file: Arc<str>,
+    /// Values for the workflow's parameters.
+    params: Arc<Params>,
 }
 
 impl TaskSpec for RunWorkflow {
@@ -54,13 +62,17 @@ impl TaskSpec for RunWorkflow {
     const EXAMPLE: &'static str = r#"- id: nightly
   type: run_workflow
   workflow: load/nightly.workflow.yaml
+  params:
+    REGION: eu
 "#;
 
     /// Keeps the file name; the file is read when the task runs, so edits
     /// made between runs are picked up.
     fn build(c: RunWorkflowConfig) -> Result<Box<dyn Task>, Diagnostic> {
+        params::check(&c.params)?;
         Ok(Box::new(Running {
             file: c.workflow.into(),
+            params: Arc::new(c.params),
         }))
     }
 }
@@ -71,9 +83,11 @@ impl Task for Running {
     /// branches end with becomes the result.
     fn run(&self, cx: TaskContext) -> TaskFuture {
         let file = Arc::clone(&self.file);
+        let params = Arc::clone(&self.params);
         Box::pin(async move {
+            let values = params::resolve(&params, cx.record.as_ref().map(|r| (r, 0)))?;
             let child = Child::load(&cx.registry, &cx.run, &file, Kind::Workflow, "run_workflow")?;
-            let (ctx, ready) = child.prepare(&cx.registry, BTreeMap::new())?;
+            let (ctx, ready) = child.prepare(&cx.registry, values)?;
             let Definition::Workflow(w) = &ready.def else {
                 unreachable!("checked by Child::load")
             };

@@ -6,7 +6,9 @@
 //! A child runs under a copy of the parent's [`RunContext`]: same run id,
 //! secrets and set values (values set in the child stay set for the rest of
 //! the run), its own folder for relative file names, and the parent's
-//! `params:` on top of the given values.
+//! `params:` on top of the given values ([`params`]).
+
+pub(crate) mod params;
 
 use std::collections::BTreeMap;
 use std::path::Path;

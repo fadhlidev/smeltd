@@ -152,3 +152,33 @@ async fn reports_unusable_workflow_files() {
         assert!(e.summary.starts_with(want), "{file}: {}", e.summary);
     }
 }
+
+/// `params:` reaches the child workflow and the pipelines it runs.
+#[tokio::test]
+async fn params_reach_the_child_workflow() {
+    let dir = temp_dir("nested-params");
+    std::fs::write(
+        dir.join("gen.pipeline.yaml"),
+        "apiVersion: smeltd/v1\nkind: Pipeline\nname: g\nnodes: [{ id: g, type: generate_records, limit: '${N}' }, { id: k, type: keep }]\nlinks: [{ from: g, to: k }]\n",
+    )
+    .expect("write");
+    std::fs::write(
+        dir.join("child.workflow.yaml"),
+        "apiVersion: smeltd/v1\nkind: Workflow\nname: c\nparams: { N: { type: integer, required: true } }\ntasks: [{ id: s, type: start }, { id: p, type: run_pipeline, pipeline: gen.pipeline.yaml }]\nedges: [{ from: s, to: p }]\n",
+    )
+    .expect("write");
+    let def = workflow(
+        "[{ id: s, type: start }, { id: c, type: run_workflow, workflow: child.workflow.yaml, params: { N: 5 } },
+          { id: m, type: run_workflow, workflow: child.workflow.yaml }]",
+        "[{ from: s, to: c }, { from: s, to: m }]",
+    );
+    let r = go_with(&def, &ctx().with_definition_dir(&dir)).await;
+    assert_eq!(steps(&r)[1].1, Succeeded, "{r:?}");
+    assert_eq!(r.steps[1].records_in, 5);
+    let e = r.steps[2].error.as_ref().expect("missing N");
+    assert!(
+        e.summary
+            .starts_with("Workflow \"child.workflow.yaml\" can't run: "),
+        "{e:?}"
+    );
+}
