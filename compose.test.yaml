@@ -60,3 +60,19 @@ services:
       RUSTFS_SECRET_KEY: test-only-secret
     ports:
       - "127.0.0.1:${SMELTD_TEST_RUSTFS_PORT:-59000}:9000"
+
+  sftp:
+    image: docker.io/atmoz/sftp:alpine
+    # Test keys only; copied so sshd accepts their permissions.
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        install -m 600 /keys/sftp_host_key /etc/ssh/ssh_host_ed25519_key &&
+        install -m 644 /keys/sftp_host_key.pub /etc/ssh/ssh_host_ed25519_key.pub &&
+        install -D -m 644 /keys/sftp_user_key.pub /home/smeltd/.ssh/keys/smeltd.pub &&
+        exec /entrypoint smeltd:test-only-secret:1001:100:upload
+    volumes:
+      - ./backend/crates/smeltd-engine/src/vfs/testdata:/keys:ro,Z
+    ports:
+      - "127.0.0.1:${SMELTD_TEST_SFTP_PORT:-52222}:22"

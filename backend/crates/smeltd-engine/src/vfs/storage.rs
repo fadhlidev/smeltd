@@ -116,6 +116,39 @@ pub struct FtpStorage {
     pub password: Option<Hidden>,
 }
 
+/// An SFTP (SSH) server; the server itself comes from the file name.
+#[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SftpStorage {
+    /// Name of the storage (its file name); set by the run.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// User to log in as.
+    pub user: String,
+    /// Password of `user`. Give it as `${secret:NAME}`.
+    #[serde(default)]
+    pub password: Option<Hidden>,
+    /// Private key (OpenSSH or PEM text), tried before the password. Give
+    /// it as `${secret:NAME}`.
+    #[serde(default)]
+    pub private_key: Option<Hidden>,
+    /// Private key file on the machine running the pipeline, instead of
+    /// `private_key`.
+    #[serde(default)]
+    pub private_key_path: Option<String>,
+    /// Passphrase of an encrypted private key. Give it as `${secret:NAME}`.
+    #[serde(default)]
+    pub passphrase: Option<Hidden>,
+    /// The server's key (`ssh-ed25519 AAAA...`) or its fingerprint
+    /// (`SHA256:...`). Left out, the server must be listed in `known_hosts`.
+    #[serde(default)]
+    pub host_key: Option<String>,
+    /// `known_hosts` file listing trusted servers; `~/.ssh/known_hosts`
+    /// when left out.
+    #[serde(default)]
+    pub known_hosts: Option<String>,
+}
+
 /// A web server files are read from (never written); the server comes
 /// from the file name.
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
@@ -148,6 +181,8 @@ pub enum Storage {
     Azblob(AzblobStorage),
     /// FTP or FTPS (`ftp://`, `ftps://` names).
     Ftp(FtpStorage),
+    /// SFTP (`sftp://` names).
+    Sftp(SftpStorage),
     /// HTTP or HTTPS (`http://`, `https://` names), read only.
     Http(HttpStorage),
 }
@@ -160,6 +195,7 @@ impl Storage {
             Self::Gcs(_) => "gcs",
             Self::Azblob(_) => "azblob",
             Self::Ftp(_) => "ftp",
+            Self::Sftp(_) => "sftp",
             Self::Http(_) => "http",
         }
     }
@@ -171,6 +207,7 @@ impl Storage {
             Self::Gcs(s) => s.name.as_deref(),
             Self::Azblob(s) => s.name.as_deref(),
             Self::Ftp(s) => s.name.as_deref(),
+            Self::Sftp(s) => s.name.as_deref(),
             Self::Http(s) => s.name.as_deref(),
         }
     }
@@ -237,7 +274,7 @@ impl JsonSchema for StorageRef {
     fn json_schema(generator: &mut SchemaGenerator) -> Schema {
         let whole = generator.subschema_for::<Storage>();
         json_schema!({
-            "description": "Name of a storage file in the project's `storages/` folder: the login for remote files (`s3://`, `gs://`, `azblob://`, `ftp://`, `http://`).",
+            "description": "Name of a storage file in the project's `storages/` folder: the login for remote files (`s3://`, `gs://`, `azblob://`, `ftp://`, `sftp://`, `http://`).",
             "x-smeltd-widget": "storage",
             "anyOf": [
                 { "type": "string", "pattern": "^[A-Za-z0-9_][A-Za-z0-9_-]*$" },
@@ -272,6 +309,7 @@ mod tests {
             (json!({"type": "gcs"}), "gcs"),
             (json!({"type": "azblob", "account_name": "a"}), "azblob"),
             (json!({"type": "ftp", "user": "u"}), "ftp"),
+            (json!({"type": "sftp", "user": "u"}), "sftp"),
             (json!({"type": "http", "token": "t"}), "http"),
         ];
         for (v, t) in types {
@@ -289,6 +327,7 @@ mod tests {
         assert!(serde_json::from_value::<Storage>(json!({"type": "s3", "bukket": "x"})).is_err());
         assert!(serde_json::from_value::<Storage>(json!({"type": "smb"})).is_err());
         assert!(serde_json::from_value::<Storage>(json!({"type": "azblob"})).is_err());
+        assert!(serde_json::from_value::<Storage>(json!({"type": "sftp"})).is_err());
     }
 
     /// The schema hints the storage picker.

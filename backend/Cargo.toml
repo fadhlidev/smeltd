@@ -106,6 +106,10 @@ criterion = { version = "0.8.2", default-features = false, features = ["cargo_be
 # File access: one API for local disk, object storage (S3, GCS, Azure Blob),
 # FTP(S) and HTTP.
 opendal = { version = "0.59.5", default-features = false, features = ["services-fs", "services-s3", "services-gcs", "services-azblob", "services-http", "services-ftp", "executors-tokio", "http-transport-reqwest", "layers-retry", "layers-timeout"] }
+# SFTP in pure Rust (no system ssh): russh for the connection, russh-sftp
+# for the file protocol, behind smeltd's own opendal service.
+russh = { version = "0.65.4", default-features = false, features = ["ring", "rsa"] }
+russh-sftp = "4.0.0"
 # Text files: character sets other than UTF-8, gzip, and file name patterns.
 encoding_rs = "0.8.44"
 flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }

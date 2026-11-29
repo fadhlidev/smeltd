@@ -1,5 +1,6 @@
 //! Remote file names: `s3://bucket/key`, `gs://bucket/key`,
-//! `azblob://container/key`, `ftp(s)://host[:port]/path` and
+//! `azblob://container/key`, `ftp(s)://host[:port]/path`,
+//! `sftp://host[:port]/path` and
 //! `http(s)://host[:port]/path`.
 //!
 //! Names are split by hand rather than by a URL parser: `?`, `[` and `{`
@@ -25,6 +26,8 @@ pub enum Scheme {
         /// TLS on.
         secure: bool,
     },
+    /// SFTP over SSH (`sftp://`).
+    Sftp,
     /// HTTP, plain (`http://`) or over TLS (`https://`). Read only.
     Http {
         /// TLS on.
@@ -41,19 +44,21 @@ impl Scheme {
             Self::Azblob => "azblob",
             Self::Ftp { secure: false } => "ftp",
             Self::Ftp { secure: true } => "ftps",
+            Self::Sftp => "sftp",
             Self::Http { secure: false } => "http",
             Self::Http { secure: true } => "https",
         }
     }
 
-    /// The `type` of storage file that fits: `s3`, `gcs`, `azblob`, `ftp`
-    /// or `http`.
+    /// The `type` of storage file that fits: `s3`, `gcs`, `azblob`, `ftp`,
+    /// `sftp` or `http`.
     pub fn storage_type(self) -> &'static str {
         match self {
             Self::S3 => "s3",
             Self::Gcs => "gcs",
             Self::Azblob => "azblob",
             Self::Ftp { .. } => "ftp",
+            Self::Sftp => "sftp",
             Self::Http { .. } => "http",
         }
     }
@@ -66,6 +71,7 @@ impl Scheme {
             "azblob" => Self::Azblob,
             "ftp" => Self::Ftp { secure: false },
             "ftps" => Self::Ftp { secure: true },
+            "sftp" => Self::Sftp,
             "http" => Self::Http { secure: false },
             "https" => Self::Http { secure: true },
             _ => return None,
@@ -75,12 +81,12 @@ impl Scheme {
     /// Whether the part before the first `/` is a server (`host[:port]`)
     /// rather than a bucket or container.
     fn has_server(self) -> bool {
-        matches!(self, Self::Ftp { .. } | Self::Http { .. })
+        matches!(self, Self::Ftp { .. } | Self::Sftp | Self::Http { .. })
     }
 }
 
 /// Schemes listed in messages.
-const KNOWN: &str = "s3, gs, azblob, ftp, ftps, http, https";
+const KNOWN: &str = "s3, gs, azblob, ftp, ftps, sftp, http, https";
 
 /// A remote file name split in parts.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -243,6 +249,12 @@ mod tests {
         assert_eq!(u.authority, "files.example:2121");
         assert_eq!(u.to_string(), "ftps://files.example:2121/out/a.txt");
         assert_eq!(ok("ftp://h/a").scheme, Scheme::Ftp { secure: false });
+        let u = ok("sftp://[::1]:2222/in/a.csv");
+        assert_eq!(
+            (u.scheme, u.authority.as_str()),
+            (Scheme::Sftp, "[::1]:2222")
+        );
+        assert_eq!(u.to_string(), "sftp://[::1]:2222/in/a.csv");
         assert_eq!(ok("http://h/a").scheme, Scheme::Http { secure: false });
         assert_eq!(ok("https://h/a?b").name, "a?b");
         assert_eq!(ok("s3://b//a//c.csv").dir, "a");
@@ -276,6 +288,8 @@ mod tests {
         assert!(err("s3://b").contains("names a folder"));
         assert!(err("s3://b/dir/").contains("names a folder"));
         assert!(err("ftp://u:p@h/a").contains("storage file"));
+        assert!(err("sftp://u@h/a").contains("storage file"));
+        assert!(err("sftp:///a").contains("give the server"));
         assert!(err("s3://b/../a").contains("\"..\""));
         assert!(err("s3://b/./a").contains("\"..\""));
     }
@@ -289,6 +303,7 @@ mod tests {
             (Scheme::Azblob, "azblob", "azblob"),
             (Scheme::Ftp { secure: false }, "ftp", "ftp"),
             (Scheme::Ftp { secure: true }, "ftps", "ftp"),
+            (Scheme::Sftp, "sftp", "sftp"),
             (Scheme::Http { secure: false }, "http", "http"),
             (Scheme::Http { secure: true }, "https", "http"),
         ];

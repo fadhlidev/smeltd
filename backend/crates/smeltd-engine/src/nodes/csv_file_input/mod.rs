@@ -51,7 +51,7 @@ pub struct CsvFileInputConfig {
     /// archive, and `.gz` files are decompressed as they are read.
     pub file: String,
     /// Login for remote files (`s3://`, `gs://`, `azblob://`, `ftp://`,
-    /// `http://`): the name of a file in the project's `storages/` folder.
+    /// `sftp://`, `http://`): the name of a file in the project's `storages/` folder.
     /// Left out, the environment's default login is used.
     #[serde(default)]
     pub storage: Option<crate::vfs::StorageRef>,

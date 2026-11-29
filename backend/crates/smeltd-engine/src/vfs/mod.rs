@@ -1,5 +1,5 @@
 //! Where a file node's or task's file is: on this machine, or remote
-//! (`s3://`, `gs://`, `azblob://`, `ftp(s)://`, `http(s)://`).
+//! (`s3://`, `gs://`, `azblob://`, `ftp(s)://`, `sftp://`, `http(s)://`).
 //!
 //! ```yaml
 //! - id: orders
@@ -19,6 +19,7 @@
 //! inside one. Files inside archives can only be read.
 
 mod remote;
+mod sftp;
 pub mod storage;
 pub mod url;
 
@@ -239,7 +240,7 @@ impl RunVars {
                 Ok(Place::Remote { url, storage })
             }
             None if storage.is_some() => Err(Diagnostic::error(format!(
-                "\"storage\" is for remote files (s3://, gs://, azblob://, ftp://, http://), but \"{file}\" is on this machine. Remove \"storage\" or use a remote name."
+                "\"storage\" is for remote files (s3://, gs://, azblob://, ftp://, sftp://, http://), but \"{file}\" is on this machine. Remove \"storage\" or use a remote name."
             ))
             .at_path(at)),
             None => Ok(Place::Local(self.locate(file)?)),
@@ -249,6 +250,8 @@ impl RunVars {
 
 #[cfg(test)]
 mod e2e_tests;
+#[cfg(test)]
+mod sftp_e2e_tests;
 #[cfg(test)]
 mod tests {
     use serde_json::json;

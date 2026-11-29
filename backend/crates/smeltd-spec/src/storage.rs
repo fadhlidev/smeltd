@@ -1,6 +1,6 @@
 //! Storage files: `storages/<name>.yaml`, the login a file node or task
 //! uses to reach remote files (`s3://`, `gs://`, `azblob://`, `ftp://`,
-//! `http://`) through `storage: <name>`. Kept out of the pipeline file so
+//! `sftp://`, `http://`) through `storage: <name>`. Kept out of the pipeline file so
 //! every pipeline of a project shares it and secrets stay referenced.
 //!
 //! ```yaml

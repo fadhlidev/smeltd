@@ -1,6 +1,6 @@
 //! The MySQL, MariaDB and SQL Server servers the database node tests run
 //! against, the Mailpit server the mail tests send through and the RustFS
-//! (S3-compatible) server the remote file tests use (one
+//! (S3-compatible) and SFTP servers the remote file tests use (one
 //! reusable container each, shared by the test binary and started on first
 //! use), and SQLite files made per test.
 //!
@@ -259,6 +259,57 @@ pub(crate) fn mailpit() -> &'static (String, u16, u16) {
             wait_listening(&host, smtp);
             wait_listening(&host, api);
             (host, smtp, api)
+        })
+        .join()
+        .expect("container start-up thread")
+    })
+}
+
+/// Login of the SFTP test server (test values only): user, password, and
+/// the folder in its home the user may write to.
+pub(crate) const SFTP_LOGIN: (&str, &str, &str) = ("smeltd", "test-only-secret", "upload");
+
+/// The SFTP test server: its address on the host. Its host key is
+/// `testdata/sftp_host_key` and the user [`SFTP_LOGIN`] also logs in with
+/// `testdata/sftp_user_key`. `SMELTD_TEST_SFTP` (`host:port`) points at a
+/// running one instead, set up the same way.
+pub(crate) fn sftp() -> &'static (String, u16) {
+    static S: OnceLock<(String, u16)> = OnceLock::new();
+    S.get_or_init(|| {
+        if let Some((host, port)) = external("SFTP") {
+            wait_listening(&host, port);
+            return (host, port);
+        }
+        std::thread::spawn(|| {
+            use testcontainers::CopyTargetOptions;
+            let (user, password, dir) = SFTP_LOGIN;
+            let c = GenericImage::new("docker.io/atmoz/sftp", "alpine")
+                .with_exposed_port(22.tcp())
+                .with_wait_for(WaitFor::message_on_stderr("Server listening"))
+                .with_cmd([format!("{user}:{password}:1001:100:{dir}")])
+                .with_copy_to(
+                    CopyTargetOptions::new("/etc/ssh/ssh_host_ed25519_key").with_mode(0o600),
+                    include_bytes!("../vfs/testdata/sftp_host_key").to_vec(),
+                )
+                .with_copy_to(
+                    CopyTargetOptions::new("/etc/ssh/ssh_host_ed25519_key.pub").with_mode(0o644),
+                    include_bytes!("../vfs/testdata/sftp_host_key.pub").to_vec(),
+                )
+                .with_copy_to(
+                    CopyTargetOptions::new(format!("/home/{user}/.ssh/keys/smeltd.pub"))
+                        .with_mode(0o644),
+                    include_bytes!("../vfs/testdata/sftp_user_key.pub").to_vec(),
+                )
+                .with_container_name("smeltd-test-sftp")
+                .with_reuse(ReuseDirective::Always)
+                .start()
+                .expect("start the test container (is DOCKER_HOST set?)");
+            let host = c.get_host().expect("host").to_string();
+            let port = c.get_host_port_ipv4(22).expect("ssh port");
+            // Reused: leave it running for the next test run.
+            std::mem::forget(c);
+            wait_listening(&host, port);
+            (host, port)
         })
         .join()
         .expect("container start-up thread")

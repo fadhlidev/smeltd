@@ -163,6 +163,22 @@ pub(crate) fn operator(
             }
             Operator::new(b)
         }
+        (Scheme::Sftp, Some(Storage::Sftp(s))) => {
+            return super::sftp::operator(&url.authority, &root, s)
+                .map(layered)
+                .map_err(|why| {
+                    Diagnostic::error(format!(
+                        "Can't reach \"{file}\": the storage settings don't work."
+                    ))
+                    .with_detail(why)
+                });
+        }
+        (Scheme::Sftp, _) => {
+            return Err(Diagnostic::error(format!(
+                "\"{file}\" needs a storage: say how to log in to the server with \"storage\" (a file of type \"sftp\" with \"user\" and a password or key)."
+            ))
+            .with_detail("sftp without a storage"));
+        }
         (Scheme::Http { secure }, s) => {
             let s = match s {
                 Some(Storage::Http(s)) => s.clone(),
@@ -192,13 +208,17 @@ pub(crate) fn operator(
         ))
         .with_detail(e.to_string())
     })?;
-    Ok(op
-        .layer(
-            TimeoutLayer::new()
-                .with_timeout(CONTROL_TIMEOUT)
-                .with_io_timeout(IO_TIMEOUT),
-        )
-        .layer(RetryLayer::new().with_jitter().with_max_times(RETRIES)))
+    Ok(layered(op))
+}
+
+/// `op` with timeouts and retries of transient failures.
+fn layered(op: Operator) -> Operator {
+    op.layer(
+        TimeoutLayer::new()
+            .with_timeout(CONTROL_TIMEOUT)
+            .with_io_timeout(IO_TIMEOUT),
+    )
+    .layer(RetryLayer::new().with_jitter().with_max_times(RETRIES))
 }
 
 #[cfg(test)]
@@ -255,6 +275,16 @@ mod tests {
             ("http", "/a/".to_owned())
         );
         operator("f", &url("http://h/x.csv"), None).expect("plain http");
+        let sftp =
+            storage(json!({"type": "sftp", "user": "u", "password": "p", "host_key": "SHA256:x"}));
+        let op = operator("f", &url("sftp://h:2222/in/x.csv"), Some(&sftp)).expect("sftp");
+        assert_eq!(
+            (op.info().scheme(), op.info().root()),
+            ("sftp", "/in/".to_owned())
+        );
+        let no_login = storage(json!({"type": "sftp", "user": "u"}));
+        let d = operator("f", &url("sftp://h/x.csv"), Some(&no_login)).expect_err("no login");
+        assert!(d.summary.contains("settings don't work"), "{}", d.summary);
     }
 
     /// Mismatched types and an azblob name without a storage are refused.
@@ -265,6 +295,8 @@ mod tests {
         assert!(d.summary.contains("of type \"ftp\""), "{}", d.summary);
         let d = operator("azblob://c/x", &url("azblob://c/x"), None).expect_err("no storage");
         assert!(d.summary.contains("needs a storage"), "{}", d.summary);
+        let d = operator("sftp://h/x", &url("sftp://h/x"), None).expect_err("no storage");
+        assert!(d.summary.contains("type \"sftp\""), "{}", d.summary);
     }
 
     /// Hidden values print as stars.

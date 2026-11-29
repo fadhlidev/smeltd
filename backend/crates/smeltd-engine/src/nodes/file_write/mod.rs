@@ -140,7 +140,7 @@ pub(crate) async fn create(
     // Object stores can't add to an object (S3's append only works on
     // one bucket class), so their "append" uploads the old content first;
     // the object only changes when the upload is committed.
-    let native = matches!(op.info().scheme(), "fs" | "ftp");
+    let native = matches!(op.info().scheme(), "fs" | "ftp" | "sftp");
     let mut writer = op
         .writer_with(target)
         .append(options.append && native)
