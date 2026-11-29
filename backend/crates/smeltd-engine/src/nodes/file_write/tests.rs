@@ -186,7 +186,7 @@ async fn gzips() {
     MultiGzDecoder::new(std::fs::File::open(&path).expect("open"))
         .read_to_string(&mut text)
         .expect("gunzip");
-    assert_eq!(text, "one\n".repeat(1000) + &"two\n".repeat(1000));
+    assert_eq!(text, "one\n".repeat(1000) + "two\n".repeat(1000).as_str());
 }
 
 /// Raw bytes skip the character set but still go through gzip.

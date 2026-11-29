@@ -48,6 +48,7 @@ opendal.workspace = true
 russh.workspace = true
 russh-sftp.workspace = true
 rquickjs.workspace = true
+rhai.workspace = true
 encoding_rs.workspace = true
 flate2.workspace = true
 globset.workspace = true

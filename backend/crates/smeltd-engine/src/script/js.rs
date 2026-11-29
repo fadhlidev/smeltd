@@ -4,15 +4,14 @@
 //! Memory is capped by QuickJS's allocator limit; time by its interrupt
 //! hook checking a deadline set before every call.
 
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Instant;
+use std::sync::Arc;
 
 use rquickjs::context::intrinsic;
 use rquickjs::prelude::{Coerced, Rest};
 use rquickjs::{CaughtError, Context, Ctx, Function, Object, Runtime, Value};
 use smeltd_core::Diagnostic;
 
+use super::clock::Clock;
 use super::{Limits, too_big, too_slow};
 
 /// Built-ins a script gets: the language, without promises. `Eval` is
@@ -26,37 +25,6 @@ type Builtins = (
     intrinsic::MapSet,
     intrinsic::TypedArrays,
 );
-
-/// When the running call must stop, and whether it was stopped for that.
-#[derive(Default)]
-struct Clock {
-    /// End of the running call; `None` between calls.
-    deadline: Mutex<Option<Instant>>,
-    /// Set by the interrupt hook when it stopped a call.
-    fired: AtomicBool,
-}
-
-impl Clock {
-    /// Starts a call that may run until `limits.time` from now.
-    fn start(&self, limits: Limits) {
-        self.fired.store(false, Ordering::Relaxed);
-        *self.deadline.lock().unwrap_or_else(PoisonError::into_inner) =
-            Some(Instant::now() + limits.time);
-    }
-
-    /// True (and remembered) once the running call is past its deadline.
-    fn expired(&self) -> bool {
-        let late = self
-            .deadline
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .is_some_and(|d| Instant::now() >= d);
-        if late {
-            self.fired.store(true, Ordering::Relaxed);
-        }
-        late
-    }
-}
 
 /// A loaded JavaScript script.
 pub struct JsScript {
@@ -160,7 +128,7 @@ impl JsScript {
     /// The problem for `error` raised in `ctx`: over the time or memory
     /// limit, or `summary` with the exception's message and stack.
     fn problem(&self, ctx: &Ctx<'_>, error: rquickjs::Error, summary: &str) -> Diagnostic {
-        if self.clock.fired.load(Ordering::Relaxed) {
+        if self.clock.fired() {
             return too_slow(self.limits);
         }
         let caught = CaughtError::from_error(ctx, error);
@@ -392,21 +360,5 @@ mod tests {
              console.warn('w'); console.error('e'); return true; }",
         );
         assert_eq!(s.call("say", &[]).expect("say"), json!(true));
-    }
-
-    /// The clock only fires once past its deadline.
-    #[test]
-    fn clock_fires_after_the_deadline() {
-        let c = Clock::default();
-        assert!(!c.expired(), "no call running");
-        c.start(Limits {
-            time: Duration::ZERO,
-            ..Limits::default()
-        });
-        assert!(c.expired());
-        assert!(c.fired.load(Ordering::Relaxed));
-        c.start(Limits::default());
-        assert!(!c.expired());
-        assert!(!c.fired.load(Ordering::Relaxed));
     }
 }

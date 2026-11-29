@@ -113,6 +113,8 @@ russh-sftp = "4.0.0"
 # Scripting: JavaScript on QuickJS (no OS access), limited in memory and
 # time; `parallel` lets a script move between worker threads.
 rquickjs = { version = "0.15.0", default-features = false, features = ["std", "parallel"] }
+# Scripting: Rhai, embedded; `sync` makes a loaded script `Send`.
+rhai = { version = "1.27.0", default-features = false, features = ["std", "sync", "serde"] }
 # Text files: character sets other than UTF-8, gzip, and file name patterns.
 encoding_rs = "0.8.44"
 flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }

@@ -6,18 +6,24 @@
 //! - JavaScript runs on QuickJS, inside the process: no files, network,
 //!   processes or modules, only the language and `console.log`. Memory and
 //!   time per call are limited.
+//! - Rhai runs inside the process too, with its standard library but no
+//!   file modules. Time per call and the size of strings, arrays and maps
+//!   are limited.
 //!
 //! Values cross as JSON, so whole numbers past 2^53 lose precision in
 //! JavaScript, and what JSON can't hold (functions, `undefined`) comes
 //! back as `null`.
 
+mod clock;
 mod js;
+mod rhai;
 
 use std::time::Duration;
 
 use smeltd_core::Diagnostic;
 
 pub use js::JsScript;
+pub use rhai::RhaiScript;
 
 /// Limits one script runs under.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,12 +49,16 @@ impl Default for Limits {
 pub enum Language {
     /// JavaScript (ES2023), on QuickJS.
     JavaScript,
+    /// Rhai.
+    Rhai,
 }
 
 /// A loaded script, ready to have its functions called.
 pub enum Script {
     /// A JavaScript one.
     JavaScript(JsScript),
+    /// A Rhai one (boxed: its engine is much bigger than the others).
+    Rhai(Box<RhaiScript>),
 }
 
 impl Script {
@@ -59,6 +69,7 @@ impl Script {
     pub fn load(language: Language, source: &str, limits: Limits) -> Result<Self, Diagnostic> {
         match language {
             Language::JavaScript => JsScript::load(source, limits).map(Self::JavaScript),
+            Language::Rhai => RhaiScript::load(source, limits).map(|s| Self::Rhai(Box::new(s))),
         }
     }
 
@@ -66,6 +77,7 @@ impl Script {
     pub fn has(&mut self, name: &str) -> bool {
         match self {
             Self::JavaScript(s) => s.has(name),
+            Self::Rhai(s) => s.has(name),
         }
     }
 
@@ -81,6 +93,7 @@ impl Script {
     ) -> Result<serde_json::Value, Diagnostic> {
         match self {
             Self::JavaScript(s) => s.call(name, args),
+            Self::Rhai(s) => s.call(name, args),
         }
     }
 }
