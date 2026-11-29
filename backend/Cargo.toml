@@ -110,6 +110,9 @@ opendal = { version = "0.59.5", default-features = false, features = ["services-
 # for the file protocol, behind smeltd's own opendal service.
 russh = { version = "0.65.4", default-features = false, features = ["ring", "rsa"] }
 russh-sftp = "4.0.0"
+# Scripting: JavaScript on QuickJS (no OS access), limited in memory and
+# time; `parallel` lets a script move between worker threads.
+rquickjs = { version = "0.15.0", default-features = false, features = ["std", "parallel"] }
 # Text files: character sets other than UTF-8, gzip, and file name patterns.
 encoding_rs = "0.8.44"
 flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }

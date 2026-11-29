@@ -3,7 +3,7 @@
 //!
 //! Module layout: [`condition`] evaluates record conditions, [`debug`] pauses runs at breakpoints, [`registry`] lists the node and task types and their configs,
 //! [`nodes`] and [`tasks`] hold the built-in types, [`pipeline`] runs
-//! pipelines, [`preview`] shows the records one node sends, [`report`] defines the run outcome types, [`vars`] gives
+//! pipelines, [`preview`] shows the records one node sends, [`report`] defines the run outcome types, [`script`] runs user scripts, [`vars`] gives
 //! `${...}` references their values, [`vfs`] reaches local and remote files, and this file holds the entry point.
 
 mod child;
@@ -19,6 +19,7 @@ pub mod preview;
 pub mod registry;
 pub mod report;
 pub mod result;
+pub mod script;
 pub mod secrets;
 pub mod tasks;
 pub mod types;
