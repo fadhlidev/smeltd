@@ -20,6 +20,12 @@ pub(crate) fn temp_dir(name: &str) -> PathBuf {
     dir
 }
 
+/// [`super::find`] for the local `path`, as paths.
+async fn find(file: &str, path: &Path) -> Result<Vec<PathBuf>, Diagnostic> {
+    let found = super::find(file, &crate::vfs::Place::Local(path.to_path_buf())).await?;
+    Ok(found.iter().map(|p| PathBuf::from(p.shown())).collect())
+}
+
 /// Path as config text.
 pub(crate) fn text(p: &Path) -> String {
     p.to_str().expect("utf-8 path").to_owned()

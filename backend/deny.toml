@@ -15,6 +15,11 @@ ignore = [
     # through datafusion anyway; the spec reads `timeout`/`retry` lengths with
     # it. There is no vulnerability against it.
     { id = "RUSTSEC-2026-0542", reason = "informational only, dependency-free, transitive via object_store" },
+    # rsa 0.9 leaks key bits through decryption timing (Marvin). The remote
+    # file signers (reqsign, under opendal) only sign with it, for Google
+    # service-account and Azure logins; nothing decrypts with RSA, so no
+    # attacker gets the timing oracle. No fixed 0.9 exists; reqsign pins ^0.9.
+    { id = "RUSTSEC-2023-0071", reason = "signing only via reqsign/opendal, no RSA decryption oracle; no fixed 0.9 release" },
 ]
 
 [licenses]

@@ -42,7 +42,7 @@ describe("contextOf", () => {
   it("fills what the form context leaves out", () => {
     expect(contextOf(undefined)).toEqual(EMPTY_CONTEXT);
     expect(contextOf({ fields: ["a"] })).toEqual({ ...EMPTY_CONTEXT, fields: ["a"] });
-    const full = { fields: ["a"], connections: ["pg"], tables: { t: ["c"] } };
+    const full = { fields: ["a"], connections: ["pg"], storages: ["lake"], tables: { t: ["c"] } };
     expect(contextOf(full)).toEqual(full);
   });
 });

@@ -2,7 +2,6 @@
 //! sending their rows on as typed records.
 
 use std::io::Cursor;
-use std::path::Path;
 
 use calamine::{Data, Range, Reader as _, open_workbook_auto_from_rs};
 use smeltd_core::{Diagnostic, KeyPath};
@@ -12,6 +11,7 @@ use super::Checked;
 use super::cells::Cells;
 use crate::nodes::file_read::{self, Origin};
 use crate::pipeline::{BATCH_ROWS, Node, NodeFuture, NodeIo, Rejection};
+use crate::vfs::Place;
 
 /// Runnable `excel_input`.
 pub(super) struct Reader {
@@ -31,9 +31,9 @@ impl Reader {
     /// # Errors
     /// The file can't be read or isn't a workbook, a sheet is missing, or
     /// a bad record with no error link.
-    async fn read_file(&self, path: &Path, io: &mut NodeIo) -> Result<bool, Diagnostic> {
-        let shown = path.display().to_string();
-        let mut chunks = file_read::open(&shown, path, file_read::CHUNK_BYTES).await?;
+    async fn read_file(&self, place: &Place, io: &mut NodeIo) -> Result<bool, Diagnostic> {
+        let shown = place.shown();
+        let mut chunks = file_read::open(&shown, place, file_read::CHUNK_BYTES).await?;
         let mut bytes = Vec::new();
         while let Some(b) = chunks.next().await? {
             bytes.extend_from_slice(&b.to_bytes());
@@ -180,8 +180,9 @@ impl Node for Reader {
     /// Reads every workbook named by `file` in turn.
     fn run(self: Box<Self>, mut io: NodeIo) -> NodeFuture {
         Box::pin(async move {
-            let path = io.vars.locate(&self.config.file)?;
-            for p in file_read::find(&self.config.file, &path).await? {
+            let c = &self.config;
+            let place = io.vars.place(&c.file, c.storage.as_ref())?;
+            for p in file_read::find(&c.file, &place).await? {
                 if !self.read_file(&p, &mut io).await? {
                     break;
                 }

@@ -15,7 +15,8 @@
 //! project file `smeltd.yaml`. [`timing`] reads the `timeout` and `retry`
 //! keys of workflow tasks. [`document`] reads other small project YAML
 //! files into a typed value with lines; [`schedule`] reads schedule files
-//! and [`notification`] notification files.
+//! and [`notification`] notification files. [`connection`] and
+//! [`storage`] read the project's connection and storage files.
 
 pub mod connection;
 pub mod document;
@@ -30,6 +31,7 @@ pub mod project;
 pub mod schedule;
 pub mod shape;
 pub mod source;
+pub mod storage;
 pub mod suggest;
 pub mod timing;
 pub mod validate;

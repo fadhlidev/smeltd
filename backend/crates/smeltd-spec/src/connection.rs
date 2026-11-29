@@ -39,12 +39,26 @@ pub fn is_connection_name(name: &str) -> bool {
 /// # Errors
 /// Bad YAML, or a root that isn't a mapping with at least one key.
 pub fn parse_connection_file(src: &str) -> Result<BTreeMap<String, Value>, Diagnostics> {
+    parse_mapping(src, "connection", "\"type\" and \"database\"")
+}
+
+/// Reads a small project file of `what` files (`connection`, `storage`)
+/// as a mapping of keys to values; `needed` names the keys an empty file
+/// is told to give.
+///
+/// # Errors
+/// Bad YAML, or a root that isn't a mapping with at least one key.
+pub(crate) fn parse_mapping(
+    src: &str,
+    what: &str,
+    needed: &str,
+) -> Result<BTreeMap<String, Value>, Diagnostics> {
     let value: Option<BTreeMap<String, Value>> =
         serde_saphyr::from_str_with_options(src, crate::load::yaml_options()).map_err(|e| {
             let mut d = crate::load::syntax(&e);
             if d.location.line.is_none() {
                 d.summary = format!(
-                    "A connection file must be a mapping of keys to values ({}).",
+                    "A {what} file must be a mapping of keys to values ({}).",
                     d.summary.trim_end_matches('.')
                 );
             }
@@ -53,10 +67,8 @@ pub fn parse_connection_file(src: &str) -> Result<BTreeMap<String, Value>, Diagn
     match value {
         Some(map) if !map.is_empty() => Ok(map),
         _ => Err(Diagnostics::from(
-            Diagnostic::error(
-                "The connection file is empty. Give at least \"type\" and \"database\".",
-            )
-            .with_detail("empty connection file"),
+            Diagnostic::error(format!("The {what} file is empty. Give at least {needed}."))
+                .with_detail(format!("empty {what} file")),
         )),
     }
 }

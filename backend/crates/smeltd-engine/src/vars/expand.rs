@@ -113,16 +113,12 @@ pub(crate) fn prepare(def: &Definition, ctx: &RunContext) -> Result<Prepared, Di
                     at: &at,
                 };
                 expand_config(&mut n.config, &step, &mut lookup, &mut problems);
-                let at = crate::connections::resolve::At {
-                    id: &n.id,
-                    what: "Node",
-                    path: at.clone().key(crate::connections::resolve::KEY),
-                };
-                let dir = ctx.project_dir.as_deref();
-                crate::connections::resolve::resolve(
+                resolve_files(
                     &mut n.config,
-                    dir,
+                    &n.id,
+                    "Node",
                     &at,
+                    ctx,
                     &mut lookup,
                     &mut problems,
                 );
@@ -137,16 +133,12 @@ pub(crate) fn prepare(def: &Definition, ctx: &RunContext) -> Result<Prepared, Di
                     at: &at,
                 };
                 expand_config(&mut t.config, &step, &mut lookup, &mut problems);
-                let at = crate::connections::resolve::At {
-                    id: &t.id,
-                    what: "Task",
-                    path: at.clone().key(crate::connections::resolve::KEY),
-                };
-                let dir = ctx.project_dir.as_deref();
-                crate::connections::resolve::resolve(
+                resolve_files(
                     &mut t.config,
-                    dir,
+                    &t.id,
+                    "Task",
                     &at,
+                    ctx,
                     &mut lookup,
                     &mut problems,
                 );
@@ -166,6 +158,29 @@ pub(crate) fn prepare(def: &Definition, ctx: &RunContext) -> Result<Prepared, Di
         secrets: used,
         vars: std::sync::Arc::new(vars),
     })
+}
+
+/// Puts the connection and storage files a step names into its config,
+/// adding problems at their keys.
+fn resolve_files(
+    config: &mut BTreeMap<String, Value>,
+    id: &str,
+    what: &'static str,
+    at: &KeyPath,
+    ctx: &RunContext,
+    lookup: &mut dyn FnMut(Ref<'_>) -> Option<Value>,
+    problems: &mut Diagnostics,
+) {
+    use crate::connections::resolve::{At, CONNECTION, resolve_as};
+    let dir = ctx.project_dir.as_deref();
+    for kind in [&CONNECTION, &crate::vfs::STORAGE] {
+        let at = At {
+            id,
+            what,
+            path: at.clone().key(kind.key),
+        };
+        resolve_as(kind, config, dir, &at, lookup, problems);
+    }
 }
 
 /// Rewrites a "has no value" problem about a secret the store holds but

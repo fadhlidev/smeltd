@@ -18,6 +18,7 @@ export const smeltdKeys = {
   /** Engine check of a definition text (a pure function of the text). */
   validation: (definition: string) => [...smeltdKeys.all, "validation", definition] as const,
   environments: () => [...smeltdKeys.all, "environments"] as const,
+  storages: () => [...smeltdKeys.all, "storages"] as const,
   schedules: () => [...smeltdKeys.all, "schedules"] as const,
   /** One schedule as `GET /schedules/{name}` answers it. */
   schedule: (name: string) => [...smeltdKeys.schedules(), "detail", name] as const,

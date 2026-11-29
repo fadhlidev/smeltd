@@ -4,12 +4,12 @@
  * `x-smeltd-widget` (see `GET /nodes` `config_schema`), so the form never
  * guesses from property names. This turns those marks into the form's UI
  * schema: `ui:widget` for text and list keys, `ui:field` for a connection
- * (which replaces the whole "name or inline connection" choice).
+ * or storage (which replaces the whole "name or inline file" choice).
  */
 import type { RJSFSchema, UiSchema } from "@rjsf/utils";
 
 /** The editor hints the engine puts on config keys. */
-export const WIDGET_HINTS = ["field", "fields", "sql", "expression", "connection"] as const;
+export const WIDGET_HINTS = ["field", "fields", "sql", "expression", "connection", "storage"] as const;
 
 /** One editor hint: which special editor a config key wants. */
 export type WidgetHint = (typeof WIDGET_HINTS)[number];
@@ -54,7 +54,9 @@ export function hintOf(schema: RJSFSchema, root: RJSFSchema): WidgetHint | undef
 
 /** The UI schema entry that shows a key with `hint`. */
 function uiFor(hint: WidgetHint): UiSchema {
-  return hint === "connection" ? { "ui:field": "connection", "ui:fieldReplacesAnyOrOneOf": true } : { "ui:widget": hint };
+  return hint === "connection" || hint === "storage"
+    ? { "ui:field": hint, "ui:fieldReplacesAnyOrOneOf": true }
+    : { "ui:widget": hint };
 }
 
 /**

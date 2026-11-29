@@ -58,6 +58,11 @@ pub struct ExcelInputConfig {
     /// matching file of a folder. Relative names start at the definition's
     /// folder, else the project folder.
     pub file: String,
+    /// Login for remote files (`s3://`, `gs://`, `azblob://`, `ftp://`,
+    /// `http://`): the name of a file in the project's `storages/` folder.
+    /// Left out, the environment's default login is used.
+    #[serde(default)]
+    pub storage: Option<crate::vfs::StorageRef>,
     /// Sheets to read, in order. Leave out to read the first sheet.
     #[serde(default)]
     pub sheets: Vec<String>,
@@ -114,6 +119,8 @@ impl NodeSpec for ExcelInput {
 struct Checked {
     /// File or pattern as written.
     file: String,
+    /// See [`ExcelInputConfig::storage`].
+    storage: Option<crate::vfs::StorageRef>,
     /// Sheets to read; empty for the first one.
     sheets: Vec<String>,
     /// Rows skipped at the top of each sheet, before the header.
@@ -162,6 +169,7 @@ fn check(c: ExcelInputConfig) -> Result<Checked, Diagnostic> {
     let typing = Typing::new(&c.fields, c.file_name_field.as_deref())?;
     Ok(Checked {
         file: c.file,
+        storage: c.storage,
         sheets: c.sheets,
         skip_rows: c.skip_rows,
         header: c.header,

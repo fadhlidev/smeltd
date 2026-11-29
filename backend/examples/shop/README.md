@@ -7,8 +7,10 @@ and mails the team when the nightly run fails.
 |---|---|
 | `csv_to_pg.pipeline.yaml` | Reads `data/orders.csv`, totals each line, skips empty orders, sends unreadable lines to the log, loads the rest into `shop_orders` |
 | `pg_to_excel.pipeline.yaml` | Sums `shop_orders` per day into `out/daily-<date>.xlsx` |
+| `orders_to_lake.pipeline.yaml` | Copies `data/orders.csv` to `s3://smeltd/orders/orders.csv` through the storage `lake` |
 | `nightly.workflow.yaml` | Checks the database, creates the table, runs both pipelines; on any failure mails `ALERT_TO` and stops |
 | `connections/warehouse.yaml` | The Postgres connection; password from the secret `WAREHOUSE_PG` |
+| `storages/lake.yaml` | The S3 login; key from the secret `LAKE_S3` |
 | `env/dev.yaml` | Hosts and ports of the local test servers |
 
 Run it against the local test servers:

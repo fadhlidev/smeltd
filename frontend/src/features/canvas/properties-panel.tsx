@@ -6,7 +6,7 @@
  * each edit goes through the canvas store (`configure`), so it is undoable
  * and written into the file like any canvas edit. Its suggestions come from
  * the server: the fields the step receives (sampled from what feeds it), the
- * project's connections, and the tables of the connection the step names.
+ * project's connections and storages, and the tables of the connection the step names.
  */
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
@@ -33,6 +33,16 @@ function connectionsQuery() {
     queryKey: smeltdKeys.connections(),
     queryFn: async ({ signal }: { signal: AbortSignal }) =>
       (await http.get<Answer<"/connections", "get">>("/connections", { signal })).data,
+    staleTime: SAMPLE_STALE_MS,
+  };
+}
+
+/** Query for the project's storage names. */
+function storagesQuery() {
+  return {
+    queryKey: smeltdKeys.storages(),
+    queryFn: async ({ signal }: { signal: AbortSignal }) =>
+      (await http.get<Answer<"/storages", "get">>("/storages", { signal })).data,
     staleTime: SAMPLE_STALE_MS,
   };
 }
@@ -81,12 +91,17 @@ function useStepContext(graph: Graph, step: Step, entry: CatalogEntry | undefine
     combine: sampleData,
   });
   const connections = useQuery(connectionsQuery());
+  const storages = useQuery(storagesQuery());
   const config = configOf(graph.kind, step);
   const tables = useQuery(tablesQuery(wantsTables(entry?.config_schema) ? connectionName(config) : null));
   const fieldList = useMemo(() => fieldNames(fields), [fields]);
   const names = useMemo(() => connections.data?.connections.map((c) => c.name) ?? [], [connections.data]);
+  const storageNames = useMemo(() => storages.data?.storages ?? [], [storages.data]);
   const namespace = useMemo(() => tableNamespace(tables.data), [tables.data]);
-  return useMemo(() => ({ fields: fieldList, connections: names, tables: namespace }), [fieldList, names, namespace]);
+  return useMemo(
+    () => ({ fields: fieldList, connections: names, storages: storageNames, tables: namespace }),
+    [fieldList, names, storageNames, namespace],
+  );
 }
 
 /** The panel: nothing selected, several selected, or the one step's config form. */

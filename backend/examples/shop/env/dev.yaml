@@ -1,5 +1,5 @@
 # Local servers from compose.test.yaml at the repository root:
-#   podman compose -f compose.test.yaml up -d postgres mailpit
+#   podman compose -f compose.test.yaml up -d postgres mailpit rustfs
 PG_HOST: 127.0.0.1
 PG_PORT: 55432
 PG_DATABASE: smeltd
@@ -7,3 +7,5 @@ PG_USER: smeltd
 SMTP_HOST: 127.0.0.1
 SMTP_PORT: 51025
 ALERT_TO: ops@example.com
+S3_ENDPOINT: http://127.0.0.1:59000
+S3_USER: smeltd

@@ -1,8 +1,6 @@
 //! Runtime of `excel_output`: fills the workbook batch by batch and saves
 //! it when the input ends.
 
-use std::path::Path;
-
 use rust_xlsxwriter::Format;
 use smeltd_core::Diagnostic;
 
@@ -13,6 +11,7 @@ use crate::nodes::file_read;
 use crate::nodes::file_write::{self, Charset, Plan, WriteOptions};
 use crate::nodes::plan_cache::PlanCache;
 use crate::pipeline::{Node, NodeFuture, NodeIo};
+use crate::vfs::Place;
 
 /// The running node.
 pub(super) struct Writer {
@@ -54,8 +53,8 @@ impl Node for Writer {
     fn run(self: Box<Self>, mut io: NodeIo) -> NodeFuture {
         Box::pin(async move {
             let c = &self.config;
-            let path = io.vars.locate(&c.file)?;
-            let mut book = open(c, &path).await?;
+            let place = io.vars.place(&c.file, c.storage.as_ref())?;
+            let mut book = open(c, &place).await?;
             let formats = Formats {
                 date: Format::new().set_num_format(&c.date_format),
                 timestamp: Format::new().set_num_format(&c.timestamp_format),
@@ -78,19 +77,19 @@ impl Node for Writer {
             if header_due && let Some(fields) = &c.fields {
                 book.header(fields.iter().map(|f| f.key()))?;
             }
-            save(book, c, &path).await
+            save(book, c, &place).await
         })
     }
 }
 
 /// The workbook to fill: the existing one when appending to a file that
 /// is there, else a fresh one.
-async fn open(c: &Checked, path: &Path) -> Result<Book, Diagnostic> {
-    if !(c.append && path.is_file()) {
+async fn open(c: &Checked, place: &Place) -> Result<Book, Diagnostic> {
+    if !(c.append && file_read::exists(&c.file, place).await?) {
         return Book::new(&c.sheet, &c.file);
     }
-    let shown = path.display().to_string();
-    let mut chunks = file_read::open(&shown, path, file_read::CHUNK_BYTES).await?;
+    let shown = place.shown();
+    let mut chunks = file_read::open(&shown, place, file_read::CHUNK_BYTES).await?;
     let mut bytes = Vec::new();
     while let Some(b) = chunks.next().await? {
         bytes.extend_from_slice(&b.to_vec());
@@ -103,8 +102,8 @@ async fn open(c: &Checked, path: &Path) -> Result<Book, Diagnostic> {
 }
 
 /// Assembles the xlsx bytes at the configured compression and writes them
-/// to `path`.
-async fn save(book: Book, c: &Checked, path: &Path) -> Result<(), Diagnostic> {
+/// to `place`.
+async fn save(book: Book, c: &Checked, place: &Place) -> Result<(), Diagnostic> {
     let (file, level) = (c.file.as_str(), c.compression_level);
     let bytes = tokio::task::spawn_blocking(move || book.save(level))
         .await
@@ -114,7 +113,7 @@ async fn save(book: Book, c: &Checked, path: &Path) -> Result<(), Diagnostic> {
         gzip: false,
         append: false,
     };
-    let (mut sink, _) = file_write::create(file, path, options).await?;
+    let (mut sink, _) = file_write::create(file, place, options).await?;
     sink.write_bytes(bytes).await?;
     sink.finish().await
 }

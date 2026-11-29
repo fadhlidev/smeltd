@@ -4,7 +4,7 @@
 //! Module layout: [`condition`] evaluates record conditions, [`debug`] pauses runs at breakpoints, [`registry`] lists the node and task types and their configs,
 //! [`nodes`] and [`tasks`] hold the built-in types, [`pipeline`] runs
 //! pipelines, [`preview`] shows the records one node sends, [`report`] defines the run outcome types, [`vars`] gives
-//! `${...}` references their values, and this file holds the entry point.
+//! `${...}` references their values, [`vfs`] reaches local and remote files, and this file holds the entry point.
 
 mod child;
 pub mod condition;
@@ -23,6 +23,7 @@ pub mod secrets;
 pub mod tasks;
 pub mod types;
 pub mod vars;
+pub mod vfs;
 pub mod workflow;
 
 use std::sync::Arc;

@@ -207,15 +207,14 @@ impl Task for Arc<Running> {
         Box::pin(async move {
             let mut files = Vec::new();
             for f in &me.attachments {
-                files.push((f.clone(), cx.vars.locate(f)?));
+                files.push((f.clone(), cx.vars.place(f, None)?));
             }
             if me.attach_previous_files {
-                files.extend(
-                    cx.previous
-                        .files
-                        .iter()
-                        .map(|p| (p.display().to_string(), p.clone())),
-                );
+                files.extend(cx.previous.files.iter().map(|p| {
+                    let shown = p.display().to_string();
+                    let place = crate::vfs::Place::from_shown(&shown);
+                    (shown, place)
+                }));
             }
             me.mail.send(&files).await?;
             Ok(super::handed_on(&cx))

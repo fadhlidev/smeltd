@@ -58,6 +58,11 @@ pub struct TextFileOutputConfig {
     /// File to write. Relative names start at the definition's folder,
     /// else the project folder. Missing folders are created.
     pub file: String,
+    /// Login for remote files (`s3://`, `gs://`, `azblob://`, `ftp://`,
+    /// `http://`): the name of a file in the project's `storages/` folder.
+    /// Left out, the environment's default login is used.
+    #[serde(default)]
+    pub storage: Option<crate::vfs::StorageRef>,
     /// Whether the first line names the fields.
     #[serde(default = "yes")]
     pub header: bool,
@@ -171,6 +176,8 @@ impl NodeSpec for TextFileOutput {
 pub(crate) struct Checked {
     /// File as written in the config.
     file: String,
+    /// See [`TextFileOutputConfig::storage`].
+    storage: Option<crate::vfs::StorageRef>,
     /// See [`TextFileOutputConfig::header`].
     header: bool,
     /// Delimiter byte.
@@ -199,6 +206,7 @@ fn check(c: TextFileOutputConfig) -> Result<Checked, Diagnostic> {
     if c.file.trim().is_empty() {
         return Err(Diagnostic::error("\"file\" needs a file name.").at_path(root.key("file")));
     }
+    crate::vfs::check_name(&c.file, root.clone().key("file"))?;
     let delimiter = file_read::one_ascii(c.delimiter.as_deref().unwrap_or(","), "delimiter")?;
     let quote = file_read::one_ascii(c.quote.as_deref().unwrap_or("\""), "quote")?;
     if quote == delimiter {
@@ -222,6 +230,7 @@ fn check(c: TextFileOutputConfig) -> Result<Checked, Diagnostic> {
     }
     Ok(Checked {
         file: c.file,
+        storage: c.storage,
         header: c.header,
         delimiter,
         quote,

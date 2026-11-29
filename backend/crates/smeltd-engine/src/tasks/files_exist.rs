@@ -12,8 +12,9 @@
 //! The task succeeds when every file is there and fails naming the first
 //! one that isn't, so `on_success` and `on_failure` edges pick the next
 //! task. A name whose last part is a pattern (`*.csv`) needs at least one
-//! matching file. Relative names start at the workflow's folder. The files
-//! found are added to the previous result, for a later task to use.
+//! matching file. Relative names start at the workflow's folder; remote
+//! names (`s3://...`) log in with `storage`. The files found are added to
+//! the previous result, for a later task to use.
 
 use std::path::PathBuf;
 
@@ -34,6 +35,11 @@ pub struct FileExists;
 pub struct FileExistsConfig {
     /// File name, or a pattern such as `in/*.csv`.
     pub file: String,
+    /// Login for remote files (`s3://`, `gs://`, `azblob://`, `ftp://`,
+    /// `http://`): the name of a file in the project's `storages/` folder.
+    /// Left out, the environment's default login is used.
+    #[serde(default)]
+    pub storage: Option<crate::vfs::StorageRef>,
 }
 
 /// `files_exist`: succeeds only when every file is there.
@@ -45,10 +51,16 @@ pub struct FilesExist;
 pub struct FilesExistConfig {
     /// File names or patterns, all needed.
     pub files: Vec<String>,
+    /// Login for remote files (`s3://`, `gs://`, `azblob://`, `ftp://`,
+    /// `http://`): the name of a file in the project's `storages/` folder.
+    /// Left out, the environment's default login is used.
+    #[serde(default)]
+    pub storage: Option<crate::vfs::StorageRef>,
 }
 
-/// Runnable check of the configured names.
-struct Check(Vec<String>);
+/// Runnable check of the configured names, with the storage remote ones
+/// log in with.
+struct Check(Vec<String>, Option<crate::vfs::StorageRef>);
 
 impl TaskSpec for FileExists {
     const TYPE: &'static str = "file_exists";
@@ -64,7 +76,7 @@ impl TaskSpec for FileExists {
     /// Checks the name and its pattern.
     fn build(c: FileExistsConfig) -> Result<Box<dyn Task>, Diagnostic> {
         check_name(&c.file, KeyPath::root().key("file"))?;
-        Ok(Box::new(Check(vec![c.file])))
+        Ok(Box::new(Check(vec![c.file], c.storage)))
     }
 }
 
@@ -88,7 +100,7 @@ impl TaskSpec for FilesExist {
         for (i, f) in c.files.iter().enumerate() {
             check_name(f, root.clone().index(i))?;
         }
-        Ok(Box::new(Check(c.files)))
+        Ok(Box::new(Check(c.files, c.storage)))
     }
 }
 
@@ -100,21 +112,29 @@ fn check_name(file: &str, at: KeyPath) -> Result<(), Diagnostic> {
     if file.trim().is_empty() {
         return Err(Diagnostic::error("Say which file to check.").at_path(at));
     }
+    crate::vfs::check_name(file, at.clone())?;
     check_pattern(file).map_err(|d| d.at_path(at))
 }
 
 impl Check {
     /// Every file the names stand for, after checking each is there.
+    /// `storage` goes with remote names only, so local and remote names
+    /// can be checked together.
     ///
     /// # Errors
     /// The first missing file (or pattern without a match).
-    async fn found(names: Vec<String>, cx: &TaskContext) -> Result<Vec<PathBuf>, Diagnostic> {
+    async fn found(
+        names: Vec<String>,
+        storage: Option<&crate::vfs::StorageRef>,
+        cx: &TaskContext,
+    ) -> Result<Vec<PathBuf>, Diagnostic> {
         let mut found = Vec::new();
         for name in &names {
-            let path = cx.vars.locate(name)?;
-            for p in find(name, &path).await? {
+            let storage = storage.filter(|_| crate::vfs::is_remote(name));
+            let place = cx.vars.place(name, storage)?;
+            for p in find(name, &place).await? {
                 check_is_file(name, &p).await?;
-                found.push(p);
+                found.push(PathBuf::from(p.shown()));
             }
         }
         Ok(found)
@@ -124,9 +144,9 @@ impl Check {
 impl Task for Check {
     /// Succeeds with the previous result plus the files found.
     fn run(&self, cx: TaskContext) -> TaskFuture {
-        let names = self.0.clone();
+        let (names, storage) = (self.0.clone(), self.1.clone());
         Box::pin(async move {
-            let found = Check::found(names, &cx).await?;
+            let found = Check::found(names, storage.as_ref(), &cx).await?;
             let mut result = super::handed_on(&cx);
             result.files.extend(found);
             Ok(result)

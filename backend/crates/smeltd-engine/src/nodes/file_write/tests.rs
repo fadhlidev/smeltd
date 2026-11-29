@@ -1,11 +1,21 @@
 //! Tests of the shared file-writing machinery.
 
 use std::io::Read;
+use std::path::Path;
 
 use flate2::read::MultiGzDecoder;
 
 use super::*;
 use crate::nodes::file_read::tests::temp_dir;
+
+/// [`super::create`] for the local file `path`.
+async fn create(
+    file: &str,
+    path: &Path,
+    options: WriteOptions,
+) -> Result<(Sink, bool), Diagnostic> {
+    super::create(file, &Place::Local(path.to_path_buf()), options).await
+}
 
 /// Options with `charset`, no gzip, replacing.
 fn opts(charset: Charset) -> WriteOptions {

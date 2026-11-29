@@ -71,6 +71,11 @@ pub struct JsonInputConfig {
     /// else the project folder. Set this or `source_field`.
     #[serde(default)]
     pub file: Option<String>,
+    /// Login for remote files (`s3://`, `gs://`, `azblob://`, `ftp://`,
+    /// `http://`): the name of a file in the project's `storages/` folder.
+    /// Left out, the environment's default login is used.
+    #[serde(default)]
+    pub storage: Option<crate::vfs::StorageRef>,
     /// Text field of the incoming records holding the documents. Set this
     /// or `file`.
     #[serde(default)]
@@ -113,6 +118,8 @@ enum Source {
     File {
         /// File or pattern.
         file: String,
+        /// See [`JsonInputConfig::storage`].
+        storage: Option<crate::vfs::StorageRef>,
         /// See [`JsonInputConfig::file_name_field`].
         name_field: Option<String>,
     },
@@ -151,7 +158,11 @@ impl NodeSpec for JsonInput {
     fn build(config: Self::Config) -> Result<Box<dyn Node>, Diagnostic> {
         let (source, prepared) = check(config)?;
         Ok(match source {
-            Source::File { file, .. } => Box::new(file::FileReader { file, prepared }),
+            Source::File { file, storage, .. } => Box::new(file::FileReader {
+                file,
+                storage,
+                prepared,
+            }),
             Source::Field(field) => Box::new(field::FieldReader { field, prepared }),
         })
     }
@@ -169,6 +180,7 @@ fn check(c: JsonInputConfig) -> Result<(Source, Prepared), Diagnostic> {
             file_read::check_file(&file)?;
             Source::File {
                 file,
+                storage: c.storage,
                 name_field: c.file_name_field.clone(),
             }
         }
@@ -177,11 +189,16 @@ fn check(c: JsonInputConfig) -> Result<(Source, Prepared), Diagnostic> {
                 return Err(Diagnostic::error("\"source_field\" needs a field name.")
                     .at_path(root.key("source_field")));
             }
-            if c.file_name_field.is_some() {
-                return Err(Diagnostic::error(
-                    "\"file_name_field\" only applies when reading a \"file\".",
-                )
-                .at_path(root.key("file_name_field")));
+            for (key, set) in [
+                ("file_name_field", c.file_name_field.is_some()),
+                ("storage", c.storage.is_some()),
+            ] {
+                if set {
+                    return Err(Diagnostic::error(format!(
+                        "\"{key}\" only applies when reading a \"file\"."
+                    ))
+                    .at_path(root.key(key)));
+                }
             }
             Source::Field(field)
         }

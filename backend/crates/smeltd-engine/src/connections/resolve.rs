@@ -1,6 +1,7 @@
 //! Puts connection files into step configs while a run fills in `${...}`
 //! references: a top-level `connection: <name>` becomes the whole
-//! connection, its own references filled in from the same values.
+//! connection, its own references filled in from the same values. Storage
+//! files (`storage: <name>`) are put in the same way, through [`Kind`].
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -12,6 +13,30 @@ use smeltd_spec::vars::{self, Ref};
 
 /// The config key naming a connection.
 pub(crate) const KEY: &str = "connection";
+
+/// A kind of project file a step names by a top-level config key.
+pub(crate) struct Kind {
+    /// Config key holding the name, also the word used in messages.
+    pub key: &'static str,
+    /// Project folder holding the files.
+    pub dir: &'static str,
+    /// Whether a name may name a file (no path tricks).
+    pub is_name: fn(&str) -> bool,
+    /// Reads a file as a mapping.
+    pub parse: fn(&str) -> Result<BTreeMap<String, Value>, Diagnostics>,
+    /// Last touches once references are filled in (project-relative
+    /// files made absolute).
+    pub finish: fn(&mut serde_json::Map<String, Value>, &Path),
+}
+
+/// Connection files: `connection: <name>` from `connections/`.
+pub(crate) const CONNECTION: Kind = Kind {
+    key: KEY,
+    dir: DIR,
+    is_name: is_connection_name,
+    parse: parse_connection_file,
+    finish: sqlite_path,
+};
 
 /// Where a step's config sits, for messages.
 pub(crate) struct At<'a> {
@@ -37,59 +62,80 @@ pub(crate) fn resolve(
     lookup: &mut dyn FnMut(Ref<'_>) -> Option<Value>,
     problems: &mut Diagnostics,
 ) {
-    let Some(Value::String(name)) = config.get(KEY) else {
+    resolve_as(&CONNECTION, config, project, at, lookup, problems);
+}
+
+/// [`resolve`] for any `kind` of file: `config[kind.key]`, when it is a
+/// name, becomes the file read from `<project>/<kind.dir>/<name>.yaml`.
+pub(crate) fn resolve_as(
+    kind: &Kind,
+    config: &mut BTreeMap<String, Value>,
+    project: Option<&Path>,
+    at: &At<'_>,
+    lookup: &mut dyn FnMut(Ref<'_>) -> Option<Value>,
+    problems: &mut Diagnostics,
+) {
+    let Some(Value::String(name)) = config.get(kind.key) else {
         return;
     };
-    match read(name, project, at, lookup) {
+    match read(kind, name, project, at, lookup) {
         Ok(v) => {
-            config.insert(KEY.to_owned(), v);
+            config.insert(kind.key.to_owned(), v);
         }
         Err(ds) => problems.extend(ds),
     }
 }
 
-/// The connection named `name`, read and filled in.
+/// A problem at the step's key: `summary` after the step, `detail` under it.
+fn fail(at: &At<'_>, summary: String, detail: String) -> Diagnostics {
+    Diagnostics::from(
+        Diagnostic::error(format!("{} \"{}\": {summary}", at.what, at.id))
+            .with_detail(detail)
+            .at_step(at.id)
+            .at_path(at.path.clone()),
+    )
+}
+
+/// The `kind` file named `name`, read and filled in.
 ///
 /// # Errors
-/// Every problem found, at the step's `connection` key.
+/// Every problem found, at the step's key.
 fn read(
+    kind: &Kind,
     name: &str,
     project: Option<&Path>,
     at: &At<'_>,
     lookup: &mut dyn FnMut(Ref<'_>) -> Option<Value>,
 ) -> Result<Value, Diagnostics> {
-    let fail = |summary: String, detail: String| {
-        Diagnostics::from(
-            Diagnostic::error(format!("{} \"{}\": {summary}", at.what, at.id))
-                .with_detail(detail)
-                .at_step(at.id)
-                .at_path(at.path.clone()),
-        )
-    };
-    if !is_connection_name(name) {
+    let (what, dir) = (kind.key, kind.dir);
+    if !(kind.is_name)(name) {
         return Err(fail(
-            format!("\"{name}\" can't name a connection. Use letters, digits, \"_\" and \"-\"."),
-            format!("connection `{name}`: name must match [A-Za-z0-9_][A-Za-z0-9_-]*"),
+            at,
+            format!("\"{name}\" can't name a {what}. Use letters, digits, \"_\" and \"-\"."),
+            format!("{what} `{name}`: name must match [A-Za-z0-9_][A-Za-z0-9_-]*"),
         ));
     }
     let Some(project) = project else {
         return Err(fail(
+            at,
             format!(
-                "connection \"{name}\" can't be found: this run has no project folder to read {DIR}/{name}.yaml from."
+                "{what} \"{name}\" can't be found: this run has no project folder to read {dir}/{name}.yaml from."
             ),
-            "connection without a project folder".to_owned(),
+            format!("{what} without a project folder"),
         ));
     };
-    let path = file(project, name);
+    let path = project.join(dir).join(format!("{name}.yaml"));
     let src = std::fs::read_to_string(&path).map_err(|e| {
         let summary = if e.kind() == std::io::ErrorKind::NotFound {
-            format!("connection \"{name}\" doesn't exist. Add the file {DIR}/{name}.yaml to the project.")
+            format!(
+                "{what} \"{name}\" doesn't exist. Add the file {dir}/{name}.yaml to the project."
+            )
         } else {
-            format!("connection \"{name}\" can't be read from {}.", path.display())
+            format!("{what} \"{name}\" can't be read from {}.", path.display())
         };
-        fail(summary, e.to_string())
+        fail(at, summary, e.to_string())
     })?;
-    let map = parse_connection_file(&src).map_err(|ds| {
+    let map = (kind.parse)(&src).map_err(|ds| {
         let mut out = Diagnostics::new();
         for d in ds.iter() {
             let line = d
@@ -98,13 +144,14 @@ fn read(
                 .map(|l| format!(" (line {l})"))
                 .unwrap_or_default();
             out.extend(fail(
-                format!("{DIR}/{name}.yaml{line}: {}", d.summary),
+                at,
+                format!("{dir}/{name}.yaml{line}: {}", d.summary),
                 d.detail.clone().unwrap_or_default(),
             ));
         }
         out
     })?;
-    fill(name, map, project, at, lookup)
+    fill_as(kind, name, map, project, at, lookup)
 }
 
 /// The connection `name` written as `map` (a file's keys, or a draft not
@@ -120,21 +167,30 @@ pub(crate) fn fill(
     at: &At<'_>,
     lookup: &mut dyn FnMut(Ref<'_>) -> Option<Value>,
 ) -> Result<Value, Diagnostics> {
-    let fail = |summary: String, detail: String| {
-        Diagnostics::from(
-            Diagnostic::error(format!("{} \"{}\": {summary}", at.what, at.id))
-                .with_detail(detail)
-                .at_step(at.id)
-                .at_path(at.path.clone()),
-        )
-    };
+    fill_as(&CONNECTION, name, map, project, at, lookup)
+}
+
+/// [`fill`] for any `kind` of file.
+///
+/// # Errors
+/// A reference without a value, at the step's key.
+fn fill_as(
+    kind: &Kind,
+    name: &str,
+    map: BTreeMap<String, Value>,
+    project: &Path,
+    at: &At<'_>,
+    lookup: &mut dyn FnMut(Ref<'_>) -> Option<Value>,
+) -> Result<Value, Diagnostics> {
     let e = vars::expand(&Value::Object(map.into_iter().collect()), lookup);
     if !e.missing.is_empty() {
         let mut out = Diagnostics::new();
         for (key, written) in e.missing {
             out.extend(fail(
+                at,
                 format!(
-                    "\"${{{written}}}\" in {DIR}/{name}.yaml (at \"{key}\") has no value. {}",
+                    "\"${{{written}}}\" in {}/{name}.yaml (at \"{key}\") has no value. {}",
+                    kind.dir,
                     fix(&written)
                 ),
                 format!("unresolved reference `${{{written}}}`"),
@@ -145,7 +201,7 @@ pub(crate) fn fill(
     let mut value = e.value;
     if let Value::Object(m) = &mut value {
         m.insert("name".to_owned(), Value::String(name.to_owned()));
-        sqlite_path(m, project);
+        (kind.finish)(m, project);
     }
     Ok(value)
 }

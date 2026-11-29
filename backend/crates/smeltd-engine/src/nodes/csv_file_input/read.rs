@@ -53,8 +53,8 @@ impl Node for Reader {
     fn run(self: Box<Self>, mut io: NodeIo) -> NodeFuture {
         Box::pin(async move {
             let file = &self.config.file;
-            let path = io.vars.locate(file)?;
-            let mut chunks = file_read::open(file, &path, self.chunk).await?;
+            let place = io.vars.place(file, self.config.storage.as_ref())?;
+            let mut chunks = file_read::open(file, &place, self.chunk).await?;
             let mut decoder = self.decoder();
             let mut read = 0;
             while let Some(bytes) = chunks.next().await? {

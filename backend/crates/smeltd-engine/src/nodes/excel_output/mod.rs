@@ -76,6 +76,11 @@ pub struct ExcelOutputConfig {
     /// definition's folder, else the project folder. Missing folders are
     /// created.
     pub file: String,
+    /// Login for remote files (`s3://`, `gs://`, `azblob://`, `ftp://`,
+    /// `http://`): the name of a file in the project's `storages/` folder.
+    /// Left out, the environment's default login is used.
+    #[serde(default)]
+    pub storage: Option<crate::vfs::StorageRef>,
     /// Sheet the records go to.
     #[serde(default = "sheet1")]
     pub sheet: String,
@@ -174,6 +179,8 @@ impl NodeSpec for ExcelOutput {
 pub(crate) struct Checked {
     /// File as written in the config.
     file: String,
+    /// See [`ExcelOutputConfig::storage`].
+    storage: Option<crate::vfs::StorageRef>,
     /// Sheet the records go to.
     sheet: String,
     /// See [`ExcelOutputConfig::header`].
@@ -204,6 +211,7 @@ fn check(c: ExcelOutputConfig) -> Result<Checked, Diagnostic> {
             );
         }
     }
+    crate::vfs::check_name(&c.file, root.clone().key("file"))?;
     if !(1..=9).contains(&c.compression_level) {
         return Err(Diagnostic::error(format!(
             "\"compression_level\" must be 1 to 9, not {}.",
@@ -238,6 +246,7 @@ fn check(c: ExcelOutputConfig) -> Result<Checked, Diagnostic> {
     }
     Ok(Checked {
         file: c.file,
+        storage: c.storage,
         sheet: c.sheet,
         header: c.header,
         append: c.append,

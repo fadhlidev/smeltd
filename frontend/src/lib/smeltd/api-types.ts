@@ -977,6 +977,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/storages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** `GET /storages`: names of the storages, sorted. */
+        get: operations["list_storages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tasks": {
         parameters: {
             query?: never;
@@ -2208,6 +2225,11 @@ export interface components {
          * @enum {string}
          */
         StepStatus: "succeeded" | "failed" | "cancelled" | "skipped";
+        /** @description Answer of `GET /storages`. */
+        StorageList: {
+            /** @description Storage names, sorted. */
+            storages: string[];
+        };
         /**
          * @description A run as listed: where it is and how long it took. Also read back from
          *     the run history.
@@ -4080,6 +4102,25 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    list_storages: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StorageList"];
+                };
             };
         };
     };

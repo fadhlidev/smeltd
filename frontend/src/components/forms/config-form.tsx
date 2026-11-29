@@ -16,7 +16,7 @@ import { useMemo } from "react";
 import { ExpressionWidget, SqlWidget } from "./code-widget";
 import { type ConfigFormContext, EMPTY_CONTEXT } from "./form-context";
 import { ConfigObjectTemplate } from "./object-template";
-import { ConnectionField, FieldsWidget, FieldWidget } from "./pickers";
+import { ConnectionField, FieldsWidget, FieldWidget, StorageField } from "./pickers";
 import { uiSchemaFor } from "./schema-ui";
 import { configValidator } from "./validator";
 
@@ -27,7 +27,7 @@ const ThemedForm = withTheme(generateTheme());
 const WIDGETS: RegistryWidgetsType = { field: FieldWidget, fields: FieldsWidget, sql: SqlWidget, expression: ExpressionWidget };
 
 /** Fields for the editor hints that replace a whole key (its choice of shapes too). */
-const FIELDS: RegistryFieldsType = { connection: ConnectionField };
+const FIELDS: RegistryFieldsType = { connection: ConnectionField, storage: StorageField };
 
 /** Layout templates: required keys first, the rest under "Advanced". */
 const TEMPLATES = { ObjectFieldTemplate: ConfigObjectTemplate };

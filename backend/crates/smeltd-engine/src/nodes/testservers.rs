@@ -1,5 +1,6 @@
 //! The MySQL, MariaDB and SQL Server servers the database node tests run
-//! against and the Mailpit server the mail tests send through (one
+//! against, the Mailpit server the mail tests send through and the RustFS
+//! (S3-compatible) server the remote file tests use (one
 //! reusable container each, shared by the test binary and started on first
 //! use), and SQLite files made per test.
 //!
@@ -258,6 +259,44 @@ pub(crate) fn mailpit() -> &'static (String, u16, u16) {
             wait_listening(&host, smtp);
             wait_listening(&host, api);
             (host, smtp, api)
+        })
+        .join()
+        .expect("container start-up thread")
+    })
+}
+
+/// Login of the RustFS test server (test values only).
+pub(crate) const RUSTFS_LOGIN: (&str, &str) = ("smeltd", "test-only-secret");
+
+/// The RustFS (S3-compatible) test server: its address on the host, with
+/// bucket `smeltd` made. `SMELTD_TEST_RUSTFS` (`host:port`) points at a
+/// running one instead, which must take [`RUSTFS_LOGIN`] and hold that
+/// bucket.
+pub(crate) fn rustfs() -> &'static (String, u16) {
+    static S: OnceLock<(String, u16)> = OnceLock::new();
+    S.get_or_init(|| {
+        if let Some((host, port)) = external("RUSTFS") {
+            wait_listening(&host, port);
+            return (host, port);
+        }
+        std::thread::spawn(|| {
+            let c = GenericImage::new("docker.io/rustfs/rustfs", "1.0.3")
+                .with_exposed_port(9000.tcp())
+                .with_wait_for(WaitFor::message_on_stdout("RustFS Http API:"))
+                .with_entrypoint("sh")
+                .with_cmd(["-c", "mkdir -p /data/smeltd && exec /entrypoint.sh /data"])
+                .with_env_var("RUSTFS_ACCESS_KEY", RUSTFS_LOGIN.0)
+                .with_env_var("RUSTFS_SECRET_KEY", RUSTFS_LOGIN.1)
+                .with_container_name("smeltd-test-rustfs")
+                .with_reuse(ReuseDirective::Always)
+                .start()
+                .expect("start the test container (is DOCKER_HOST set?)");
+            let host = c.get_host().expect("host").to_string();
+            let port = c.get_host_port_ipv4(9000).expect("s3 port");
+            // Reused: leave it running for the next test run.
+            std::mem::forget(c);
+            wait_listening(&host, port);
+            (host, port)
         })
         .join()
         .expect("container start-up thread")

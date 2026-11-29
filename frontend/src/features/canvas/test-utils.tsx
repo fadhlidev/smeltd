@@ -47,6 +47,7 @@ export function serveCatalog(tasks: CatalogEntry[] = [entry("run_pipeline", "Gen
     http.get(`${API}/tasks`, () => HttpResponse.json(tasks)),
     http.post(`${API}/validate`, () => HttpResponse.json({ valid: true, name: "hello", issues: [] })),
     http.get(`${API}/connections`, () => HttpResponse.json({ connections: [] })),
+    http.get(`${API}/storages`, () => HttpResponse.json({ storages: [] })),
   );
 }
 

@@ -1,6 +1,5 @@
 //! Building and sending one `mail` message with `lettre`.
 
-use std::path::PathBuf;
 use std::time::Duration;
 
 use lettre::message::header::ContentType;
@@ -118,7 +117,10 @@ impl Prepared {
     /// # Errors
     /// A file can't be read, or the server can't be reached or refuses
     /// the login, the sender or the recipients.
-    pub(super) async fn send(&self, files: &[(String, PathBuf)]) -> Result<(), Diagnostic> {
+    pub(super) async fn send(
+        &self,
+        files: &[(String, crate::vfs::Place)],
+    ) -> Result<(), Diagnostic> {
         let mut m = Message::builder()
             .from(self.from.clone())
             .subject(&self.subject)
@@ -144,11 +146,9 @@ impl Prepared {
             m.singlepart(text)
         } else {
             let mut parts = MultiPart::mixed().singlepart(text);
-            for (file, path) in files {
-                let bytes = super::super::read_bytes(file, path).await?;
-                let name = path
-                    .file_name()
-                    .map_or_else(|| file.clone(), |n| n.to_string_lossy().into_owned());
+            for (file, place) in files {
+                let bytes = super::super::read_bytes(file, place).await?;
+                let name = place.name().map_or_else(|| file.clone(), str::to_owned);
                 let kind = ContentType::parse("application/octet-stream").expect("valid type");
                 parts = parts.singlepart(Attachment::new(name).body(bytes, kind));
             }

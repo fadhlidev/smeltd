@@ -40,13 +40,13 @@ struct Out<'a> {
 impl<'a> Out<'a> {
     /// Opens `target`, writing the start of the array (and block).
     async fn open(target: &'a Target, io: &NodeIo) -> Result<Self, Diagnostic> {
-        let path = io.vars.locate(&target.file)?;
+        let place = io.vars.place(&target.file, target.storage.as_ref())?;
         let options = WriteOptions {
             charset: target.charset,
             gzip: target.gzip,
             append: target.append,
         };
-        let (mut sink, _) = file_write::create(&target.file, &path, options).await?;
+        let (mut sink, _) = file_write::create(&target.file, &place, options).await?;
         if target.layout == Layout::Array {
             sink.write(&match &target.block {
                 Some(b) => format!("{{{}:[", serde_json::Value::from(b.as_str())),

@@ -32,6 +32,7 @@ pub mod runs;
 pub mod schedules;
 pub mod secrets;
 pub mod shutdown;
+pub mod storages;
 pub mod system;
 pub mod workers;
 
@@ -134,6 +135,7 @@ fn api(
         .merge(files::routes(Arc::clone(&files)))
         .merge(git::routes(git))
         .merge(environments::routes(Arc::clone(&files)))
+        .merge(storages::routes(Arc::clone(&files)))
         .merge(import::routes(Arc::clone(&files), import))
         .merge(secrets::routes(secrets.clone()))
         .merge({

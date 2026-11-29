@@ -1,6 +1,6 @@
 name: smeltd-test
 
-# The database and mail servers the backend tests run against, for CI and
+# The database, mail and S3 servers the backend tests run against, for CI and
 # for anyone who would rather start them once than let each test binary
 # start containers: `make test-db` brings them up, points the tests at them
 # through SMELTD_TEST_* and takes them down after. Logins match the ones the
@@ -51,3 +51,12 @@ services:
     ports:
       - "127.0.0.1:${SMELTD_TEST_MAILPIT_SMTP_PORT:-51025}:1025"
       - "127.0.0.1:${SMELTD_TEST_MAILPIT_API_PORT:-58025}:8025"
+
+  rustfs:
+    image: docker.io/rustfs/rustfs:1.0.3
+    entrypoint: ["sh", "-c", "mkdir -p /data/smeltd && exec /entrypoint.sh /data"]
+    environment:
+      RUSTFS_ACCESS_KEY: smeltd
+      RUSTFS_SECRET_KEY: test-only-secret
+    ports:
+      - "127.0.0.1:${SMELTD_TEST_RUSTFS_PORT:-59000}:9000"

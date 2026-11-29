@@ -49,6 +49,11 @@ pub struct CsvFileInputConfig {
     /// File to read. Relative names start at the definition's folder, else
     /// the project folder.
     pub file: String,
+    /// Login for remote files (`s3://`, `gs://`, `azblob://`, `ftp://`,
+    /// `http://`): the name of a file in the project's `storages/` folder.
+    /// Left out, the environment's default login is used.
+    #[serde(default)]
+    pub storage: Option<crate::vfs::StorageRef>,
     /// Whether the first line holds field names. It is skipped, not checked:
     /// values are matched to `fields` by position.
     #[serde(default = "yes")]
@@ -109,6 +114,8 @@ impl NodeSpec for CsvFileInput {
 struct Checked {
     /// File as written in the config.
     file: String,
+    /// See [`CsvFileInputConfig::storage`].
+    storage: Option<crate::vfs::StorageRef>,
     /// See [`CsvFileInputConfig::header`].
     header: bool,
     /// Delimiter byte.
@@ -134,6 +141,7 @@ fn check(c: CsvFileInputConfig) -> Result<Checked, Diagnostic> {
     file_read::check_fields(&c.fields, false)?;
     Ok(Checked {
         file: c.file,
+        storage: c.storage,
         header: c.header,
         delimiter,
         quote,

@@ -1,23 +1,26 @@
 //! Machinery shared by the nodes that write records to files: where the
 //! bytes go, their character set and compression.
 //!
-//! A new file is written under a hidden temporary name next to the target
-//! and moved into place only when the node finishes, so a failed or
+//! A new local file is written under a hidden temporary name next to the
+//! target and moved into place only when the node finishes, so a failed or
 //! cancelled run never leaves half a file behind (an existing file stays as
-//! it was). Appending writes in place.
+//! it was). Remote stores commit a file only when it is closed, so remote
+//! files are written under their own name. Appending writes in place.
 
 mod fields;
 #[cfg(test)]
 mod tests;
 
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use encoding_rs::{EncoderResult, Encoding, UTF_8, UTF_16BE, UTF_16LE};
 use flate2::Compression;
 use flate2::write::GzEncoder;
 use opendal::{ErrorKind, Operator, Writer, services};
 use smeltd_core::{Diagnostic, KeyPath};
+
+use crate::vfs::Place;
 
 pub(crate) use fields::{Pick, Plan, check as check_fields};
 
@@ -95,17 +98,97 @@ pub(crate) struct Sink {
     gzip: Option<GzEncoder<Vec<u8>>>,
 }
 
-/// Opens `path` (`file` is the name as written) for writing. Missing
-/// folders are created. Returns the sink and whether the file starts empty,
-/// so a header is due.
+/// Opens `place` (`file` is the name as written) for writing. Missing
+/// local folders are created. Returns the sink and whether the file starts
+/// empty, so a header is due.
 ///
 /// # Errors
-/// A folder in the way, or the file can't be created.
+/// A folder in the way, a store that can't append when asked to, or the
+/// file can't be created.
 pub(crate) async fn create(
     file: &str,
-    path: &Path,
+    place: &Place,
     options: WriteOptions,
 ) -> Result<(Sink, bool), Diagnostic> {
+    let (op, name, temp) = match place {
+        Place::Local(path) => local(file, path, options.append)?,
+        Place::Remote { url, storage } => {
+            let op = crate::vfs::operator(file, url, storage.as_deref())?;
+            if !op.info().capability().write {
+                return Err(Diagnostic::error(format!(
+                    "Can't write \"{file}\": {}:// files can't be written.",
+                    url.scheme.prefix()
+                ))
+                .with_detail("storage doesn't support it"));
+            }
+            (op, url.name.clone(), None)
+        }
+    };
+    let fresh = !options.append
+        || match op.stat(&name).await {
+            Ok(meta) => meta.content_length() == 0,
+            Err(e) if e.kind() == ErrorKind::NotFound => true,
+            Err(e) => return Err(write_problem(file, &e)),
+        };
+    let target = temp.as_ref().map_or(name.as_str(), |(t, _)| t.as_str());
+    // Object stores can't add to an object (S3's append only works on
+    // one bucket class), so their "append" uploads the old content first;
+    // the object only changes when the upload is committed.
+    let native = matches!(op.info().scheme(), "fs" | "ftp");
+    let mut writer = op
+        .writer_with(target)
+        .append(options.append && native)
+        .await
+        .map_err(|e| write_problem(file, &e))?;
+    if options.append && !native && !fresh {
+        copy_into(&op, &name, &mut writer)
+            .await
+            .map_err(|e| write_problem(file, &e))?;
+    }
+    let sink = Sink {
+        file: file.to_owned(),
+        op,
+        name,
+        writer: Some(writer),
+        temp,
+        encoder: match options.charset {
+            Charset::Other(e) => Some(e.new_encoder()),
+            _ => None,
+        },
+        charset: options.charset,
+        gzip: options
+            .gzip
+            .then(|| GzEncoder::new(Vec::new(), Compression::default())),
+    };
+    Ok((sink, fresh))
+}
+
+/// Streams the current content of `name` into `writer`, chunk by chunk so
+/// memory stays flat whatever the object's size.
+///
+/// # Errors
+/// The object can't be read, or the upload fails.
+async fn copy_into(op: &Operator, name: &str, writer: &mut Writer) -> opendal::Result<()> {
+    use futures_util::TryStreamExt as _;
+    let mut chunks = op
+        .reader_with(name)
+        .chunk(crate::nodes::file_read::CHUNK_BYTES)
+        .await?
+        .into_stream(..)
+        .await?;
+    while let Some(b) = chunks.try_next().await? {
+        writer.write(b).await?;
+    }
+    Ok(())
+}
+
+/// A file-system operator rooted at the folder of `path` (created when
+/// missing), the file's name, and the temporary name a new file is
+/// written under with its full path.
+///
+/// # Errors
+/// A path without a file name, or a folder in the way.
+fn local(file: &str, path: &std::path::Path, append: bool) -> Result<Rooted, Diagnostic> {
     let bad_name = || {
         Diagnostic::error(format!(
             "Can't write to \"{file}\": it doesn't name a file."
@@ -125,40 +208,17 @@ pub(crate) async fn create(
     // Building the operator creates a missing folder.
     let op =
         Operator::new(services::Fs::default().root(root)).map_err(|e| write_problem(file, &e))?;
-    let fresh = !options.append
-        || match op.stat(name).await {
-            Ok(meta) => meta.content_length() == 0,
-            Err(e) if e.kind() == ErrorKind::NotFound => true,
-            Err(e) => return Err(write_problem(file, &e)),
-        };
-    let temp = (!options.append).then(|| {
+    let temp = (!append).then(|| {
         let t = format!(".{name}.{}.tmp", uuid::Uuid::now_v7().simple());
         let full = dir.join(&t);
         (t, full)
     });
-    let target = temp.as_ref().map_or(name, |(t, _)| t.as_str());
-    let writer = op
-        .writer_with(target)
-        .append(options.append)
-        .await
-        .map_err(|e| write_problem(file, &e))?;
-    let sink = Sink {
-        file: file.to_owned(),
-        op,
-        name: name.to_owned(),
-        writer: Some(writer),
-        temp,
-        encoder: match options.charset {
-            Charset::Other(e) => Some(e.new_encoder()),
-            _ => None,
-        },
-        charset: options.charset,
-        gzip: options
-            .gzip
-            .then(|| GzEncoder::new(Vec::new(), Compression::default())),
-    };
-    Ok((sink, fresh))
+    Ok((op, name.to_owned(), temp))
 }
+
+/// An operator, a file name in it, and maybe a temporary name with its
+/// full local path.
+type Rooted = (Operator, String, Option<(String, PathBuf)>);
 
 impl Sink {
     /// Writes `text` in the file's character set (and gzip).
@@ -252,11 +312,21 @@ impl Sink {
 impl Drop for Sink {
     /// Removes the temporary file of a sink that never finished (a failure,
     /// or a cancelled run dropping the node). Sync on purpose: drop can't
-    /// wait, and one unlink is quick.
+    /// wait, and one unlink is quick. A remote upload is aborted in the
+    /// background.
     fn drop(&mut self) {
         if let Some((_, full)) = self.temp.take() {
             drop(self.writer.take());
             let _ = std::fs::remove_file(full);
+        } else if self.op.info().scheme() != "fs"
+            && let Some(mut w) = self.writer.take()
+            && let Ok(rt) = tokio::runtime::Handle::try_current()
+        {
+            // A remote file isn't committed until closed; aborting also
+            // frees what the store kept of an unfinished upload.
+            rt.spawn(async move {
+                let _ = w.abort().await;
+            });
         }
     }
 }

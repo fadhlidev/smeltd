@@ -1,8 +1,6 @@
 //! Running `text_file_input`: finding the files, unpacking and parsing
 //! them chunk by chunk, typing the values and sending records on.
 
-use std::path::Path;
-
 use arrow_array::RecordBatch;
 use arrow_csv::reader::{Decoder, Format as CsvFormat, ReaderBuilder};
 use smeltd_core::Diagnostic;
@@ -12,6 +10,7 @@ use super::unpack::Unpack;
 use super::{Checked, Layout, TextFileInputConfig, check};
 use crate::nodes::file_read::{self, Typing};
 use crate::pipeline::{BATCH_ROWS, Node, NodeFuture, NodeIo};
+use crate::vfs::Place;
 
 /// Runnable `text_file_input`.
 pub(super) struct Reader {
@@ -124,9 +123,9 @@ impl Reader {
     ///
     /// # Errors
     /// The file can't be read or parsed, or a bad value with no error link.
-    async fn read_file(&self, path: &Path, io: &mut NodeIo) -> Result<bool, Diagnostic> {
-        let shown = path.display().to_string();
-        let mut chunks = file_read::open(&shown, path, self.chunk).await?;
+    async fn read_file(&self, place: &Place, io: &mut NodeIo) -> Result<bool, Diagnostic> {
+        let shown = place.shown();
+        let mut chunks = file_read::open(&shown, place, self.chunk).await?;
         let mut unpack = Unpack::new(shown.clone(), self.config.encoding, self.config.gzip);
         let mut parser = self.parser();
         let origin = self.typing.origin(shown);
@@ -155,8 +154,8 @@ impl Node for Reader {
     fn run(self: Box<Self>, mut io: NodeIo) -> NodeFuture {
         Box::pin(async move {
             let file = &self.config.file;
-            let path = io.vars.locate(file)?;
-            for p in file_read::find(file, &path).await? {
+            let place = io.vars.place(file, self.config.storage.as_ref())?;
+            for p in file_read::find(file, &place).await? {
                 if !self.read_file(&p, &mut io).await? {
                     break;
                 }

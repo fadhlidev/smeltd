@@ -2,7 +2,7 @@
 
 /**
  * Pickers of config forms: one field (`x-smeltd-widget: field`), a list of
- * fields (`fields`) and a connection (`connection`). Each suggests the names
+ * fields (`fields`), a connection (`connection`) and a storage (`storage`). Each suggests the names
  * the form context knows but takes any text, since the suggestions can be
  * missing (no sample of upstream records yet, a connection not created yet).
  */
@@ -119,15 +119,19 @@ export function FieldsWidget({ id, value, disabled, readonly, label, rawErrors, 
   );
 }
 
+/** What a {@link NamedFileField} names: a connection or a storage file. */
+type NamedFile = "connection" | "storage";
+
 /**
- * Field for `x-smeltd-widget: connection`: the name of a connection file,
- * suggested from the project's connections. It replaces the schema's choice
- * between a name and an inline connection; an inline one (written in the
- * file by hand) is kept as is and only described, since it may hold login
- * keys that belong in a connection file.
+ * Field naming a project file of kind `what` (`connections/` or
+ * `storages/`), suggested from the project's names. It replaces the
+ * schema's choice between a name and an inline value; an inline one
+ * (written in the file by hand) is kept as is and only described, since
+ * it may hold login keys that belong in a file of their own.
  */
-export function ConnectionField({ fieldPathId, formData, required, disabled, readonly, name, schema, rawErrors, onChange, registry }: FieldProps) {
+function NamedFileField({ what, fieldPathId, formData, required, disabled, readonly, name, schema, rawErrors, onChange, registry }: FieldProps & { what: NamedFile }) {
   const id = fieldPathId.$id;
+  const context = contextOf(registry.formContext);
   const label = schema.title ?? name;
   const inline = typeof formData === "object" && formData !== null;
   return (
@@ -138,16 +142,16 @@ export function ConnectionField({ fieldPathId, formData, required, disabled, rea
       </label>
       {inline ? (
         <p id={id} className="text-sm text-muted-foreground">
-          Inline connection, written in the file. Edit it there, or replace it with a connection file.
+          Inline {what}, written in the file. Edit it there, or replace it with a {what} file.
         </p>
       ) : (
         <SuggestInput
           id={id}
           aria-invalid={Boolean(rawErrors?.length)}
           value={typeof formData === "string" ? formData : ""}
-          suggestions={contextOf(registry.formContext).connections}
+          suggestions={what === "connection" ? context.connections : context.storages}
           disabled={disabled || readonly}
-          placeholder="connection name"
+          placeholder={`${what} name`}
           onChange={(e) => onChange(inputValue(e.target.value, required), fieldPathId.path)}
         />
       )}
@@ -158,4 +162,14 @@ export function ConnectionField({ fieldPathId, formData, required, disabled, rea
       ))}
     </div>
   );
+}
+
+/** Field for `x-smeltd-widget: connection`: a connection file's name (see {@link NamedFileField}). */
+export function ConnectionField(props: FieldProps) {
+  return <NamedFileField {...props} what="connection" />;
+}
+
+/** Field for `x-smeltd-widget: storage`: a storage file's name, the login of remote files (see {@link NamedFileField}). */
+export function StorageField(props: FieldProps) {
+  return <NamedFileField {...props} what="storage" />;
 }

@@ -1,6 +1,7 @@
 //! Runs the bundled shop example (`examples/shop/`) end to end against the
-//! test Postgres and Mailpit servers: the nightly workflow loads the CSV,
-//! writes the Excel report, and mails the team when a step fails.
+//! test Postgres, Mailpit and RustFS servers: the nightly workflow loads the
+//! CSV, writes the Excel report, and mails the team when a step fails; the
+//! archive pipeline copies the CSV to the S3 bucket.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -10,7 +11,7 @@ use smeltd_spec::Definition;
 use tokio_util::sync::CancellationToken;
 
 use crate::nodes::postgres::testdb;
-use crate::nodes::testservers::mailpit;
+use crate::nodes::testservers::{RUSTFS_LOGIN, mailpit, rustfs};
 use crate::secrets::Secrets;
 use crate::{Registry, RunContext, RunReport, RunStatus, StepStatus, run_with};
 
@@ -20,11 +21,13 @@ fn shop() -> PathBuf {
 }
 
 /// A fresh copy of the shop example in the temp folder, so the run's
-/// `out/` report lands there and not in the source tree.
-fn copy_of_shop() -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("smeltd-example-shop-{}", std::process::id()));
+/// `out/` report lands there and not in the source tree. `tag` keeps the
+/// copies of tests running at once apart.
+fn copy_of_shop(tag: &str) -> PathBuf {
+    let dir =
+        std::env::temp_dir().join(format!("smeltd-example-shop-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    for sub in ["", "connections", "data", "env"] {
+    for sub in ["", "connections", "data", "env", "storages"] {
         let from = shop().join(sub);
         std::fs::create_dir_all(dir.join(sub)).expect("mkdir");
         for entry in std::fs::read_dir(&from).expect("read dir") {
@@ -48,16 +51,33 @@ fn env_vars(dir: &Path) -> BTreeMap<String, Value> {
     vars.insert("PG_PORT".into(), json!(pg_port));
     vars.insert("SMTP_HOST".into(), json!(mail_host));
     vars.insert("SMTP_PORT".into(), json!(smtp));
+    let (s3_host, s3_port) = rustfs();
+    vars.insert(
+        "S3_ENDPOINT".into(),
+        json!(format!("http://{s3_host}:{s3_port}")),
+    );
     vars
 }
 
 /// Runs the nightly workflow of `dir` with `password` as the warehouse
 /// secret.
 async fn nightly(dir: &Path, password: &str) -> RunReport {
-    let src = std::fs::read_to_string(dir.join("nightly.workflow.yaml")).expect("workflow");
-    let def = Definition::parse(&src).expect("workflow parses");
+    run_file(dir, "nightly.workflow.yaml", password).await
+}
+
+/// Runs definition `file` of `dir` in the `dev` environment, with
+/// `password` as the warehouse secret and the test login as the lake's.
+async fn run_file(dir: &Path, file: &str, password: &str) -> RunReport {
+    let src = std::fs::read_to_string(dir.join(file)).expect("definition");
+    let def = Definition::parse(&src).expect("definition parses");
     let secrets = Secrets::new(
-        [("SMELTD_SECRET_WAREHOUSE_PG".to_owned(), password.to_owned())],
+        [
+            ("SMELTD_SECRET_WAREHOUSE_PG".to_owned(), password.to_owned()),
+            (
+                "SMELTD_SECRET_LAKE_S3".to_owned(),
+                RUSTFS_LOGIN.1.to_owned(),
+            ),
+        ],
         None,
     );
     let ctx = RunContext::new()
@@ -106,7 +126,7 @@ fn mailed(run_id: &str) -> Vec<String> {
 /// connection check, mails the team, and fails.
 #[tokio::test]
 async fn shop_nightly_loads_reports_and_alerts() {
-    let dir = copy_of_shop();
+    let dir = copy_of_shop("nightly");
     let r = nightly(&dir, testdb::password()).await;
     assert_eq!(r.status, RunStatus::Succeeded, "{:?}", r.steps);
     assert_eq!(status(&r, "alert"), StepStatus::Skipped);
@@ -129,5 +149,26 @@ async fn shop_nightly_loads_reports_and_alerts() {
         mailed(&r.run_id),
         [format!("Nightly shop load failed (run {})", r.run_id)]
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The archive pipeline copies every order line, the unreadable one too,
+/// to the bucket; reading the copy back gives the same lines.
+#[tokio::test]
+async fn shop_orders_reach_the_lake() {
+    let dir = copy_of_shop("lake");
+    let r = run_file(&dir, "orders_to_lake.pipeline.yaml", "").await;
+    assert_eq!(r.status, RunStatus::Succeeded, "{:?}", r.first_error());
+    std::fs::write(
+        dir.join("back.pipeline.yaml"),
+        "apiVersion: smeltd/v1\nkind: Pipeline\nname: back\nnodes:\n\
+         - { id: in, type: text_file_input, file: \"s3://smeltd/orders/orders.csv\", storage: lake, \
+             header: true, fields: [{ name: id }, { name: day }, { name: customer }, { name: qty }, { name: price }] }\n\
+         - { id: end, type: dummy }\nlinks: [{ from: in, to: end }]\n",
+    )
+    .expect("write");
+    let r = run_file(&dir, "back.pipeline.yaml", "").await;
+    assert_eq!(r.status, RunStatus::Succeeded, "{:?}", r.first_error());
+    assert_eq!(r.steps[0].records_out, 8);
     let _ = std::fs::remove_dir_all(&dir);
 }

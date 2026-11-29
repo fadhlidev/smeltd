@@ -1,10 +1,12 @@
 //! Finding and opening files, and reading them chunk by chunk.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use globset::GlobBuilder;
 use opendal::{Buffer, ErrorKind, Operator, Reader, services};
 use smeltd_core::Diagnostic;
+
+use crate::vfs::Place;
 
 /// Characters that make a file name a pattern.
 const PATTERN_CHARS: [char; 4] = ['*', '?', '[', '{'];
@@ -39,38 +41,39 @@ pub(crate) fn check_pattern(file: &str) -> Result<(), Diagnostic> {
         })
 }
 
-/// The files `path` names: itself, or when its file name is a pattern,
+/// The files `place` names: itself, or when its file name is a pattern,
 /// every matching file in its folder, sorted by name. `file` is the name
 /// as written, for messages.
 ///
 /// # Errors
 /// A missing folder, an invalid pattern, or a pattern matching nothing.
-pub(crate) async fn find(file: &str, path: &Path) -> Result<Vec<PathBuf>, Diagnostic> {
-    if !is_pattern(path) {
-        return Ok(vec![path.to_path_buf()]);
+pub(crate) async fn find(file: &str, place: &Place) -> Result<Vec<Place>, Diagnostic> {
+    let pattern = place.name().unwrap_or_default();
+    if !pattern.contains(PATTERN_CHARS) {
+        return Ok(vec![place.clone()]);
     }
     check_pattern(file)?;
-    let (op, name) = root_at(file, path)?;
+    let (op, name) = root_at(file, place)?;
     let matcher = GlobBuilder::new(&name)
         .literal_separator(true)
         .build()
         .map_err(|e| Diagnostic::error("Bad file name pattern.").with_detail(e.to_string()))?
         .compile_matcher();
-    let dir = path.parent().unwrap_or(Path::new("/"));
-    let mut found: Vec<PathBuf> = op
+    let mut names: Vec<String> = op
         .list("")
         .await
         .map_err(|e| io_problem(file, &e))?
         .into_iter()
         .filter(|e| e.metadata().is_file() && matcher.is_match(e.name()))
-        .map(|e| dir.join(e.name()))
+        .map(|e| e.name().to_owned())
         .collect();
-    if found.is_empty() {
-        return Err(Diagnostic::error(format!("No file matches \"{file}\"."))
-            .with_detail(path.display().to_string()));
+    if names.is_empty() {
+        return Err(
+            Diagnostic::error(format!("No file matches \"{file}\".")).with_detail(place.shown())
+        );
     }
-    found.sort();
-    Ok(found)
+    names.sort();
+    Ok(names.iter().map(|n| place.with_name(n)).collect())
 }
 
 /// An open file, read `chunk` bytes at a time.
@@ -107,14 +110,18 @@ impl FileChunks {
     }
 }
 
-/// Opens the file at `path` (`file` is the name as written) for reading
+/// Opens the file at `place` (`file` is the name as written) for reading
 /// `chunk` bytes at a time.
 ///
 /// # Errors
 /// A missing file or folder, a folder where a file was expected, or the
 /// file not being readable.
-pub(crate) async fn open(file: &str, path: &Path, chunk: usize) -> Result<FileChunks, Diagnostic> {
-    let (op, name, meta) = stat_file(file, path).await?;
+pub(crate) async fn open(
+    file: &str,
+    place: &Place,
+    chunk: usize,
+) -> Result<FileChunks, Diagnostic> {
+    let (op, name, meta) = stat_file(file, place).await?;
     let reader = op.reader(&name).await.map_err(|e| io_problem(file, &e))?;
     Ok(FileChunks {
         file: file.to_owned(),
@@ -125,13 +132,37 @@ pub(crate) async fn open(file: &str, path: &Path, chunk: usize) -> Result<FileCh
     })
 }
 
-/// Checks that `path` (`file` as written) is a file: not missing, not a
+/// Checks that `place` (`file` as written) is a file: not missing, not a
 /// folder. Workflow tasks use it to check files exist.
 ///
 /// # Errors
 /// As [`open`].
-pub(crate) async fn check_is_file(file: &str, path: &Path) -> Result<(), Diagnostic> {
-    stat_file(file, path).await.map(|_| ())
+pub(crate) async fn check_is_file(file: &str, place: &Place) -> Result<(), Diagnostic> {
+    stat_file(file, place).await.map(|_| ())
+}
+
+/// Whether `place` (`file` as written) is an existing file; a missing file
+/// or folder is `false`.
+///
+/// # Errors
+/// A folder where the file should be, or the storage failing.
+pub(crate) async fn exists(file: &str, place: &Place) -> Result<bool, Diagnostic> {
+    if let Place::Local(path) = place {
+        // A missing local folder isn't an error here, and root_at refuses it.
+        if !path.parent().is_some_and(Path::is_dir) {
+            return Ok(false);
+        }
+    }
+    let (op, name) = root_at(file, place)?;
+    match op.stat(&name).await {
+        Ok(meta) if meta.is_dir() => Err(Diagnostic::error(format!(
+            "\"{file}\" is a folder, not a file."
+        ))
+        .with_detail(place.shown())),
+        Ok(_) => Ok(true),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(io_problem(file, &e)),
+    }
 }
 
 /// The operator rooted at the file's folder, the file's name in it, and its
@@ -141,17 +172,31 @@ pub(crate) async fn check_is_file(file: &str, path: &Path) -> Result<(), Diagnos
 /// A missing file or folder, or a folder where a file was expected.
 async fn stat_file(
     file: &str,
-    path: &Path,
+    place: &Place,
 ) -> Result<(Operator, String, opendal::Metadata), Diagnostic> {
-    let (op, name) = root_at(file, path)?;
+    let (op, name) = root_at(file, place)?;
     let meta = op.stat(&name).await.map_err(|e| io_problem(file, &e))?;
     if meta.is_dir() {
         return Err(
             Diagnostic::error(format!("\"{file}\" is a folder, not a file."))
-                .with_detail(path.display().to_string()),
+                .with_detail(place.shown()),
         );
     }
     Ok((op, name, meta))
+}
+
+/// An operator rooted at the folder of `place`, and the file's name inside
+/// it.
+///
+/// # Errors
+/// As [`local_root`], or remote storage settings that don't fit.
+fn root_at(file: &str, place: &Place) -> Result<(Operator, String), Diagnostic> {
+    match place {
+        Place::Local(path) => local_root(file, path),
+        Place::Remote { url, storage } => {
+            crate::vfs::operator(file, url, storage.as_deref()).map(|op| (op, url.name.clone()))
+        }
+    }
 }
 
 /// A file-system operator rooted at the folder of `path`, and the file's
@@ -160,7 +205,7 @@ async fn stat_file(
 /// # Errors
 /// A path without a file name, or a folder that doesn't exist (checked
 /// here because the file-system backend would create a missing root).
-fn root_at(file: &str, path: &Path) -> Result<(Operator, String), Diagnostic> {
+fn local_root(file: &str, path: &Path) -> Result<(Operator, String), Diagnostic> {
     let not_found = || {
         Diagnostic::error(format!("Can't find the file \"{file}\"."))
             .with_detail(path.display().to_string())

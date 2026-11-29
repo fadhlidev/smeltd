@@ -1,6 +1,6 @@
 //! `json_input` reading documents from files.
 
-use std::path::Path;
+use crate::vfs::Place;
 use std::sync::Arc;
 
 use arrow_array::{ArrayRef, RecordBatch};
@@ -15,6 +15,8 @@ use crate::pipeline::{BATCH_ROWS, Node, NodeFuture, NodeIo};
 pub(super) struct FileReader {
     /// File or pattern as written in the config.
     pub(super) file: String,
+    /// See [`super::JsonInputConfig::storage`].
+    pub(super) storage: Option<crate::vfs::StorageRef>,
     /// Paths and typing.
     pub(super) prepared: Prepared,
 }
@@ -26,9 +28,9 @@ impl FileReader {
     /// # Errors
     /// The file can't be read, isn't JSON, its paths don't line up, or a
     /// bad value with no error link.
-    async fn read_file(&self, path: &Path, io: &mut NodeIo) -> Result<bool, Diagnostic> {
-        let shown = path.display().to_string();
-        let mut chunks = file_read::open(&shown, path, file_read::CHUNK_BYTES).await?;
+    async fn read_file(&self, place: &Place, io: &mut NodeIo) -> Result<bool, Diagnostic> {
+        let shown = place.shown();
+        let mut chunks = file_read::open(&shown, place, file_read::CHUNK_BYTES).await?;
         let mut text = Vec::new();
         while let Some(b) = chunks.next().await? {
             text.extend_from_slice(&b.to_bytes());
@@ -69,8 +71,8 @@ impl Node for FileReader {
     /// Reads every file named by `file` in turn.
     fn run(self: Box<Self>, mut io: NodeIo) -> NodeFuture {
         Box::pin(async move {
-            let path = io.vars.locate(&self.file)?;
-            for p in file_read::find(&self.file, &path).await? {
+            let place = io.vars.place(&self.file, self.storage.as_ref())?;
+            for p in file_read::find(&self.file, &place).await? {
                 if !self.read_file(&p, &mut io).await? {
                     break;
                 }

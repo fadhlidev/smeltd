@@ -58,6 +58,11 @@ pub struct TextFileInputConfig {
     /// file of a folder. Relative names start at the definition's folder,
     /// else the project folder.
     pub file: String,
+    /// Login for remote files (`s3://`, `gs://`, `azblob://`, `ftp://`,
+    /// `http://`): the name of a file in the project's `storages/` folder.
+    /// Left out, the environment's default login is used.
+    #[serde(default)]
+    pub storage: Option<crate::vfs::StorageRef>,
     /// How values are laid out in a record.
     #[serde(default)]
     pub format: TextFormat,
@@ -161,6 +166,8 @@ enum Layout {
 struct Checked {
     /// File or pattern as written in the config.
     file: String,
+    /// See [`TextFileInputConfig::storage`].
+    storage: Option<crate::vfs::StorageRef>,
     /// See [`TextFileInputConfig::header`].
     header: bool,
     /// How records are cut.
@@ -220,6 +227,7 @@ fn check(c: TextFileInputConfig) -> Result<Checked, Diagnostic> {
     }
     Ok(Checked {
         file: c.file,
+        storage: c.storage,
         header: c.header,
         layout,
         encoding,

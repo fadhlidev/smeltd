@@ -56,6 +56,11 @@ pub struct JsonOutputConfig {
     /// else the project folder. Missing folders are created.
     #[serde(default)]
     pub file: Option<String>,
+    /// Login for remote files (`s3://`, `gs://`, `azblob://`, `ftp://`,
+    /// `http://`): the name of a file in the project's `storages/` folder.
+    /// Left out, the environment's default login is used.
+    #[serde(default)]
+    pub storage: Option<crate::vfs::StorageRef>,
     /// How records are laid out in the file.
     #[serde(default)]
     pub layout: Layout,
@@ -163,6 +168,8 @@ impl NodeSpec for JsonOutput {
 pub(crate) struct Target {
     /// File as written in the config.
     file: String,
+    /// See [`JsonOutputConfig::storage`].
+    storage: Option<crate::vfs::StorageRef>,
     /// See [`JsonOutputConfig::layout`].
     layout: Layout,
     /// See [`JsonOutputConfig::block`].
@@ -208,6 +215,16 @@ fn check(c: JsonOutputConfig) -> Result<Checked, Diagnostic> {
         )
         .at_path(root));
     }
+    match (&c.file, &c.storage) {
+        (Some(f), _) => crate::vfs::check_name(f, root.clone().key("file"))?,
+        (None, Some(_)) => {
+            return Err(
+                Diagnostic::error("\"storage\" only applies when writing a \"file\".")
+                    .at_path(root.key("storage")),
+            );
+        }
+        (None, None) => {}
+    }
     if c.layout == Layout::Lines && c.block.is_some() {
         return Err(Diagnostic::error(
             "\"block\" wraps one array; it doesn't fit the \"lines\" layout.",
@@ -236,6 +253,7 @@ fn check(c: JsonOutputConfig) -> Result<Checked, Diagnostic> {
     Ok(Checked {
         target: c.file.map(|file| Target {
             file,
+            storage: c.storage,
             layout: c.layout,
             block: c.block,
             charset,

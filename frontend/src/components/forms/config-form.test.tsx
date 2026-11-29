@@ -40,7 +40,18 @@ const QUERY = {
 } as unknown as RJSFSchema;
 
 /** Suggestions the tests give the special editors. */
-const CONTEXT: ConfigFormContext = { fields: ["id", "name"], connections: ["warehouse"], tables: {} };
+const CONTEXT: ConfigFormContext = { fields: ["id", "name"], connections: ["warehouse"], storages: ["lake"], tables: {} };
+
+/** Shaped like `text_file_input`: a file and an optional storage. */
+const FILE = {
+  type: "object",
+  $defs: { StorageRef: { anyOf: [{ type: "string" }, { type: "object" }], "x-smeltd-widget": "storage" } },
+  properties: {
+    file: { type: "string" },
+    storage: { anyOf: [{ $ref: "#/$defs/StorageRef" }, { type: "null" }] },
+  },
+  required: ["file"],
+} as unknown as RJSFSchema;
 
 /** A form that keeps its value, like the canvas does, and reports each edit to `spy`. */
 function Harness({ schema, initial, spy }: { schema: RJSFSchema; initial: ConfigValue; spy: (v: ConfigValue) => void }) {
@@ -146,6 +157,23 @@ describe("ConfigForm", () => {
     render(<ConfigForm schema={QUERY} value={{ sql: "SELECT 1", connection: { host: "db" } }} context={CONTEXT} onChange={() => {}} />);
     await openAdvanced();
     expect(screen.getByText(/Inline connection, written in the file/)).toBeInTheDocument();
+  });
+
+  it("edits a storage by name with the project's storages suggested", async () => {
+    const spy = vi.fn();
+    const { container } = render(<Harness schema={FILE} initial={{ file: "s3://b/x.csv" }} spy={spy} />);
+    await openAdvanced();
+    await userEvent.type(screen.getByRole("combobox", { name: /storage/ }), "lake");
+    expect(spy).toHaveBeenLastCalledWith({ file: "s3://b/x.csv", storage: "lake" });
+    const options = [...container.querySelectorAll("datalist option")].map((o) => o.getAttribute("value"));
+    expect(options).toContain("lake");
+    expect(options).not.toContain("warehouse");
+  });
+
+  it("describes an inline storage instead of editing it", async () => {
+    render(<ConfigForm schema={FILE} value={{ file: "x", storage: { type: "s3" } }} context={CONTEXT} onChange={() => {}} />);
+    await openAdvanced();
+    expect(screen.getByText(/Inline storage, written in the file/)).toBeInTheDocument();
   });
 
   it("edits a query in the code editor", async () => {

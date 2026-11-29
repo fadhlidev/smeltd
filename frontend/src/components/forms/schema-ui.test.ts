@@ -64,6 +64,15 @@ describe("uiSchemaFor", () => {
     });
   });
 
+  it("maps a storage to the field that replaces its choice", () => {
+    const schema = {
+      $defs: { StorageRef: { anyOf: [{ type: "string" }, { type: "object" }], "x-smeltd-widget": "storage" } },
+      properties: { storage: { anyOf: [{ $ref: "#/$defs/StorageRef" }, { type: "null" }] } },
+    } as unknown as RJSFSchema;
+    const field = { "ui:field": "storage", "ui:fieldReplacesAnyOrOneOf": true };
+    expect(uiSchemaFor(schema)).toEqual({ storage: field, "ui:definitions": { "#/$defs/StorageRef": field } });
+  });
+
   it("gives each hinted definition its own entry, used wherever it is referenced", () => {
     expect(uiSchemaFor(SORT)).toEqual({ "ui:definitions": { "#/$defs/SortKey": { name: { "ui:widget": "field" } } } });
   });
@@ -92,7 +101,7 @@ describe("uiSchemaFor", () => {
         const ui = uiSchemaFor({ type: "object", properties } as unknown as RJSFSchema);
         for (const [k, h] of Object.entries(hints)) {
           if (!h) expect(ui[k]).toBeUndefined();
-          else if (h === "connection") expect(ui[k]["ui:field"]).toBe("connection");
+          else if (h === "connection" || h === "storage") expect(ui[k]["ui:field"]).toBe(h);
           else expect(ui[k]).toEqual({ "ui:widget": h });
         }
       }),

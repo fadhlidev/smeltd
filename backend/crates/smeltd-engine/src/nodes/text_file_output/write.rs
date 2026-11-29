@@ -86,13 +86,13 @@ impl Node for Writer {
     fn run(self: Box<Self>, mut io: NodeIo) -> NodeFuture {
         Box::pin(async move {
             let c = &self.config;
-            let path = io.vars.locate(&c.file)?;
+            let place = io.vars.place(&c.file, c.storage.as_ref())?;
             let options = WriteOptions {
                 charset: c.charset,
                 gzip: c.gzip,
                 append: c.append,
             };
-            let (mut sink, fresh) = file_write::create(&c.file, &path, options).await?;
+            let (mut sink, fresh) = file_write::create(&c.file, &place, options).await?;
             let mut header = c.header && fresh;
             let mut plans: PlanCache<Plan> = PlanCache::default();
             let mut buf = Vec::with_capacity(64 * 1024);

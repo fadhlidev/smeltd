@@ -2714,6 +2714,22 @@
         ],
         "type": "string"
       },
+      "StorageList": {
+        "description": "Answer of `GET /storages`.",
+        "properties": {
+          "storages": {
+            "description": "Storage names, sorted.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "storages"
+        ],
+        "type": "object"
+      },
       "Summary": {
         "description": "A run as listed: where it is and how long it took. Also read back from\nthe run history.",
         "properties": {
@@ -5592,6 +5608,26 @@
         ]
       }
     },
+    "/api/v1/storages": {
+      "get": {
+        "operationId": "list_storages",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageList"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`GET /storages`: names of the storages, sorted.",
+        "tags": [
+          "storages"
+        ]
+      }
+    },
     "/api/v1/tasks": {
       "get": {
         "operationId": "list_tasks",
@@ -5991,6 +6027,10 @@
     {
       "description": "Secret names (values are write-only).",
       "name": "secrets"
+    },
+    {
+      "description": "Logins for remote files.",
+      "name": "storages"
     },
     {
       "description": "Runs, previews and their live events.",

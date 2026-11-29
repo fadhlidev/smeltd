@@ -174,6 +174,7 @@ fn examples_are_formatted() {
         include_str!("../../../../examples/shop/csv_to_pg.pipeline.yaml"),
         include_str!("../../../../examples/shop/pg_to_excel.pipeline.yaml"),
         include_str!("../../../../examples/shop/nightly.workflow.yaml"),
+        include_str!("../../../../examples/shop/orders_to_lake.pipeline.yaml"),
     ] {
         assert_eq!(ok(src), src);
     }

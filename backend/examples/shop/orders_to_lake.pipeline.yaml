@@ -1,0 +1,27 @@
+apiVersion: smeltd/v1
+kind: Pipeline
+name: orders_to_lake
+description: Archives the order CSV as it came in the S3 bucket
+tags: [example]
+params:
+  ORDERS_FILE: { type: string, default: data/orders.csv }
+nodes:
+  - id: read
+    type: csv_file_input
+    file: ${ORDERS_FILE}
+    header: true
+    fields:
+      - { name: id }
+      - { name: day }
+      - { name: customer }
+      - { name: qty }
+      - { name: price }
+  - id: archive
+    type: text_file_output
+    file: s3://smeltd/orders/orders.csv
+    storage: lake
+links:
+  - { from: read, to: archive }
+layout:
+  read: [80, 120]
+  archive: [300, 120]
