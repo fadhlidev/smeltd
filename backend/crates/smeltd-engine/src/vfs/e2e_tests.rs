@@ -1,6 +1,6 @@
 //! End-to-end runs against the RustFS (S3-compatible) test server: file
 //! nodes and tasks writing, appending, finding and reading remote files
-//! through a project's storage file.
+//! through a project's storage file, compressed ones included.
 
 use std::path::PathBuf;
 
@@ -105,6 +105,62 @@ async fn writes_finds_and_reads_s3_files() {
     assert_eq!(r.status, RunStatus::Succeeded, "{:?}", r.first_error());
     let r = run(&ctx, &check(&format!("[\"{base}/nope.csv\"]"))).await;
     assert_eq!(r.status, RunStatus::Failed);
+}
+
+/// Compressed files on S3: a `.gz` object and the files of a zip archive
+/// (read by ranges) come back as records, through a pattern inside it.
+#[tokio::test]
+async fn reads_compressed_s3_files() {
+    let (_dir, ctx) = project("s3-zip");
+    let (host, port) = rustfs();
+    let op = opendal::Operator::new(
+        opendal::services::S3::default()
+            .bucket("smeltd")
+            .endpoint(&format!("http://{host}:{port}"))
+            .region("us-east-1")
+            .access_key_id(RUSTFS_LOGIN.0)
+            .secret_access_key(RUSTFS_LOGIN.1),
+    )
+    .expect("operator");
+    let base = format!("zip-{}", std::process::id());
+    let zip = crate::nodes::file_read::tests::zip(&[
+        ("2026/jan.csv", b"1\n2\n"),
+        ("2026/feb.csv", b"3\n"),
+        ("notes.txt", b"9\n"),
+    ])
+    .await;
+    op.write(&format!("{base}/sales.zip"), zip)
+        .await
+        .expect("put zip");
+    op.write(
+        &format!("{base}/more.csv.gz"),
+        crate::nodes::file_read::tests::gz(b"4\n"),
+    )
+    .await
+    .expect("put gz");
+    let read = |file: &str| {
+        format!(
+            "apiVersion: smeltd/v1\nkind: Pipeline\nname: r\nnodes:\n\
+             - {{ id: in, type: text_file_input, file: \"s3://smeltd/{base}/{file}\", storage: lake, \
+                  header: false, fields: [{{ name: k, type: integer }}] }}\n\
+             - {{ id: end, type: dummy }}\n\
+             links: [{{ from: in, to: end }}]\n"
+        )
+    };
+    for (file, want) in [
+        ("sales.zip!2026/*.csv", 3),
+        ("sales.zip", 4),
+        ("more.csv.gz", 1),
+    ] {
+        let r = run(&ctx, &read(file)).await;
+        assert_eq!(
+            r.status,
+            RunStatus::Succeeded,
+            "{file}: {:?}",
+            r.first_error()
+        );
+        assert_eq!(r.steps[0].records_out, want, "{file}");
+    }
 }
 
 /// A storage file the project doesn't have fails the run naming it.

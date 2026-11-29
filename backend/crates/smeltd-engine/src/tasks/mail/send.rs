@@ -147,7 +147,7 @@ impl Prepared {
         } else {
             let mut parts = MultiPart::mixed().singlepart(text);
             for (file, place) in files {
-                let bytes = super::super::read_bytes(file, place).await?;
+                let bytes = super::super::read_bytes(file, place, true).await?;
                 let name = place.name().map_or_else(|| file.clone(), str::to_owned);
                 let kind = ContentType::parse("application/octet-stream").expect("valid type");
                 parts = parts.singlepart(Attachment::new(name).body(bytes, kind));

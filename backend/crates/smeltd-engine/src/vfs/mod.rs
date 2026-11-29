@@ -12,6 +12,11 @@
 //! by the run like a connection file; without one, the environment's
 //! default login (AWS or Google variables and instance roles) is used.
 //! Local names keep their plain-file fast path.
+//!
+//! Compressed files read transparently: a name ending in `.gz` is
+//! decompressed as it is read, a `.zip` archive stands for the files in
+//! it, and `orders.zip!2026/jan.csv` (or `orders.zip!*.csv`) picks files
+//! inside one. Files inside archives can only be read.
 
 mod remote;
 pub mod storage;
@@ -53,6 +58,47 @@ fn credential_path(m: &mut serde_json::Map<String, Value>, project: &Path) {
     }
 }
 
+/// What separates a zip archive from the file inside it:
+/// `orders.zip!jan.csv`.
+const ENTRY_MARK: &str = ".zip!";
+
+/// `file` split into the archive and the file inside it, when it names one
+/// (`a.zip!b.csv` gives `a.zip` and `b.csv`); else `file` and `None`. The
+/// mark is found whatever the case of `.zip`.
+pub(crate) fn split_entry(file: &str) -> (&str, Option<&str>) {
+    // Lowercasing ASCII keeps byte offsets, so `i` indexes `file` too.
+    match file.to_ascii_lowercase().find(ENTRY_MARK) {
+        Some(i) => {
+            let cut = i + ENTRY_MARK.len() - 1;
+            (&file[..cut], Some(&file[cut + 1..]))
+        }
+        None => (file, None),
+    }
+}
+
+/// Checks the part of `file` after `!`: a relative name inside the archive.
+///
+/// # Errors
+/// An empty name, a leading `/`, or `.`/`..` parts.
+fn check_entry(file: &str, entry: &str) -> Result<(), Diagnostic> {
+    let bad = |why: &str| {
+        Err(
+            Diagnostic::error(format!("\"{file}\" isn't a usable file name: {why}"))
+                .with_detail(format!("zip entry \"{entry}\"")),
+        )
+    };
+    if entry.is_empty() {
+        return bad("give the file inside the archive after \"!\".");
+    }
+    if entry.starts_with('/') {
+        return bad("names inside an archive don't start with \"/\".");
+    }
+    if entry.split('/').any(|p| p == "." || p == "..") {
+        return bad("\".\" and \"..\" can't be used inside an archive.");
+    }
+    Ok(())
+}
+
 /// A file to read or write.
 #[derive(Debug, Clone)]
 pub(crate) enum Place {
@@ -65,6 +111,13 @@ pub(crate) enum Place {
         /// Login; `None` for the environment's default.
         storage: Option<Box<Storage>>,
     },
+    /// A file inside a zip archive. Read only.
+    Entry {
+        /// The archive (never itself an `Entry`).
+        archive: Box<Place>,
+        /// Name inside the archive, `/`-separated; may be a pattern.
+        entry: String,
+    },
 }
 
 impl Place {
@@ -73,6 +126,7 @@ impl Place {
         match self {
             Self::Local(p) => p.display().to_string(),
             Self::Remote { url, .. } => url.to_string(),
+            Self::Entry { archive, entry } => format!("{}!{entry}", archive.shown()),
         }
     }
 
@@ -81,6 +135,7 @@ impl Place {
         match self {
             Self::Local(p) => p.file_name().and_then(|n| n.to_str()),
             Self::Remote { url, .. } => Some(&url.name),
+            Self::Entry { entry, .. } => entry.rsplit('/').next(),
         }
     }
 
@@ -93,15 +148,31 @@ impl Place {
                 url: url.with_name(name),
                 storage: storage.clone(),
             },
+            Self::Entry { archive, entry } => Self::Entry {
+                archive: archive.clone(),
+                entry: match entry.rsplit_once('/') {
+                    Some((dir, _)) => format!("{dir}/{name}"),
+                    None => name.to_owned(),
+                },
+            },
         }
     }
 
     /// The place `shown` names: a remote name as it is (default login),
-    /// anything else as a local path. For file lists handed between tasks.
+    /// anything else as a local path; `a.zip!b` as a file inside an
+    /// archive. For file lists handed between tasks.
     pub(crate) fn from_shown(shown: &str) -> Self {
-        match url::parse(shown) {
+        let (outer, entry) = split_entry(shown);
+        let place = match url::parse(outer) {
             Ok(Some(url)) => Self::Remote { url, storage: None },
-            _ => Self::Local(PathBuf::from(shown)),
+            _ => Self::Local(PathBuf::from(outer)),
+        };
+        match entry {
+            Some(entry) => Self::Entry {
+                archive: Box::new(place),
+                entry: entry.to_owned(),
+            },
+            None => place,
         }
     }
 }
@@ -112,22 +183,46 @@ impl Place {
 /// # Errors
 /// A badly formed remote name, at `at`.
 pub(crate) fn check_name(file: &str, at: KeyPath) -> Result<(), Diagnostic> {
-    url::parse(file).map(drop).map_err(|d| d.at_path(at))
+    let (outer, entry) = split_entry(file);
+    if let Some(entry) = entry {
+        check_entry(file, entry).map_err(|d| d.at_path(at.clone()))?;
+    }
+    url::parse(outer).map(drop).map_err(|d| d.at_path(at))
 }
 
 impl RunVars {
     /// Where `file` (with the step's `storage`) is: a remote name with its
-    /// login, else a local path found like [`RunVars::locate`].
+    /// login, else a local path found like [`RunVars::locate`]; with
+    /// `.zip!`, a file inside that archive.
     ///
     /// # Errors
-    /// A bad remote name, a storage that wasn't read (no project), a
-    /// storage given for a local name, or a relative local name without a
-    /// base folder.
+    /// A bad remote or entry name, a storage that wasn't read (no
+    /// project), a storage given for a local name, or a relative local
+    /// name without a base folder.
     pub(crate) fn place(
         &self,
         file: &str,
         storage: Option<&StorageRef>,
     ) -> Result<Place, Diagnostic> {
+        let (outer, entry) = split_entry(file);
+        let place = self.plain_place(outer, storage)?;
+        match entry {
+            None => Ok(place),
+            Some(entry) => {
+                check_entry(file, entry)?;
+                Ok(Place::Entry {
+                    archive: Box::new(place),
+                    entry: entry.to_owned(),
+                })
+            }
+        }
+    }
+
+    /// [`RunVars::place`] for a name without an archive entry.
+    ///
+    /// # Errors
+    /// As [`RunVars::place`].
+    fn plain_place(&self, file: &str, storage: Option<&StorageRef>) -> Result<Place, Diagnostic> {
         let at = KeyPath::root().key(KEY);
         match url::parse(file)? {
             Some(url) => {
@@ -181,7 +276,7 @@ mod tests {
     fn local(p: &Place) -> Option<&Path> {
         match p {
             Place::Local(p) => Some(p),
-            Place::Remote { .. } => None,
+            Place::Remote { .. } | Place::Entry { .. } => None,
         }
     }
 
@@ -245,5 +340,67 @@ mod tests {
         m.insert("credential_path".into(), json!("/abs.json"));
         credential_path(&mut m, Path::new("/p"));
         assert_eq!(m["credential_path"], json!("/abs.json"));
+    }
+
+    /// Archive entries split off at `.zip!`, whatever the case.
+    #[test]
+    fn splits_entries() {
+        assert_eq!(split_entry("a.zip!b/c.csv"), ("a.zip", Some("b/c.csv")));
+        assert_eq!(split_entry("A.ZIP!x"), ("A.ZIP", Some("x")));
+        assert_eq!(split_entry("a.zip!"), ("a.zip", Some("")));
+        assert_eq!(split_entry("a.zip"), ("a.zip", None));
+        assert_eq!(split_entry("a!b.csv"), ("a!b.csv", None));
+    }
+
+    /// Entries become places inside their archive, local or remote.
+    #[test]
+    fn places_entries() {
+        let v = vars();
+        let p = v.place("in/a.zip!d/*.csv", None).expect("entry");
+        assert_eq!(p.shown(), "/w/in/a.zip!d/*.csv");
+        assert_eq!(p.name(), Some("*.csv"));
+        assert_eq!(local(outer(&p)), Some(Path::new("/w/in/a.zip")));
+        assert_eq!(p.with_name("x.csv").shown(), "/w/in/a.zip!d/x.csv");
+        let flat = v.place("a.zip!x", None).expect("entry");
+        assert_eq!(flat.with_name("y").shown(), "/w/a.zip!y");
+        let s = resolved(json!({"type": "s3"}));
+        let r = v.place("s3://b/a.zip!x.csv", Some(&s)).expect("remote");
+        assert!(matches!(
+            outer(&r),
+            Place::Remote {
+                storage: Some(_),
+                ..
+            }
+        ));
+        assert_eq!(outer(outer(&r)).shown(), "s3://b/a.zip");
+        let back = Place::from_shown("s3://b/a.zip!x.csv");
+        assert_eq!(back.shown(), "s3://b/a.zip!x.csv");
+        assert!(matches!(back, Place::Entry { .. }));
+    }
+
+    /// Entry names must be relative and plain.
+    #[test]
+    fn refuses_bad_entries() {
+        let v = vars();
+        for (f, why) in [
+            ("a.zip!", "after \"!\""),
+            ("a.zip!/x", "don't start"),
+            ("a.zip!d/../x", "can't be used inside"),
+        ] {
+            let d = v.place(f, None).expect_err(f);
+            assert!(d.summary.contains(why), "{f}: {}", d.summary);
+            let d = check_name(f, KeyPath::root().key("file")).expect_err(f);
+            assert_eq!(d.location.path, Some(KeyPath::root().key("file")));
+        }
+        assert!(check_name("s3://b/a.zip!x.csv", KeyPath::root()).is_ok());
+        assert!(check_name("s3://a.zip!x.csv", KeyPath::root()).is_err());
+    }
+
+    /// The archive of `p`, or `p` when it is no entry.
+    fn outer(p: &Place) -> &Place {
+        match p {
+            Place::Entry { archive, .. } => archive,
+            other => other,
+        }
     }
 }

@@ -47,7 +47,8 @@ pub struct CsvFileInput;
 #[serde(deny_unknown_fields)]
 pub struct CsvFileInputConfig {
     /// File to read. Relative names start at the definition's folder, else
-    /// the project folder.
+    /// the project folder. `in/a.zip!orders.csv` reads a file inside a zip
+    /// archive, and `.gz` files are decompressed as they are read.
     pub file: String,
     /// Login for remote files (`s3://`, `gs://`, `azblob://`, `ftp://`,
     /// `http://`): the name of a file in the project's `storages/` folder.

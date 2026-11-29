@@ -182,7 +182,7 @@ impl Node for Reader {
         Box::pin(async move {
             let c = &self.config;
             let place = io.vars.place(&c.file, c.storage.as_ref())?;
-            for p in file_read::find(&c.file, &place).await? {
+            for p in file_read::find_files(&c.file, &place).await? {
                 if !self.read_file(&p, &mut io).await? {
                     break;
                 }

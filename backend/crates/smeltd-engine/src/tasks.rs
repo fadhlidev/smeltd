@@ -115,12 +115,22 @@ const READ_CHUNK: usize = 64 * 1024;
 
 /// The whole content of `place` (`file` is the name as written), read
 /// through the same storage layer as the file nodes. For small files
-/// tasks need whole: scripts, mail attachments.
+/// tasks need whole: scripts, mail attachments. `.gz` files are
+/// decompressed unless `raw`.
 ///
 /// # Errors
-/// The file is missing, a folder, or unreadable.
-async fn read_bytes(file: &str, place: &crate::vfs::Place) -> Result<Vec<u8>, Diagnostic> {
-    let mut chunks = crate::nodes::file_read::open(file, place, READ_CHUNK).await?;
+/// The file is missing, a folder, unreadable, or broken compressed data.
+async fn read_bytes(
+    file: &str,
+    place: &crate::vfs::Place,
+    raw: bool,
+) -> Result<Vec<u8>, Diagnostic> {
+    use crate::nodes::file_read;
+    let mut chunks = if raw {
+        file_read::open_raw(file, place, READ_CHUNK).await?
+    } else {
+        file_read::open(file, place, READ_CHUNK).await?
+    };
     let mut bytes = Vec::new();
     while let Some(b) = chunks.next().await? {
         bytes.extend_from_slice(&b.to_bytes());

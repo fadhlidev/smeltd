@@ -126,7 +126,9 @@ impl Reader {
     async fn read_file(&self, place: &Place, io: &mut NodeIo) -> Result<bool, Diagnostic> {
         let shown = place.shown();
         let mut chunks = file_read::open(&shown, place, self.chunk).await?;
-        let mut unpack = Unpack::new(shown.clone(), self.config.encoding, self.config.gzip);
+        // A `.gz` name is already decompressed by `open`.
+        let gzip = self.config.gzip && !file_read::is_gzip(place);
+        let mut unpack = Unpack::new(shown.clone(), self.config.encoding, gzip);
         let mut parser = self.parser();
         let origin = self.typing.origin(shown);
         let mut batches = Vec::new();
@@ -155,7 +157,7 @@ impl Node for Reader {
         Box::pin(async move {
             let file = &self.config.file;
             let place = io.vars.place(file, self.config.storage.as_ref())?;
-            for p in file_read::find(file, &place).await? {
+            for p in file_read::find_files(file, &place).await? {
                 if !self.read_file(&p, &mut io).await? {
                     break;
                 }

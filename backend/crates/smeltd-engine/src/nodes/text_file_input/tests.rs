@@ -144,6 +144,46 @@ async fn gzip_files() {
     assert_eq!(col(&out[0], 0), ["1", "2"]);
 }
 
+/// A `.gz` name is decompressed without `compression`, and only once with
+/// it; files in a zip archive are read in turn, `file_name_field` naming
+/// each one inside its archive.
+#[tokio::test]
+async fn compressed_files_by_name() {
+    let p = file("gz-name", "a.csv.gz", &gzip(b"a\n1\n2\n"));
+    for extra in [json!("none"), json!("gzip")] {
+        let out =
+            run(json!({ "file": text(&p), "compression": extra, "fields": [{ "name": "a" }] }))
+                .await
+                .expect("runs");
+        assert_eq!(col(&out[0], 0), ["1", "2"], "{extra}");
+    }
+    let body = crate::nodes::file_read::tests::zip(&[
+        ("x.csv", b"a\n1\n"),
+        ("y.csv.gz", &gzip(b"a\n2\n")),
+    ])
+    .await;
+    let z = file("zip-in", "in.zip", &body);
+    let out =
+        run(json!({ "file": text(&z), "file_name_field": "src", "fields": [{ "name": "a" }] }))
+            .await
+            .expect("runs");
+    let rows: Vec<String> = out.iter().flat_map(|b| col(b, 0)).collect();
+    let srcs: Vec<String> = out.iter().flat_map(|b| col(b, 1)).collect();
+    assert_eq!(rows, ["1", "2"]);
+    assert_eq!(
+        srcs,
+        [
+            format!("{}!x.csv", text(&z)),
+            format!("{}!y.csv.gz", text(&z))
+        ]
+    );
+    let one = format!("{}!y.csv.gz", text(&z));
+    let out = run(json!({ "file": one, "fields": [{ "name": "a" }] }))
+        .await
+        .expect("runs");
+    assert_eq!(col(&out[0], 0), ["2"]);
+}
+
 /// Splitting the file anywhere (inside multi-byte characters, gzip
 /// blocks, records) gives the same records.
 #[tokio::test]

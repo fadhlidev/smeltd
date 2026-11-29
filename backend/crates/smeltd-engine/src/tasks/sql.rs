@@ -152,7 +152,7 @@ impl Task for Arc<Running> {
 /// # Errors
 /// The file is missing, unreadable or not UTF-8.
 async fn read(file: &str, cx: &TaskContext) -> Result<String, Diagnostic> {
-    let bytes = super::read_bytes(file, &cx.vars.place(file, None)?).await?;
+    let bytes = super::read_bytes(file, &cx.vars.place(file, None)?, false).await?;
     String::from_utf8(bytes).map_err(|e| {
         Diagnostic::error(format!("The SQL file \"{file}\" isn't UTF-8 text."))
             .with_detail(e.to_string())

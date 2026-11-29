@@ -72,7 +72,7 @@ impl Node for FileReader {
     fn run(self: Box<Self>, mut io: NodeIo) -> NodeFuture {
         Box::pin(async move {
             let place = io.vars.place(&self.file, self.storage.as_ref())?;
-            for p in file_read::find(&self.file, &place).await? {
+            for p in file_read::find_files(&self.file, &place).await? {
                 if !self.read_file(&p, &mut io).await? {
                     break;
                 }

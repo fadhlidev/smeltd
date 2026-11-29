@@ -110,6 +110,11 @@ opendal = { version = "0.59.5", default-features = false, features = ["services-
 encoding_rs = "0.8.44"
 flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
 globset = { version = "0.4.21", default-features = false }
+# Entries of zip archives read in place (seeking, not unpacked to disk);
+# deflate and stored entries.
+async_zip = { version = "0.0.19", default-features = false, features = ["deflate"] }
+# Gzip files (`*.gz`) decompressed as they are read; multi-member too.
+async-compression = { version = "0.4.54", default-features = false, features = ["futures-io", "gzip"] }
 # JSONPath (RFC 9535) queries pulling records out of JSON documents.
 serde_json_path = "0.7.2"
 # Spreadsheet-style number masks (`#,##0.00`) for writing numbers as text.
@@ -135,7 +140,7 @@ pgpq = "0.12.0"
 # Byte buffers pgpq encodes into.
 bytes = "1.12"
 # `try_next` over the row stream sqlx returns.
-futures-util = { version = "0.3.34", default-features = false }
+futures-util = { version = "0.3.34", default-features = false, features = ["std", "io"] }
 # Baseline for the CSV end-to-end bench only (`examples/csv_baseline.rs`);
 # arrow-csv already builds on these.
 csv = "1.4"

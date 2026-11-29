@@ -123,6 +123,12 @@ pub(crate) async fn create(
             }
             (op, url.name.clone(), None)
         }
+        Place::Entry { .. } => {
+            return Err(Diagnostic::error(format!(
+                "Can't write \"{file}\": files inside a zip archive can only be read."
+            ))
+            .with_detail(place.shown()));
+        }
     };
     let fresh = !options.append
         || match op.stat(&name).await {

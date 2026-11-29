@@ -69,6 +69,8 @@ pub struct JsonInputConfig {
     /// File to read, or a pattern such as `in/*.json` for every matching
     /// file of a folder. Relative names start at the definition's folder,
     /// else the project folder. Set this or `source_field`.
+    /// A `.zip` archive stands for the files in it, `in/a.zip!*.json` picks
+    /// files inside one, and `.gz` files are decompressed as they are read.
     #[serde(default)]
     pub file: Option<String>,
     /// Login for remote files (`s3://`, `gs://`, `azblob://`, `ftp://`,

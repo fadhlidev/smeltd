@@ -1,6 +1,7 @@
 //! Machinery shared by the nodes that read records from files: finding and
 //! opening files, reading them in chunks, and typing text values.
 
+mod archive;
 mod source;
 #[cfg(test)]
 pub(crate) mod tests;
@@ -11,7 +12,9 @@ use smeltd_core::{Diagnostic, KeyPath};
 
 #[cfg(test)]
 pub(crate) use source::io_problem;
-pub(crate) use source::{check_is_file, check_pattern, exists, find, open};
+pub(crate) use source::{
+    check_is_file, check_pattern, exists, find, find_files, is_gzip, open, open_raw,
+};
 pub(crate) use typing::{Origin, TextField, Typing, arrow_problem, check_fields, keep_mask};
 
 /// Read size used by file nodes: large enough that per-read overhead

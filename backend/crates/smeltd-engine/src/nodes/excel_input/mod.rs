@@ -57,6 +57,8 @@ pub struct ExcelInputConfig {
     /// Workbook to read, or a pattern such as `in/*.xlsx` for every
     /// matching file of a folder. Relative names start at the definition's
     /// folder, else the project folder.
+    /// A `.zip` archive stands for the files in it, `in/a.zip!*.xlsx` picks
+    /// files inside one, and `.gz` files are decompressed as they are read.
     pub file: String,
     /// Login for remote files (`s3://`, `gs://`, `azblob://`, `ftp://`,
     /// `http://`): the name of a file in the project's `storages/` folder.
