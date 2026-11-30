@@ -1,6 +1,7 @@
 //! Tests of `database_lookup` through a `connection` on databases other
 //! than PostgreSQL: runs against a real SQLite file here, and the same
-//! lookups against MySQL, MariaDB, SQL Server and ClickHouse.
+//! lookups against MySQL, MariaDB, SQL Server, ClickHouse and Snowflake
+//! (fakesnow).
 
 use std::sync::Arc;
 
@@ -13,7 +14,9 @@ use smeltd_core::Diagnostic;
 use super::DatabaseLookup;
 use crate::nodes::postgres::testdb;
 use crate::nodes::testing::{collect, config};
-use crate::nodes::testservers::{LiteFile, Server, clickhouse, mariadb, mysql, setup, sqlserver};
+use crate::nodes::testservers::{
+    LiteFile, Server, clickhouse, mariadb, mysql, setup, snowflake, sqlserver,
+};
 use crate::registry::NodeSpec;
 
 /// Records with integer `id` and text `region`.
@@ -252,6 +255,28 @@ async fn looks_up_in_clickhouse() {
         clickhouse(),
         "SELECT toString(count()) FROM system.tables
          WHERE database = currentDatabase() AND name LIKE 'smeltd\\_%'",
+    )
+    .await;
+    assert_eq!(left, ["0"]);
+}
+
+/// Every lookup on Snowflake, twice: the key table of a run doesn't stay
+/// behind.
+#[tokio::test]
+async fn looks_up_in_snowflake() {
+    for _ in 0..2 {
+        every_lookup(
+            snowflake(),
+            "e2e_lk_people",
+            r#"DROP TABLE IF EXISTS "e2e_lk_people"; CREATE TABLE "e2e_lk_people"
+             ("id" NUMBER(38, 0), "region" TEXT, "name" TEXT, "score" NUMBER(6, 2))"#,
+        )
+        .await;
+    }
+    let left = crate::nodes::testservers::texts(
+        snowflake(),
+        "SELECT count(*)::text FROM information_schema.tables
+         WHERE table_schema = current_schema() AND table_name ILIKE 'smeltd\\_keys%'",
     )
     .await;
     assert_eq!(left, ["0"]);

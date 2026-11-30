@@ -1,5 +1,5 @@
 //! `table_input`: reads the records a SQL query returns from a database:
-//! PostgreSQL, MySQL, MariaDB, SQLite or SQL Server.
+//! PostgreSQL, MySQL, MariaDB, SQLite, SQL Server, ClickHouse or Snowflake.
 //!
 //! ```yaml
 //! - id: orders
@@ -50,6 +50,7 @@ mod mssql;
 mod read;
 #[cfg(test)]
 mod server_tests;
+mod snowflake;
 mod sqlx_read;
 #[cfg(test)]
 mod tests;
@@ -69,6 +70,7 @@ use read::Reader;
 pub(crate) use batch::Sink;
 pub(crate) use clickhouse::read as read_clickhouse;
 pub(crate) use mssql::read as read_sqlserver;
+pub(crate) use snowflake::read as read_snowflake;
 pub(crate) use sqlx_read::{mysql as read_mysql, sqlite as read_sqlite};
 
 /// Node type marker.

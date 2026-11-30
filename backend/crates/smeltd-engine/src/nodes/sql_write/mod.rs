@@ -1,7 +1,7 @@
 //! Writing records to databases other than PostgreSQL (MySQL, MariaDB,
-//! SQLite, SQL Server, ClickHouse): one open transaction (none on
-//! ClickHouse), the columns of a table, and batches bound as statement
-//! parameters (sent as Arrow to ClickHouse).
+//! SQLite, SQL Server, ClickHouse, Snowflake): one open transaction (none
+//! on ClickHouse and Snowflake), the columns of a table, and batches bound
+//! as statement parameters (sent as Arrow to ClickHouse).
 //!
 //! PostgreSQL writes go through its binary copy instead (see `postgres`).
 
@@ -17,6 +17,7 @@ mod keyed;
 mod keyed_server_tests;
 #[cfg(test)]
 mod keyed_tests;
+mod snowflake;
 #[cfg(test)]
 mod tests;
 
@@ -53,7 +54,7 @@ pub(crate) fn column_type(
 /// delete every row instead.
 pub(crate) fn empty_sql(dialect: Dialect, table: &str) -> String {
     match dialect {
-        Dialect::Sqlserver | Dialect::Postgres | Dialect::Clickhouse => {
+        Dialect::Sqlserver | Dialect::Postgres | Dialect::Clickhouse | Dialect::Snowflake => {
             format!("TRUNCATE TABLE {table}")
         }
         Dialect::Mysql | Dialect::Sqlite => format!("DELETE FROM {table}"),

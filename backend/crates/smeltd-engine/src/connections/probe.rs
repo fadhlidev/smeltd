@@ -6,9 +6,9 @@ use futures_util::TryStreamExt as _;
 use smeltd_core::{Diagnostic, ValueType};
 use sqlx::AssertSqlSafe;
 
-use super::clickhouse;
 use super::database::{Database, Pool};
 use super::sqlserver::SqlServerClient;
+use super::{clickhouse, snowflake};
 use crate::dialect::Dialect;
 
 /// One column of a table, as the database describes it.
@@ -58,6 +58,13 @@ pub(super) fn columns_sql(dialect: Dialect) -> &'static str {
             "SELECT database, table, name, type FROM system.columns \
              WHERE database = currentDatabase() ORDER BY table, position"
         }
+        Dialect::Snowflake => {
+            "SELECT table_schema, table_name, column_name, data_type || \
+                    iff(numeric_scale IS NULL, '', \
+                        '(' || numeric_precision || ',' || numeric_scale || ')') \
+             FROM information_schema.columns WHERE table_schema = current_schema() \
+             ORDER BY table_name, ordinal_position"
+        }
     }
 }
 
@@ -69,6 +76,7 @@ pub(super) fn version_sql(dialect: Dialect) -> &'static str {
         Dialect::Sqlite => "SELECT sqlite_version()",
         Dialect::Sqlserver => "SELECT CAST(@@VERSION AS NVARCHAR(4000))",
         Dialect::Clickhouse => "SELECT version()",
+        Dialect::Snowflake => "SELECT current_version()",
     }
 }
 
@@ -188,6 +196,9 @@ impl Database {
             Pool::Clickhouse(c) => clickhouse::text_rows(c, sql.0, &[], width)
                 .await
                 .map_err(|e| clickhouse_failed(&e, connect, failed)),
+            Pool::Snowflake(c) => snowflake::text_rows(c, sql.0, &[], width)
+                .await
+                .map_err(|e| snowflake_failed(&e, connect, failed)),
         }
     }
 }
@@ -200,6 +211,20 @@ pub(crate) fn clickhouse_failed(
     failed: impl Fn(&dyn std::fmt::Display) -> Diagnostic,
 ) -> Diagnostic {
     if clickhouse::unreachable(e) {
+        connect(e)
+    } else {
+        failed(e)
+    }
+}
+
+/// `connect` for a Snowflake account that couldn't be reached, `failed`
+/// for the rest.
+pub(crate) fn snowflake_failed(
+    e: &snowflake::Error,
+    connect: impl Fn(&dyn std::fmt::Display) -> Diagnostic,
+    failed: impl Fn(&dyn std::fmt::Display) -> Diagnostic,
+) -> Diagnostic {
+    if snowflake::unreachable(e) {
         connect(e)
     } else {
         failed(e)

@@ -38,6 +38,14 @@ impl Connection {
                 push("port", "\"port\" can't be 0.".to_owned());
             }
         }
+        if self.driver == Driver::Snowflake && blank(&self.password) {
+            push(
+                "password",
+                "A snowflake connection needs \"password\": the user's private key (PEM) or \
+                 an access token, given as ${secret:NAME}."
+                    .to_owned(),
+            );
+        }
         if self.database.trim().is_empty() {
             let what = if self.driver == Driver::Sqlite {
                 "the database file"
@@ -121,6 +129,7 @@ mod tests {
             Driver::Sqlite,
             Driver::Sqlserver,
             Driver::Clickhouse,
+            Driver::Snowflake,
         ]
         .map(Driver::default_port)
         .into();
@@ -132,9 +141,11 @@ mod tests {
                 Some(3306),
                 None,
                 Some(1433),
-                Some(8123)
+                Some(8123),
+                Some(443)
             ]
         );
+        assert_eq!(Driver::Snowflake.name(), "snowflake");
         let c = conn(
             json!({ "type": "sqlserver", "host": "h", "port": 14330, "database": "d", "user": "u" }),
         );
@@ -174,6 +185,17 @@ mod tests {
         assert_eq!(
             p[0].message,
             "\"pool.min\" (3) can't be more than \"pool.max\" (1)."
+        );
+        assert_eq!(
+            keys(json!({ "type": "snowflake", "host": "h", "database": "d", "user": "u" })),
+            ["password"]
+        );
+        assert!(
+            keys(
+                json!({ "type": "snowflake", "host": "h", "database": "d", "user": "u",
+                "password": "k" })
+            )
+            .is_empty()
         );
         let p = conn(json!({ "type": "sqlite", "database": "" })).problems();
         assert!(p[0].message.contains("the database file"));

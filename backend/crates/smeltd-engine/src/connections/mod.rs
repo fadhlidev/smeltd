@@ -5,7 +5,7 @@
 //! ```yaml
 //! # connections/shop.yaml
 //! type: postgres            # postgres, mysql, mariadb, sqlite, sqlserver,
-//!                           # clickhouse
+//!                           # clickhouse, snowflake
 //! host: db.internal
 //! port: 5432                # default per type
 //! database: shop            # for sqlite: the database file
@@ -39,6 +39,7 @@ mod probe;
 mod probe_tests;
 pub(crate) mod resolve;
 mod script;
+pub(crate) mod snowflake;
 mod sqlserver;
 mod written;
 

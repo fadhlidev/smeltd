@@ -32,6 +32,7 @@ async fn opens_lazily() {
         (Driver::Mariadb, Dialect::Mysql, "localhost:3306"),
         (Driver::Sqlserver, Dialect::Sqlserver, "localhost:1433"),
         (Driver::Clickhouse, Dialect::Clickhouse, "localhost:8123"),
+        (Driver::Snowflake, Dialect::Snowflake, "localhost:443"),
     ] {
         let db = Database::open(&conn(d, "shop")).expect("test value");
         assert_eq!(db.dialect, want);
@@ -59,6 +60,7 @@ async fn maps_every_sslmode() {
             Driver::Mysql,
             Driver::Sqlserver,
             Driver::Clickhouse,
+            Driver::Snowflake,
         ] {
             let mut c = conn(d, "shop");
             c.sslmode = mode;
@@ -81,12 +83,16 @@ async fn checks_options() {
     assert!(with(Driver::Sqlserver, "instance").is_ok());
     assert!(with(Driver::Sqlserver, "application_name").is_ok());
     assert!(with(Driver::Clickhouse, "max_execution_time").is_ok());
+    for k in ["account", "schema", "warehouse", "role"] {
+        assert!(with(Driver::Snowflake, k).is_ok(), "{k}");
+    }
     for (d, k) in [
         (Driver::Mysql, "bogus"),
         (Driver::Sqlserver, "bogus"),
         (Driver::Sqlite, "bad key;"),
         (Driver::Sqlite, ""),
         (Driver::Clickhouse, "a&b"),
+        (Driver::Snowflake, "bogus"),
     ] {
         let e = with(d, k).expect_err("should fail");
         assert!(e.summary.contains("isn't known"), "{}", e.summary);

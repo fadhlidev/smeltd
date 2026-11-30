@@ -34,7 +34,7 @@ pub(crate) const fn max_params(dialect: Dialect) -> usize {
     match dialect {
         Dialect::Sqlserver => 2099,
         Dialect::Sqlite => 32766,
-        Dialect::Mysql | Dialect::Postgres | Dialect::Clickhouse => 65535,
+        Dialect::Mysql | Dialect::Postgres | Dialect::Clickhouse | Dialect::Snowflake => 65535,
     }
 }
 
@@ -72,7 +72,7 @@ pub(crate) fn insert_sql(dialect: Dialect, table: &str, columns: &[String], rows
                 Dialect::Clickhouse => {
                     let _ = write!(sql, "{{p{n}:String}}");
                 }
-                Dialect::Mysql | Dialect::Sqlite => sql.push('?'),
+                Dialect::Mysql | Dialect::Sqlite | Dialect::Snowflake => sql.push('?'),
             }
         }
         sql.push(')');
@@ -215,6 +215,30 @@ impl Col<'_> {
     }
 }
 
+impl Col<'_> {
+    /// The value at `row` as the text a Snowflake binding takes, `None`
+    /// when null: as [`Col::text`], but timestamps in ISO form with their
+    /// offset (`2024-02-03T04:05:06.123456+00:00`) and bytes as hex.
+    ///
+    /// # Errors
+    /// A decimal, date or timestamp out of range.
+    pub(crate) fn snowflake_text(&self, row: usize) -> Result<Option<String>, String> {
+        Ok(match self {
+            Self::Timestamp(a) => match a.is_valid(row) {
+                true => Some(
+                    Self::timestamp(a, row)
+                        .ok_or_else(|| "the value is out of range".to_owned())?
+                        .format("%Y-%m-%dT%H:%M:%S%.6f+00:00")
+                        .to_string(),
+                ),
+                false => None,
+            },
+            Self::Bytes(a) => a.is_valid(row).then(|| hex::encode_upper(a.value(row))),
+            _ => self.text(row)?,
+        })
+    }
+}
+
 /// `value` at `scale` with a negative scale folded into the value: the
 /// value and a scale of 0 to 38. `None` when the value overflows.
 pub(crate) fn normal(value: i128, scale: i8) -> Option<(i128, u8)> {
@@ -299,6 +323,8 @@ pub(crate) struct InsertCache {
     /// The last ClickHouse insert: its target, columns and incoming
     /// types, its statement, and whether it needs `Time` types.
     pub clickhouse: Option<(ClickhouseKey, String, bool)>,
+    /// The last Snowflake insert.
+    pub snowflake: Option<super::snowflake::Insert>,
 }
 
 /// What a ClickHouse insert statement is made for: quoted target, column

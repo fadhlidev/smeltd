@@ -124,6 +124,38 @@ fn clickhouse_statements() {
     assert!(plain.apply(Action::Update(Missing::Ignore))[0].contains("joinGet('la_2'"));
 }
 
+/// Snowflake stages in transient tables, updates with `FROM` and deletes
+/// with `USING`.
+#[test]
+fn snowflake_statements() {
+    let cols = ["id".to_owned(), "name".to_owned()];
+    let stage = Table::new(None, "st_1");
+    let last = Table::new(None, "la_1");
+    let s = Statements::new(Dialect::Snowflake, "\"t\"", &cols, 1, &stage, &last);
+    let made = s.create_temps();
+    assert!(
+        made.iter()
+            .any(|m| m.starts_with("CREATE TRANSIENT TABLE \"st_1\" AS SELECT")),
+        "{made:?}"
+    );
+    assert!(
+        made.iter().any(|m| m.contains("CAST(0 AS NUMBER(38, 0))")),
+        "{made:?}"
+    );
+    let up = s.apply(Action::Upsert { update: true });
+    assert_eq!(
+        up[0],
+        "UPDATE \"t\" AS t SET \"name\" = s.\"name\" FROM \"la_1\" AS s WHERE t.\"id\" = s.\"id\""
+    );
+    assert!(up[1].starts_with("INSERT INTO \"t\" (\"id\", \"name\") SELECT s.\"id\""));
+    assert_eq!(
+        s.apply(Action::Delete(Missing::Ignore))[0],
+        "DELETE FROM \"t\" AS t USING \"la_1\" AS s WHERE t.\"id\" = s.\"id\""
+    );
+    let a = temp_name(Dialect::Snowflake, "x");
+    assert!(a.starts_with("x_") && a.len() == 34, "{a}");
+}
+
 /// Temporary names, emptying and literals per dialect.
 #[test]
 fn temp_helpers() {

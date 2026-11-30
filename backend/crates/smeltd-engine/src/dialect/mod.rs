@@ -6,7 +6,8 @@
 //! PostgreSQL, MySQL/MariaDB and SQLite statements are built with
 //! sea-query; it has no SQL Server or ClickHouse backend, so those
 //! dialects are written here (`MERGE`, `[name]` quoting, `OFFSET ...
-//! FETCH`; `ENGINE = MergeTree`).
+//! FETCH`; `ENGINE = MergeTree`). Snowflake quotes and creates tables as
+//! PostgreSQL does, and upserts with `MERGE`.
 
 #[cfg(test)]
 mod tests;
@@ -33,6 +34,8 @@ pub enum Dialect {
     Sqlserver,
     /// ClickHouse.
     Clickhouse,
+    /// Snowflake.
+    Snowflake,
 }
 
 impl From<Driver> for Dialect {
@@ -44,6 +47,7 @@ impl From<Driver> for Dialect {
             Driver::Sqlite => Self::Sqlite,
             Driver::Sqlserver => Self::Sqlserver,
             Driver::Clickhouse => Self::Clickhouse,
+            Driver::Snowflake => Self::Snowflake,
         }
     }
 }
@@ -61,14 +65,16 @@ pub struct ColumnSpec<'a> {
 
 impl Dialect {
     /// `name` as a quoted identifier, kept exactly as written: `"a"` for
-    /// PostgreSQL and SQLite, `` `a` `` for MySQL and ClickHouse, `[a]` for
-    /// SQL Server,
-    /// with the closing quote doubled inside.
+    /// PostgreSQL, SQLite and Snowflake, `` `a` `` for MySQL and
+    /// ClickHouse, `[a]` for SQL Server, with the closing quote doubled
+    /// inside.
     pub fn quote(self, name: &str) -> String {
         let iden = Alias::new(name).into_iden();
         let mut out = String::with_capacity(name.len() + 2);
         match self {
-            Self::Postgres => PostgresQueryBuilder.prepare_iden(&iden, &mut out),
+            Self::Postgres | Self::Snowflake => {
+                PostgresQueryBuilder.prepare_iden(&iden, &mut out);
+            }
             Self::Mysql | Self::Clickhouse => MysqlQueryBuilder.prepare_iden(&iden, &mut out),
             Self::Sqlite => SqliteQueryBuilder.prepare_iden(&iden, &mut out),
             Self::Sqlserver => {
@@ -96,7 +102,7 @@ impl Dialect {
             Self::Postgres => format!("${n}"),
             Self::Sqlserver => format!("@P{n}"),
             Self::Clickhouse => format!("{{p{n}:String}}"),
-            Self::Mysql | Self::Sqlite => "?".to_owned(),
+            Self::Mysql | Self::Sqlite | Self::Snowflake => "?".to_owned(),
         }
     }
 
@@ -144,7 +150,7 @@ impl Dialect {
             .copied()
             .filter(|c| !keys.contains(c))
             .collect();
-        if self == Self::Sqlserver {
+        if matches!(self, Self::Sqlserver | Self::Snowflake) {
             return self.merge(table, columns, keys, &rest);
         }
         let mut on = OnConflict::columns(keys.iter().map(|k| Alias::new(*k)));
@@ -166,30 +172,46 @@ impl Dialect {
         sql.replacen(&self.quote(RAW_TABLE), table, 1)
     }
 
-    /// SQL Server's upsert: one `MERGE` keyed on `keys`.
+    /// The upsert of SQL Server and Snowflake: one `MERGE` keyed on
+    /// `keys`. SQL Server locks the key range; Snowflake names the values
+    /// in a one-row `SELECT`.
     fn merge(self, table: &str, columns: &[&str], keys: &[&str], rest: &[&str]) -> String {
         let q = |c: &&str| self.quote(c);
         let list = |f: &dyn Fn(&&str) -> String, of: &[&str], sep: &str| {
             of.iter().map(f).collect::<Vec<_>>().join(sep)
         };
-        let params = (1..=columns.len())
-            .map(|n| self.placeholder(n))
-            .collect::<Vec<_>>()
-            .join(", ");
         let on = list(&|k| format!("t.{0} = s.{0}", q(k)), keys, " AND ");
-        let mut sql = format!(
-            "MERGE INTO {table} WITH (HOLDLOCK) AS t USING (VALUES ({params})) AS s ({}) ON {on}",
-            list(&q, columns, ", ")
-        );
+        let mut sql = if self == Self::Snowflake {
+            let values = columns
+                .iter()
+                .enumerate()
+                .map(|(i, c)| format!("{} AS {}", self.placeholder(i + 1), q(c)))
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("MERGE INTO {table} AS t USING (SELECT {values}) AS s ON {on}")
+        } else {
+            let params = (1..=columns.len())
+                .map(|n| self.placeholder(n))
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!(
+                "MERGE INTO {table} WITH (HOLDLOCK) AS t USING (VALUES ({params})) AS s ({}) ON {on}",
+                list(&q, columns, ", ")
+            )
+        };
         if !rest.is_empty() {
             sql.push_str(" WHEN MATCHED THEN UPDATE SET ");
             sql.push_str(&list(&|c| format!("t.{0} = s.{0}", q(c)), rest, ", "));
         }
         sql.push_str(&format!(
-            " WHEN NOT MATCHED THEN INSERT ({}) VALUES ({});",
+            " WHEN NOT MATCHED THEN INSERT ({}) VALUES ({})",
             list(&q, columns, ", "),
             list(&|c| format!("s.{}", q(c)), columns, ", ")
         ));
+        // SQL Server wants a `MERGE` ended by `;`.
+        if self == Self::Sqlserver {
+            sql.push(';');
+        }
         sql
     }
 
@@ -255,7 +277,8 @@ impl Dialect {
             t.primary_key(&mut pk);
         }
         match self {
-            Self::Postgres => t.build(PostgresQueryBuilder),
+            // Snowflake reads PostgreSQL's quoting and constraints.
+            Self::Postgres | Self::Snowflake => t.build(PostgresQueryBuilder),
             Self::Mysql => t.build(MysqlQueryBuilder),
             _ => t.build(SqliteQueryBuilder),
         }

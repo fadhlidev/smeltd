@@ -13,6 +13,7 @@ use sqlx::{ConnectOptions as _, Database as SqlxDatabase};
 
 use super::clickhouse;
 use super::config::{Connection, Driver, PoolConfig, SslMode};
+use super::snowflake;
 use super::sqlserver::{self, SqlServerPool};
 use crate::dialect::Dialect;
 
@@ -29,6 +30,8 @@ pub enum Pool {
     Sqlserver(SqlServerPool),
     /// ClickHouse: the client pools its HTTP connections itself.
     Clickhouse(Box<::clickhouse::Client>),
+    /// Snowflake: the client pools its HTTP connections itself.
+    Snowflake(Box<snowflake::Client>),
 }
 
 /// An opened connection: its pool plus what messages need.
@@ -85,6 +88,7 @@ impl Database {
             Driver::Sqlite => Pool::Sqlite(lazy(&c.pool, sqlite(c)?)),
             Driver::Sqlserver => Pool::Sqlserver(sqlserver::pool(c)?),
             Driver::Clickhouse => Pool::Clickhouse(Box::new(clickhouse::client(c)?)),
+            Driver::Snowflake => Pool::Snowflake(Box::new(snowflake::client(c)?)),
         };
         Ok(Self {
             pool,
@@ -107,9 +111,9 @@ impl Database {
             Pool::Postgres(p) => p.close().await,
             Pool::Mysql(p) => p.close().await,
             Pool::Sqlite(p) => p.close().await,
-            // bb8 and the ClickHouse client close their connections when
-            // the last handle drops.
-            Pool::Sqlserver(_) | Pool::Clickhouse(_) => {}
+            // bb8 and the HTTP clients close their connections when the
+            // last handle drops.
+            Pool::Sqlserver(_) | Pool::Clickhouse(_) | Pool::Snowflake(_) => {}
         }
     }
 }

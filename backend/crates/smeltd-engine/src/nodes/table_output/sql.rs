@@ -1,6 +1,6 @@
-//! Writing to MySQL, MariaDB, SQLite, SQL Server and ClickHouse: one
-//! transaction (none on ClickHouse, where each batch is kept as it is
-//! written), an optional emptying of the table, and insert statements of
+//! Writing to MySQL, MariaDB, SQLite, SQL Server, ClickHouse and Snowflake:
+//! one transaction (none on ClickHouse and Snowflake, where each statement
+//! is kept as it runs), an optional emptying of the table, and insert statements of
 //! many rows (one Arrow stream per batch on ClickHouse).
 
 use smeltd_core::Diagnostic;

@@ -52,6 +52,12 @@ services:
     ports:
       - "127.0.0.1:${SMELTD_TEST_CLICKHOUSE_PORT:-58123}:8123"
 
+  snowflake:
+    image: ghcr.io/tekumara/fakesnow:0.13.2
+    command: ["fakesnow", "-s", "--host", "0.0.0.0", "--port", "64616"]
+    ports:
+      - "127.0.0.1:${SMELTD_TEST_SNOWFLAKE_PORT:-54616}:64616"
+
   mailpit:
     image: docker.io/axllent/mailpit:v1.29
     environment:

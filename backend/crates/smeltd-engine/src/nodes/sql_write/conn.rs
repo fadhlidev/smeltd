@@ -1,19 +1,22 @@
 //! An open transaction on a MySQL, MariaDB, SQLite or SQL Server database,
-//! or a ClickHouse session (which has none), and the statements the
-//! writing nodes run in it.
+//! or a ClickHouse or Snowflake session (which have none), and the
+//! statements the writing nodes run in it.
 
 use smeltd_core::{Diagnostic, KeyPath};
 use sqlx::{AssertSqlSafe, MySql, Sqlite, Transaction};
 
 use super::bind::{Cols, InsertCache, add_mysql, add_sqlite, bind_sqlserver, rows_per_statement};
 use super::keyed::{drop_temp, literal, temp_name};
-use super::{bulk, clickhouse as ch};
+use super::{bulk, clickhouse as ch, snowflake as sf};
 use crate::connections::clickhouse::{execute, text_rows, unreachable};
+use crate::connections::snowflake;
 use crate::connections::{Database, Pool, SqlServerManager as Manager};
 use crate::dialect::Dialect;
 use crate::nodes::db_source::connect_failed;
 use crate::nodes::postgres::plan::TableColumn;
-use crate::nodes::table_input::{Sink, read_clickhouse, read_mysql, read_sqlite, read_sqlserver};
+use crate::nodes::table_input::{
+    Sink, read_clickhouse, read_mysql, read_snowflake, read_sqlite, read_sqlserver,
+};
 
 /// A table of a database, named for statements and for messages.
 #[derive(Debug, Clone)]
@@ -56,6 +59,16 @@ pub(crate) enum Conn {
     Sqlserver(Box<bb8::PooledConnection<'static, Manager>>),
     /// ClickHouse: no transaction, every statement kept as it runs.
     Clickhouse(Box<Session>),
+    /// Snowflake: no transaction, every statement kept as it runs.
+    Snowflake(Box<SnowflakeSession>),
+}
+
+/// What a Snowflake write holds: the client and the tables it made.
+pub(crate) struct SnowflakeSession {
+    /// The client.
+    client: snowflake::Client,
+    /// Tables made for the work, quoted; dropped at the end.
+    temps: Vec<String>,
 }
 
 /// What a ClickHouse write holds: the client and the tables it made.
@@ -112,20 +125,27 @@ impl Conn {
                     temps: Vec::new(),
                 }))
             }
+            Pool::Snowflake(client) => Self::Snowflake(Box::new(SnowflakeSession {
+                client: (**client).clone(),
+                temps: Vec::new(),
+            })),
             Pool::Postgres(_) => unreachable!("PostgreSQL writes through its copy"),
         })
     }
 
     /// A temporary table for `table`'s work, named after `name` and
-    /// labelled as `table` in messages. On ClickHouse it is a plain table
-    /// of the connection's database with a unique name, dropped when the
-    /// work ends either way.
+    /// labelled as `table` in messages. On ClickHouse and Snowflake it is
+    /// a plain table (in the connection's database, or schema) with a
+    /// unique name, dropped when the work ends either way.
     pub(crate) fn temp(&mut self, name: &str, table: &Table) -> Table {
         let dialect = self.dialect();
         let mut t = Table::new(None, &temp_name(dialect, name));
         if let Self::Clickhouse(s) = self {
             t.schema = Some(s.database.clone());
             s.temps.push(dialect.table(t.schema.as_deref(), &t.name));
+        }
+        if let Self::Snowflake(s) = self {
+            s.temps.push(dialect.quote(&t.name));
         }
         t.label.clone_from(&table.label);
         t
@@ -138,6 +158,7 @@ impl Conn {
             Self::Sqlite(_) => Dialect::Sqlite,
             Self::Sqlserver(_) => Dialect::Sqlserver,
             Self::Clickhouse(_) => Dialect::Clickhouse,
+            Self::Snowflake(_) => Dialect::Snowflake,
         }
     }
 
@@ -176,6 +197,11 @@ impl Conn {
             Self::Clickhouse(s) => {
                 execute(&s.client, sql).await.map_err(|e| failed(&e))?;
             }
+            Self::Snowflake(s) => {
+                snowflake::execute(&s.client, sql)
+                    .await
+                    .map_err(|e| failed(&e))?;
+            }
         }
         Ok(())
     }
@@ -208,6 +234,15 @@ impl Conn {
             }
             Self::Clickhouse(s) => {
                 let rows = text_rows(&s.client, sql, &[], 1)
+                    .await
+                    .map_err(|e| failed(&e))?;
+                match rows.first().and_then(|r| r.first()) {
+                    Some(v) if !v.is_empty() => v.parse().map_err(|e| failed(&e)),
+                    _ => Ok(0),
+                }
+            }
+            Self::Snowflake(s) => {
+                let rows = snowflake::text_rows(&s.client, sql, &[], 1)
                     .await
                     .map_err(|e| failed(&e))?;
                 match rows.first().and_then(|r| r.first()) {
@@ -283,6 +318,22 @@ impl Conn {
                 (r.pop().unwrap_or_default(), ty)
             })
             .collect(),
+            Self::Snowflake(s) => {
+                let target = Dialect::Snowflake.table(schema, &table.name);
+                match snowflake::text_rows(&s.client, &format!("DESCRIBE TABLE {target}"), &[], 2)
+                    .await
+                {
+                    Ok(rows) => rows
+                        .into_iter()
+                        .map(|mut r| {
+                            let ty = r.pop().unwrap_or_default();
+                            (r.pop().unwrap_or_default(), ty)
+                        })
+                        .collect(),
+                    Err(e) if sf::missing(&e) => Vec::new(),
+                    Err(e) => return Err(failed(&e)),
+                }
+            }
         };
         if rows.is_empty() {
             return Err(
@@ -314,6 +365,7 @@ impl Conn {
             Self::Sqlite(c) => read_sqlite(c, sql, sink).await,
             Self::Sqlserver(c) => read_sqlserver(c, sql, sink).await,
             Self::Clickhouse(s) => read_clickhouse(&s.client, sql, sink).await,
+            Self::Snowflake(s) => read_snowflake(&s.client, sql, sink).await,
         };
         read.map_err(|d| {
             let cause = match d.detail {
@@ -339,6 +391,9 @@ impl Conn {
     ) -> Result<u64, Diagnostic> {
         if let Self::Clickhouse(_) = self {
             return self.insert_clickhouse(table, columns, batch, cache).await;
+        }
+        if let Self::Snowflake(_) = self {
+            return self.insert_snowflake(table, columns, batch, cache).await;
         }
         let dialect = self.dialect();
         let cols = Cols::new(batch)?;
@@ -394,7 +449,9 @@ impl Conn {
                     }
                     q.execute(&mut **c).await.map_err(|e| failed(&e))?.total()
                 }
-                Self::Clickhouse(_) => unreachable!("ClickHouse writes Arrow, above"),
+                Self::Clickhouse(_) | Self::Snowflake(_) => {
+                    unreachable!("ClickHouse and Snowflake write above")
+                }
             };
             start += rows;
         }
@@ -455,8 +512,76 @@ impl Conn {
         Ok(batch.num_rows() as u64)
     }
 
-    /// Commits the transaction. ClickHouse kept each statement already;
-    /// its temporary tables are dropped.
+    /// Writes `batch` to the `columns` of Snowflake `table`: statements of
+    /// as many rows as fit, each value bound as text and cast on the
+    /// server to its column's type (described once per table, columns and
+    /// incoming types, kept in `cache`).
+    ///
+    /// # Errors
+    /// A column is missing, a value can't be bound, or the server refuses
+    /// a statement (a value that doesn't fit its column fails it whole).
+    async fn insert_snowflake(
+        &mut self,
+        table: &Table,
+        columns: &[String],
+        batch: &arrow_array::RecordBatch,
+        cache: &mut InsertCache,
+    ) -> Result<u64, Diagnostic> {
+        let target = Dialect::Snowflake.table(table.schema.as_deref(), &table.name);
+        let inputs: Vec<arrow_schema::DataType> = batch
+            .schema()
+            .fields()
+            .iter()
+            .map(|f| f.data_type().clone())
+            .collect();
+        let key = (target.clone(), columns.to_vec(), inputs.clone());
+        if cache.snowflake.as_ref().is_none_or(|i| i.key != key) {
+            let known = self.columns(table).await?;
+            let mut typed = Vec::with_capacity(columns.len());
+            for c in columns {
+                let col = known.iter().find(|k| &k.name == c).ok_or_else(|| {
+                    table.failed(
+                        "Writing to table",
+                        format!("the table has no column {}", sf::literal(c)),
+                    )
+                })?;
+                typed.push((c.clone(), col.type_name.clone()));
+            }
+            cache.snowflake = Some(sf::Insert::new(&target, &typed, &inputs));
+        }
+        let Some(insert) = &cache.snowflake else {
+            unreachable!("set above");
+        };
+        let Self::Snowflake(s) = self else {
+            unreachable!("only called on Snowflake");
+        };
+        let failed = |e: &dyn std::fmt::Display| table.failed("Writing to table", e);
+        let cols = Cols::new(batch)?;
+        let per = rows_per_statement(Dialect::Snowflake, columns.len());
+        let mut written = 0;
+        let mut start = 0;
+        let mut values = Vec::with_capacity(per * columns.len());
+        while start < batch.num_rows() {
+            let rows = per.min(batch.num_rows() - start);
+            values.clear();
+            for row in start..start + rows {
+                for col in &cols.0 {
+                    values.push(col.snowflake_text(row).map_err(|e| failed(&e))?);
+                }
+            }
+            written += s
+                .client
+                .run(&insert.sql(rows), &values)
+                .await
+                .map_err(|e| failed(&sf::unfit(&e)))?
+                .changed();
+            start += rows;
+        }
+        Ok(written)
+    }
+
+    /// Commits the transaction. ClickHouse and Snowflake kept each
+    /// statement already; their temporary tables are dropped.
     ///
     /// # Errors
     /// The database refuses the commit; nothing is kept then.
@@ -466,6 +591,14 @@ impl Conn {
             Self::Clickhouse(s) => {
                 for t in &s.temps {
                     execute(&s.client, &drop_temp(Dialect::Clickhouse, t))
+                        .await
+                        .map_err(|e| failed(&e))?;
+                }
+                Ok(())
+            }
+            Self::Snowflake(s) => {
+                for t in &s.temps {
+                    snowflake::execute(&s.client, &drop_temp(Dialect::Snowflake, t))
                         .await
                         .map_err(|e| failed(&e))?;
                 }
@@ -489,7 +622,8 @@ impl Conn {
     /// SQL Server needs the statement, and a failure only means the
     /// connection is gone, which undoes it too. ClickHouse can't undo:
     /// a change still running from a temporary table is stopped, and the
-    /// temporary tables dropped.
+    /// temporary tables dropped. Snowflake can't undo either; its
+    /// temporary tables are dropped.
     pub(crate) async fn rollback(self) {
         match self {
             Self::Clickhouse(s) => {
@@ -501,6 +635,12 @@ impl Conn {
                     );
                     let _ = execute(&s.client, &kill).await;
                     let _ = execute(&s.client, &drop_temp(Dialect::Clickhouse, t)).await;
+                }
+            }
+            Self::Snowflake(s) => {
+                for t in &s.temps {
+                    let drop = drop_temp(Dialect::Snowflake, t);
+                    let _ = snowflake::execute(&s.client, &drop).await;
                 }
             }
             Self::Mysql(c) => {

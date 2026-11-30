@@ -88,6 +88,7 @@ impl Reader {
                 mssql::read(&mut conn, sql, io).await
             }
             Pool::Clickhouse(c) => super::clickhouse::read(c, sql, io).await,
+            Pool::Snowflake(c) => super::snowflake::read(c, sql, io).await,
         }
     }
 }

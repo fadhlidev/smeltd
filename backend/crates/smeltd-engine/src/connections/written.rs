@@ -15,13 +15,14 @@ use smeltd_spec::vars::{self, Piece, Ref};
 use super::config::{Connection, Driver};
 
 /// Values `type` takes, in the order messages list them.
-pub const TYPES: [&str; 6] = [
+pub const TYPES: [&str; 7] = [
     "postgres",
     "mysql",
     "mariadb",
     "sqlite",
     "sqlserver",
     "clickhouse",
+    "snowflake",
 ];
 
 /// Keys a connection file may hold, from the schema of [`Connection`]

@@ -24,6 +24,8 @@ pub enum Driver {
     Sqlserver,
     /// ClickHouse, over its HTTP interface.
     Clickhouse,
+    /// Snowflake, over its SQL REST API.
+    Snowflake,
 }
 
 impl Driver {
@@ -36,6 +38,7 @@ impl Driver {
             Self::Sqlite => "sqlite",
             Self::Sqlserver => "sqlserver",
             Self::Clickhouse => "clickhouse",
+            Self::Snowflake => "snowflake",
         }
     }
 
@@ -47,6 +50,7 @@ impl Driver {
             Self::Mysql | Self::Mariadb => Some(3306),
             Self::Sqlserver => Some(1433),
             Self::Clickhouse => Some(8123),
+            Self::Snowflake => Some(443),
             Self::Sqlite => None,
         }
     }
@@ -151,7 +155,9 @@ pub struct Connection {
     /// (`statement_timeout`), SQLite pragmas (`journal_mode`), MySQL and
     /// MariaDB `charset` and `timezone`, SQL Server `application_name` and
     /// `trust_cert` (`"true"` to accept any certificate), ClickHouse
-    /// settings (`max_execution_time`).
+    /// settings (`max_execution_time`), Snowflake `account` (the account
+    /// identifier, when the host doesn't start with it), `schema`, `warehouse`
+    /// and `role`.
     #[serde(default)]
     pub options: BTreeMap<String, String>,
     /// Connection pool limits.

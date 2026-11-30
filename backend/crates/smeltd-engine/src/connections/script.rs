@@ -2,16 +2,16 @@
 //! number of statements, inside one transaction when asked.
 
 use datafusion::sql::sqlparser::dialect::{
-    ClickHouseDialect, Dialect as SqlDialect, PostgreSqlDialect,
+    ClickHouseDialect, Dialect as SqlDialect, PostgreSqlDialect, SnowflakeDialect,
 };
 use datafusion::sql::sqlparser::tokenizer::{Location, Token, Tokenizer};
 use smeltd_core::Diagnostic;
 use sqlx::AssertSqlSafe;
 
-use super::clickhouse;
 use super::database::{Database, Pool};
-use super::probe::{clickhouse_failed, connect_or};
+use super::probe::{clickhouse_failed, connect_or, snowflake_failed};
 use super::sqlserver::SqlServerClient;
+use super::{clickhouse, snowflake};
 
 impl Database {
     /// Runs `script` (statements separated by `;`) and returns how many
@@ -72,6 +72,17 @@ impl Database {
                     total += clickhouse::execute(c, statement)
                         .await
                         .map_err(|e| clickhouse_failed(&e, connect, failed))?;
+                }
+                total
+            }
+            // Same for Snowflake, whose SQL API runs one statement a
+            // request.
+            Pool::Snowflake(c) => {
+                let mut total = 0;
+                for statement in split(&SnowflakeDialect {}, script) {
+                    total += snowflake::execute(c, statement)
+                        .await
+                        .map_err(|e| snowflake_failed(&e, connect, failed))?;
                 }
                 total
             }
@@ -174,7 +185,7 @@ pub(crate) fn offset(text: &str, at: Location) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::{ClickHouseDialect, split, statements};
+    use super::{ClickHouseDialect, SnowflakeDialect, split, statements};
 
     /// `;` inside strings, quoted names, dollar quotes and comments
     /// doesn't split; blank pieces are dropped; multi-byte text and
@@ -204,6 +215,17 @@ mod tests {
         assert_eq!(
             split(&ClickHouseDialect {}, s),
             ["INSERT INTO `a;b` VALUES ('x;y')", "\nSELECT 1"]
+        );
+    }
+
+    /// Snowflake scripts split outside its strings, quoted names and
+    /// `$$` strings.
+    #[test]
+    fn splits_snowflake() {
+        let s = "INSERT INTO \"a;b\" VALUES ('x;y', $$p;q$$);\nSELECT 1;";
+        assert_eq!(
+            split(&SnowflakeDialect {}, s),
+            ["INSERT INTO \"a;b\" VALUES ('x;y', $$p;q$$)", "\nSELECT 1"]
         );
     }
 }

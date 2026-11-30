@@ -4,10 +4,10 @@
 use smeltd_core::Diagnostic;
 use sqlx::AssertSqlSafe;
 
-use super::clickhouse;
 use super::database::{Database, Pool};
-use super::probe::{DEADLOCK_RERUNS, clickhouse_failed, connect_or, rerunnable};
+use super::probe::{DEADLOCK_RERUNS, clickhouse_failed, connect_or, rerunnable, snowflake_failed};
 use super::sqlserver::SqlServerClient;
+use super::{clickhouse, snowflake};
 use crate::dialect::Dialect;
 
 /// The query counting tables or views named by parameter 1 in the schema
@@ -33,6 +33,10 @@ pub(super) fn exists_sql(dialect: Dialect) -> &'static str {
         Dialect::Clickhouse => {
             "SELECT toInt64(count()) FROM system.tables WHERE name = {p1:String} \
              AND database = coalesce({p2:Nullable(String)}, currentDatabase())"
+        }
+        Dialect::Snowflake => {
+            "SELECT COUNT(*) FROM information_schema.tables \
+             WHERE table_name = ? AND table_schema = COALESCE(?, current_schema())"
         }
     }
 }
@@ -135,14 +139,29 @@ impl Database {
                 let rows = clickhouse::text_rows(c, sql, binds, 1)
                     .await
                     .map_err(|e| clickhouse_failed(&e, connect, failed))?;
-                match rows.first().and_then(|r| r.first()) {
-                    None => None,
-                    Some(v) if v.is_empty() => None,
-                    Some(v) => Some(v.parse::<i64>().map_err(|e| failed(&e))?),
-                }
+                first_number(&rows).map_err(|e| failed(&e))?
+            }
+            Pool::Snowflake(c) => {
+                let rows = snowflake::text_rows(c, sql, binds, 1)
+                    .await
+                    .map_err(|e| snowflake_failed(&e, connect, failed))?;
+                first_number(&rows).map_err(|e| failed(&e))?
             }
         };
         Ok(n.unwrap_or(0))
+    }
+}
+
+/// The number in the first value of `rows` (rows read as text), `None`
+/// when there is none or it is empty (null).
+///
+/// # Errors
+/// The value isn't a whole number.
+fn first_number(rows: &[Vec<String>]) -> Result<Option<i64>, std::num::ParseIntError> {
+    match rows.first().and_then(|r| r.first()) {
+        None => Ok(None),
+        Some(v) if v.is_empty() => Ok(None),
+        Some(v) => v.parse::<i64>().map(Some),
     }
 }
 

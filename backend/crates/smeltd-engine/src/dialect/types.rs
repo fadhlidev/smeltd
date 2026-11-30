@@ -13,6 +13,7 @@ impl Dialect {
         let decimal = format!("DECIMAL({DECIMAL_PRECISION}, {DEFAULT_SCALE})");
         let ty = match (self, t) {
             (Self::Clickhouse, _) => clickhouse_type(t),
+            (Self::Snowflake, _) => snowflake_type(t),
             (_, ValueType::Integer) => "BIGINT",
             (Self::Postgres, ValueType::Number) => "DOUBLE PRECISION",
             (Self::Sqlserver, ValueType::Number) => "FLOAT",
@@ -46,8 +47,10 @@ impl Dialect {
     /// The smeltd type a column of database type `type_name` is read as
     /// (case and any `(size)` ignored), or `None` when it has none.
     pub fn value_type(self, type_name: &str) -> Option<ValueType> {
-        if self == Self::Clickhouse {
-            return clickhouse_value_type(type_name);
+        match self {
+            Self::Clickhouse => return clickhouse_value_type(type_name),
+            Self::Snowflake => return snowflake_value_type(type_name),
+            _ => {}
         }
         let upper = type_name.trim().to_ascii_uppercase();
         let base = upper.split('(').next().unwrap_or_default().trim();
@@ -109,6 +112,52 @@ const fn clickhouse_type(t: ValueType) -> &'static str {
         ValueType::Json => "JSON",
         ValueType::String | ValueType::Binary => "String",
     }
+}
+
+/// The Snowflake column type for values of type `t`. Snowflake doesn't
+/// enforce keys, so text and bytes need no bound.
+const fn snowflake_type(t: ValueType) -> &'static str {
+    match t {
+        ValueType::Integer => "NUMBER(38, 0)",
+        ValueType::Number => "FLOAT",
+        ValueType::BigNumber => "NUMBER(38, 10)",
+        ValueType::Boolean => "BOOLEAN",
+        ValueType::Date => "DATE",
+        ValueType::Timestamp => "TIMESTAMP_TZ(6)",
+        ValueType::Json => "VARIANT",
+        ValueType::String => "TEXT",
+        ValueType::Binary => "BINARY",
+    }
+}
+
+/// The smeltd type a Snowflake column of type `type_name` is read as, or
+/// `None` when it has none. Numbers of scale 0 (`NUMBER(38,0)`, and a
+/// bare `NUMBER`, whose scale is 0) read as integers, others as big
+/// numbers; `TIME` reads as text; semi-structured values as JSON.
+pub(crate) fn snowflake_value_type(type_name: &str) -> Option<ValueType> {
+    let upper = type_name.trim().to_ascii_uppercase();
+    let (base, args) = upper.split_once('(').unwrap_or((&upper, ""));
+    let scale = args
+        .trim_end_matches(')')
+        .split(',')
+        .nth(1)
+        .map_or("0", str::trim);
+    Some(match base.trim() {
+        "NUMBER" | "DECIMAL" | "NUMERIC" if scale != "0" => ValueType::BigNumber,
+        "NUMBER" | "DECIMAL" | "NUMERIC" | "INT" | "INTEGER" | "BIGINT" | "SMALLINT"
+        | "TINYINT" | "BYTEINT" | "FIXED" => ValueType::Integer,
+        "FLOAT" | "FLOAT4" | "FLOAT8" | "DOUBLE" | "DOUBLE PRECISION" | "REAL" => ValueType::Number,
+        "BOOLEAN" => ValueType::Boolean,
+        "DATE" => ValueType::Date,
+        "TIMESTAMP" | "TIMESTAMP_TZ" | "TIMESTAMP_LTZ" | "TIMESTAMP_NTZ" | "DATETIME" => {
+            ValueType::Timestamp
+        }
+        "VARIANT" | "OBJECT" | "ARRAY" => ValueType::Json,
+        "BINARY" | "VARBINARY" => ValueType::Binary,
+        "TEXT" | "VARCHAR" | "STRING" | "CHAR" | "CHARACTER" | "NCHAR" | "NVARCHAR"
+        | "NVARCHAR2" | "CHAR VARYING" | "NCHAR VARYING" | "TIME" => ValueType::String,
+        _ => return None,
+    })
 }
 
 /// The smeltd type a ClickHouse column of type `type_name` (as

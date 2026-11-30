@@ -1,5 +1,5 @@
-//! Tests of `table_input` against real MySQL, MariaDB, SQL Server and
-//! ClickHouse servers: one reusable container each, shared by the test binary and
+//! Tests of `table_input` against real MySQL, MariaDB, SQL Server,
+//! ClickHouse and Snowflake (fakesnow) servers: one reusable container each, shared by the test binary and
 //! started on first use. Tables are named `e2e_ti_*`, unused by any other
 //! test, and dropped before they are made.
 
@@ -14,7 +14,7 @@ use smeltd_core::ValueType;
 use super::*;
 use crate::connections::Database;
 use crate::nodes::testing::{collect, config};
-use crate::nodes::testservers::{Server, clickhouse, mariadb, mysql, setup, sqlserver};
+use crate::nodes::testservers::{Server, clickhouse, mariadb, mysql, setup, snowflake, sqlserver};
 use crate::types::value_type;
 
 /// Reads `sql` from `server` with `table_input`.
@@ -166,7 +166,7 @@ async fn probes_every_server() {
         "DROP TABLE IF EXISTS e2e_ti_probe; CREATE TABLE e2e_ti_probe (d DECIMAL(10,2))",
     )
     .await;
-    for server in [mysql(), mariadb(), sqlserver(), clickhouse()] {
+    for server in [mysql(), mariadb(), sqlserver(), clickhouse(), snowflake()] {
         let conn = serde_json::from_value(server.connection.clone()).expect("connection");
         let db = Database::open(&conn).expect("open");
         assert!(!db.version().await.expect("version").is_empty());
@@ -271,6 +271,72 @@ async fn clickhouse_refuses_lossy_reads() {
         "{}",
         d.summary
     );
+    let d = fail("SELEC 1").await.expect_err("syntax");
+    assert!(!d.summary.is_empty());
+}
+
+/// Snowflake values arrive as their smeltd types, across result
+/// partitions too; a `;` at the end of the query is fine.
+#[tokio::test]
+async fn reads_snowflake() {
+    setup(
+        snowflake(),
+        "DROP TABLE IF EXISTS e2e_ti_types;
+         CREATE TABLE e2e_ti_types (id INT, i BIGINT, f FLOAT, d NUMBER(10, 2), b BOOLEAN,
+             s VARCHAR(10), dt DATE, ts TIMESTAMP_NTZ(6));
+         INSERT INTO e2e_ti_types VALUES
+             (1, 7, 1.5, 12.34, TRUE, 'x', '2024-02-29', '2024-02-29 10:11:12.5'),
+             (2, NULL, NULL, NULL, NULL, NULL, NULL, NULL)",
+    )
+    .await;
+    check_rows(&read(snowflake(), &format!("{MY_READ};")).await);
+    let node = TableInput::build(config(json!({ "connection": snowflake().connection,
+        "sql": "SELECT range AS n FROM range(25000)" })))
+    .expect("build");
+    let out = collect(node, Vec::new()).await.expect("read");
+    let rows: usize = out.iter().map(RecordBatch::num_rows).sum();
+    assert_eq!(rows, 25_000, "every partition");
+}
+
+/// Snowflake types beyond the common ones: JSON, binary, time, zoned
+/// timestamps.
+#[tokio::test]
+async fn reads_snowflake_wide_types() {
+    let b = read(
+        snowflake(),
+        "SELECT parse_json('{\"k\": 1}') AS v, to_binary('00FF', 'HEX') AS bin, \
+         '01:02:03'::time AS t, '2024-01-02 03:04:05+00:00'::timestamp_tz AS tz",
+    )
+    .await;
+    use ValueType as T;
+    assert_eq!(types(&b), [T::Json, T::Binary, T::String, T::Timestamp]);
+    let json: serde_json::Value =
+        serde_json::from_str(b.column(0).as_string::<i32>().value(0)).expect("json");
+    assert_eq!(json, json!({ "k": 1 }));
+    assert_eq!(b.column(1).as_binary::<i32>().value(0), [0, 255]);
+    assert_eq!(
+        b.column(3)
+            .as_primitive::<TimestampMicrosecondType>()
+            .value(0),
+        1_704_164_645_000_000
+    );
+}
+
+/// Values smeltd can't keep exactly fail the node; bad SQL fails before
+/// reading.
+#[tokio::test]
+async fn snowflake_refuses_lossy_reads() {
+    let fail = |sql: &str| {
+        let node = TableInput::build(config(
+            json!({ "connection": snowflake().connection, "sql": sql }),
+        ))
+        .expect("build");
+        collect(node, Vec::new())
+    };
+    let d = fail("SELECT 1.123456789012::number(20, 12) AS d")
+        .await
+        .expect_err("lossy");
+    assert!(!d.summary.is_empty());
     let d = fail("SELEC 1").await.expect_err("syntax");
     assert!(!d.summary.is_empty());
 }

@@ -1,5 +1,5 @@
 //! The statements changing rows by key on MySQL, MariaDB, SQLite, SQL
-//! Server and ClickHouse.
+//! Server, ClickHouse and Snowflake.
 //!
 //! Every record of a run goes into a temporary stage table with its
 //! arrival number; the last record of each key is then copied into a
@@ -14,6 +14,10 @@
 //! and mutations read the new values from it with `joinGet`. Its temporary
 //! tables are plain tables of the connection's database with a unique
 //! name: `joinGet` can't see session tables.
+//!
+//! Snowflake's SQL API opens a session per statement, so its temporary
+//! tables are transient tables of the connection's schema with a unique
+//! name, dropped when the run ends.
 
 use super::conn::Table;
 use crate::dialect::Dialect;
@@ -23,11 +27,14 @@ use crate::nodes::postgres::keyed::Action;
 pub(crate) const SEQ: &str = "smeltd_seq";
 
 /// Name of the temporary table `name`: a `#` makes it one on SQL Server;
-/// ClickHouse's are plain tables, so a unique suffix keeps runs apart.
+/// ClickHouse's and Snowflake's are plain tables, so a unique suffix keeps
+/// runs apart.
 pub(crate) fn temp_name(dialect: Dialect, name: &str) -> String {
     match dialect {
         Dialect::Sqlserver => format!("#{name}"),
-        Dialect::Clickhouse => format!("{name}_{}", uuid::Uuid::now_v7().simple()),
+        Dialect::Clickhouse | Dialect::Snowflake => {
+            format!("{name}_{}", uuid::Uuid::now_v7().simple())
+        }
         _ => name.to_owned(),
     }
 }
@@ -51,7 +58,7 @@ pub(crate) fn drop_temp(dialect: Dialect, name: &str) -> String {
     match dialect {
         Dialect::Mysql => format!("DROP TEMPORARY TABLE IF EXISTS {name}"),
         Dialect::Sqlite => format!("DROP TABLE IF EXISTS temp.{name}"),
-        Dialect::Sqlserver | Dialect::Postgres | Dialect::Clickhouse => {
+        Dialect::Sqlserver | Dialect::Postgres | Dialect::Clickhouse | Dialect::Snowflake => {
             format!("DROP TABLE IF EXISTS {name}")
         }
     }
@@ -64,6 +71,7 @@ pub(crate) const fn int_type(dialect: Dialect) -> &'static str {
         Dialect::Sqlite => "INTEGER",
         Dialect::Sqlserver | Dialect::Postgres => "BIGINT",
         Dialect::Clickhouse => "Int64",
+        Dialect::Snowflake => "NUMBER(38, 0)",
     }
 }
 
@@ -71,7 +79,8 @@ pub(crate) const fn int_type(dialect: Dialect) -> &'static str {
 /// of `table` (quoted), typed like the table's, without keys or identity
 /// (the `UNION` drops SQL Server's identity property), plus `extra`
 /// (`, <expr> AS <name>`). No `ALTER TABLE` after: MySQL commits the
-/// transaction on one. ClickHouse keeps it in memory.
+/// transaction on one. ClickHouse keeps it in memory; Snowflake's is
+/// transient (no fail-safe storage).
 pub(crate) fn empty_copy(
     dialect: Dialect,
     table: &str,
@@ -96,6 +105,9 @@ pub(crate) fn empty_copy(
         }
         Dialect::Clickhouse => {
             format!("CREATE TABLE {name} ENGINE = Memory AS SELECT {cols}{extra} FROM {t} LIMIT 0")
+        }
+        Dialect::Snowflake => {
+            format!("CREATE TRANSIENT TABLE {name} AS SELECT {cols}{extra} FROM {t} WHERE 1 = 0")
         }
     }
 }
@@ -282,7 +294,7 @@ impl Statements {
                     set("t.")
                 )
             }
-            Dialect::Sqlite | Dialect::Postgres => {
+            Dialect::Sqlite | Dialect::Postgres | Dialect::Snowflake => {
                 format!("UPDATE {t} AS t SET {} FROM {s} AS s WHERE {on}", set(""))
             }
             Dialect::Clickhouse => {
@@ -335,6 +347,7 @@ impl Statements {
             Dialect::Sqlite | Dialect::Postgres => {
                 format!("DELETE FROM {t} AS t WHERE EXISTS (SELECT 1 FROM {s} AS s WHERE {on})")
             }
+            Dialect::Snowflake => format!("DELETE FROM {t} AS t USING {s} AS s WHERE {on}"),
             Dialect::Clickhouse => format!(
                 "ALTER TABLE {t} DELETE WHERE {} SETTINGS mutations_sync = 2",
                 self.kept()

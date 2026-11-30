@@ -1,5 +1,6 @@
 //! Running a keyed node (`upsert`, `update`, `delete`) on MySQL, MariaDB,
-//! SQLite, SQL Server or ClickHouse: one transaction (none on ClickHouse),
+//! SQLite, SQL Server, ClickHouse or Snowflake: one transaction (none on
+//! ClickHouse and Snowflake),
 //! every record staged through inserts, then applied by the statements of
 //! [`Statements`].
 

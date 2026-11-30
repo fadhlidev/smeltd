@@ -1,5 +1,6 @@
 //! Tests of `upsert`, `update` and `delete` through a `connection` to real
-//! MySQL, MariaDB, SQL Server, ClickHouse and PostgreSQL servers (the shared reusable
+//! MySQL, MariaDB, SQL Server, ClickHouse, Snowflake (fakesnow) and
+//! PostgreSQL servers (the shared reusable
 //! containers). Tables are named `e2e_kc_*`, unused by any other test, and
 //! dropped before they are made.
 
@@ -7,7 +8,7 @@ use serde_json::{Value, json};
 
 use super::keyed_tests::{by_id, people, rows, run};
 use crate::nodes::postgres::testdb;
-use crate::nodes::testservers::{Server, clickhouse, mariadb, mysql, setup, sqlserver};
+use crate::nodes::testservers::{Server, clickhouse, mariadb, mysql, setup, snowflake, sqlserver};
 
 /// Upserts (last record of a key winning), updates, deletes, and a
 /// `missing: fail` undoing everything, on `table` of `server`; `make`
@@ -136,6 +137,28 @@ async fn keyed_on_clickhouse() {
         server,
         "SELECT toString(count()) FROM system.tables
          WHERE database = currentDatabase() AND name LIKE 'smeltd\\_%'",
+    )
+    .await;
+    assert_eq!(left, ["0"]);
+}
+
+/// Every action on Snowflake, through stage tables; none is left behind.
+#[tokio::test]
+async fn keyed_on_snowflake() {
+    let server = snowflake();
+    every_action(
+        server,
+        "e2e_kc_sf",
+        r#"DROP TABLE IF EXISTS "e2e_kc_sf";
+         CREATE TABLE "e2e_kc_sf" ("id" NUMBER(38, 0) PRIMARY KEY, "name" VARCHAR(10),
+             "note" VARCHAR(5) DEFAULT 'kept');
+         INSERT INTO "e2e_kc_sf" ("id", "name") VALUES (1, 'a'), (2, 'b')"#,
+    )
+    .await;
+    let left = crate::nodes::testservers::texts(
+        server,
+        "SELECT count(*)::text FROM information_schema.tables
+         WHERE table_schema = current_schema() AND (table_name ILIKE 'smeltd\\_stage%' OR table_name ILIKE 'smeltd\\_last%')",
     )
     .await;
     assert_eq!(left, ["0"]);

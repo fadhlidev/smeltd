@@ -1,6 +1,7 @@
-//! Looking up in MySQL, MariaDB, SQLite, SQL Server or ClickHouse: per
-//! batch, the keys go into a temporary key table (bulk loaded on SQL
-//! Server when they fit, Arrow on ClickHouse, insert statements otherwise),
+//! Looking up in MySQL, MariaDB, SQLite, SQL Server, ClickHouse or
+//! Snowflake: per batch, the keys go into a temporary key table (bulk
+//! loaded on SQL Server when they fit, Arrow on ClickHouse, insert
+//! statements otherwise),
 //! and one query joins them to the table's rows, ordered by record.
 //!
 //! The added fields are typed from the table's declared column types (as

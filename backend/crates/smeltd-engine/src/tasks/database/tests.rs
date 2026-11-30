@@ -8,7 +8,9 @@ use tokio_util::sync::CancellationToken;
 use super::*;
 use crate::connections::Database;
 use crate::nodes::postgres::testdb;
-use crate::nodes::testservers::{LiteFile, Server, clickhouse, mariadb, mysql, setup, sqlserver};
+use crate::nodes::testservers::{
+    LiteFile, Server, clickhouse, mariadb, mysql, setup, snowflake, sqlserver,
+};
 use crate::tasks::testing::{error, problem, project, run};
 use crate::{Registry, RunContext, RunReport, RunStatus};
 
@@ -230,4 +232,16 @@ async fn questions_on_clickhouse() {
     )
     .await;
     questions(&clickhouse().connection, "test").await;
+}
+
+/// Every question works on Snowflake.
+#[tokio::test]
+async fn questions_on_snowflake() {
+    setup(
+        snowflake(),
+        r#"DROP TABLE IF EXISTS "e2e_ce_rows"; CREATE TABLE "e2e_ce_rows" ("n" INT);
+         INSERT INTO "e2e_ce_rows" VALUES (1), (2), (3)"#,
+    )
+    .await;
+    questions(&snowflake().connection, "PUBLIC").await;
 }

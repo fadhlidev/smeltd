@@ -1,5 +1,5 @@
-//! The MySQL, MariaDB, SQL Server and ClickHouse servers the database node tests run
-//! against, the Mailpit server the mail tests send through and the RustFS
+//! The MySQL, MariaDB, SQL Server, ClickHouse and Snowflake (fakesnow)
+//! servers the database node tests run against, the Mailpit server the mail tests send through and the RustFS
 //! (S3-compatible) and SFTP servers the remote file tests use (one
 //! reusable container each, shared by the test binary and started on first
 //! use), and SQLite files made per test.
@@ -157,6 +157,10 @@ async fn ping(server: &Server) -> Result<(), String> {
             .await
             .map(drop)
             .map_err(|e| e.to_string()),
+        Pool::Snowflake(c) => crate::connections::snowflake::execute(c, "SELECT 1")
+            .await
+            .map(drop)
+            .map_err(|e| e.to_string()),
         Pool::Sqlite(_) | Pool::Postgres(_) => Ok(()),
     };
     db.close().await;
@@ -255,6 +259,30 @@ pub(crate) fn clickhouse() -> &'static Server {
             connection: json!({ "name": "ch", "type": "clickhouse", "host": host, "port": port,
                 "database": database, "user": user, "password": password,
                 "sslmode": "disable" }),
+        })
+    })
+}
+
+/// The fakesnow 0.13.2 server (Snowflake's SQL API over DuckDB) on plain
+/// HTTP. Any non-empty token signs in; database `SMELTD`, schema `PUBLIC`.
+pub(crate) fn snowflake() -> &'static Server {
+    static S: OnceLock<Server> = OnceLock::new();
+    S.get_or_init(|| {
+        let (host, port) = start_or_use(
+            "SNOWFLAKE",
+            || {
+                GenericImage::new("ghcr.io/tekumara/fakesnow", "0.13.2")
+                    .with_exposed_port(64616.tcp())
+                    .with_wait_for(WaitFor::Nothing)
+                    .with_cmd(["fakesnow", "-s", "--host", "0.0.0.0", "--port", "64616"])
+                    .with_container_name("smeltd-test-snowflake")
+            },
+            64616,
+        );
+        wait_ready(Server {
+            connection: json!({ "name": "sf", "type": "snowflake", "host": host, "port": port,
+                "database": "SMELTD", "user": "smeltd", "password": "test-only-token",
+                "sslmode": "disable", "options": { "schema": "PUBLIC" } }),
         })
     })
 }
@@ -422,6 +450,13 @@ pub(crate) async fn setup(server: &Server, setup: &str) {
                     .expect(stmt);
             }
         }
+        Pool::Snowflake(c) => {
+            for stmt in setup.split(';').filter(|s| !s.trim().is_empty()) {
+                crate::connections::snowflake::execute(c, stmt)
+                    .await
+                    .expect(stmt);
+            }
+        }
         Pool::Postgres(_) => unreachable!("postgres has testdb"),
     }
     db.close().await;
@@ -464,6 +499,14 @@ pub(crate) async fn texts(server: &Server, sql: &str) -> Vec<String> {
                 Some(r.swap_remove(0))
             })
             .collect(),
+        Pool::Snowflake(c) => {
+            let mut rows = c.run(sql, &[]).await.expect(sql);
+            assert_eq!(rows.partitions, 1, "{sql}: more rows than a test reads");
+            std::mem::take(&mut rows.first)
+                .into_iter()
+                .map(|mut r| r.swap_remove(0))
+                .collect()
+        }
         Pool::Postgres(_) => unreachable!("postgres has testdb"),
     };
     db.close().await;

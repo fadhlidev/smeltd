@@ -1,5 +1,5 @@
-//! Tests of `table_output` against real MySQL, MariaDB, SQL Server and
-//! ClickHouse servers (the shared reusable containers). Tables are named `e2e_to_*`,
+//! Tests of `table_output` against real MySQL, MariaDB, SQL Server,
+//! ClickHouse and Snowflake (fakesnow) servers (the shared reusable containers). Tables are named `e2e_to_*`,
 //! unused by any other test, and dropped before they are made.
 
 use std::sync::Arc;
@@ -12,7 +12,9 @@ use serde_json::json;
 
 use super::connection_tests::to;
 use super::tests::{people, plain, write};
-use crate::nodes::testservers::{Server, clickhouse, mariadb, mysql, setup, sqlserver, texts};
+use crate::nodes::testservers::{
+    Server, clickhouse, mariadb, mysql, setup, snowflake, sqlserver, texts,
+};
 use crate::pipeline::BATCH_ROWS;
 use crate::types;
 
@@ -235,5 +237,65 @@ async fn writes_to_clickhouse() {
     let detail = d.detail.unwrap_or_default();
     assert!(detail.contains("Int8"), "{detail}");
     let rows = "SELECT toString(count()) FROM e2e_to_small";
+    assert_eq!(texts(server, rows).await, ["0"]);
+}
+
+/// Snowflake takes every type and many rows; a value its column can't
+/// hold exactly fails the node naming the field (rows written before
+/// stay: there is no transaction).
+#[tokio::test]
+async fn writes_to_snowflake() {
+    let server = snowflake();
+    setup(
+        server,
+        r#"DROP TABLE IF EXISTS "e2e_to_types";
+         CREATE TABLE "e2e_to_types" ("i" NUMBER(38, 0), "f" FLOAT, "d" NUMBER(10, 3),
+             "b" BOOLEAN, "s" VARCHAR(10), "dt" DATE, "ts" TIMESTAMP_NTZ(6), "bin" BINARY);
+         DROP TABLE IF EXISTS "e2e_to_many";
+         CREATE TABLE "e2e_to_many" ("id" NUMBER(38, 0) NOT NULL, "name" TEXT);
+         INSERT INTO "e2e_to_many" VALUES (-1, 'old');
+         DROP TABLE IF EXISTS "e2e_to_small";
+         CREATE TABLE "e2e_to_small" ("id" NUMBER(2, 0), "name" VARCHAR(1))"#,
+    )
+    .await;
+    write(to(server, "e2e_to_types", json!({})), vec![every_type()])
+        .await
+        .expect("written");
+    let got = texts(
+        server,
+        r#"SELECT "i" || '|' || "f" || '|' || "d" || '|' || "b" || '|' || "s" || '|' || "dt"
+             || '|' || "ts" || '|' || hex_encode("bin")
+         FROM "e2e_to_types" WHERE "i" IS NOT NULL"#,
+    )
+    .await;
+    assert_eq!(
+        got,
+        ["7|1.5|12.345|true|hé|2022-01-08|2023-11-14 22:13:20.123456|0001"]
+    );
+    let nulls = texts(
+        server,
+        r#"SELECT count(*)::text FROM "e2e_to_types"
+         WHERE "i" IS NULL AND "f" IS NULL AND "d" IS NULL AND "ts" IS NULL AND "bin" IS NULL"#,
+    )
+    .await;
+    assert_eq!(nulls, ["1"]);
+
+    let cfg = to(server, "e2e_to_many", json!({ "truncate": true }));
+    let n = BATCH_ROWS * 2 + 3;
+    write(cfg, many(n)).await.expect("written");
+    let sum: usize = (0..n).sum();
+    let count = r#"SELECT count(*) || '/' || sum("id")::number(38, 0) FROM "e2e_to_many""#;
+    assert_eq!(texts(server, count).await, [format!("{n}/{sum}")]);
+
+    let small = to(server, "e2e_to_small", json!({}));
+    let d = write(small, vec![people(&[1, 2], &[Some("a"), Some("bc")])])
+        .await
+        .expect_err("too long");
+    let detail = d.detail.unwrap_or_default();
+    assert!(
+        detail.contains("A value of field \"name\" doesn't fit column type VARCHAR(1)"),
+        "{detail}"
+    );
+    let rows = r#"SELECT count(*)::text FROM "e2e_to_small""#;
     assert_eq!(texts(server, rows).await, ["0"]);
 }

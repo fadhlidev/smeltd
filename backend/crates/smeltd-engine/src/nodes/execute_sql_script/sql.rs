@@ -1,12 +1,14 @@
-//! Running `execute_sql_script` on MySQL, MariaDB, SQLite, SQL Server or
-//! ClickHouse: one pooled connection, a transaction around everything
+//! Running `execute_sql_script` on MySQL, MariaDB, SQLite, SQL Server,
+//! ClickHouse or Snowflake: one pooled connection, a transaction around everything
 //! when asked, and the SQL once or per record.
 //!
 //! These databases don't say a parameter's type, so each field binds as
 //! its own type and the database converts it. ClickHouse has no
 //! transactions (each statement is kept as it runs) and names its
 //! parameters `{p1:Type}`, `{p2:Type}`...; values go as text the server
-//! parses as the type written there.
+//! parses as the type written there. Snowflake has no transactions here
+//! either (its SQL API runs one statement per request); a script runs
+//! statement by statement, and parameters are `?`, bound as text.
 
 use std::ops::{Deref, DerefMut};
 
@@ -21,6 +23,7 @@ use sqlx::{
 use super::Checked;
 use super::run::failed;
 use crate::connections::clickhouse::{execute, query};
+use crate::connections::snowflake;
 use crate::connections::split;
 use crate::connections::{Database, Pool, SqlServerManager};
 use crate::nodes::db_source::connect_failed;
@@ -29,7 +32,8 @@ use crate::nodes::postgres::plan::{Pick, Plan, TableColumn, Target};
 use crate::nodes::sql_write::{Cols, add_mysql, add_sqlite, bind_sqlserver};
 use crate::pipeline::NodeIo;
 use crate::types;
-use datafusion::sql::sqlparser::dialect::ClickHouseDialect;
+use datafusion::sql::sqlparser::dialect::{ClickHouseDialect, SnowflakeDialect};
+use datafusion::sql::sqlparser::tokenizer::{Token, Tokenizer};
 
 /// A sqlx connection, inside a transaction or not.
 enum Held<DB: sqlx::Database> {
@@ -89,6 +93,8 @@ enum Link {
     },
     /// ClickHouse, which keeps each statement as it runs.
     Clickhouse(Box<clickhouse::Client>),
+    /// Snowflake, which keeps each statement as it runs.
+    Snowflake(Box<snowflake::Client>),
 }
 
 /// Runs everything on a connection of `db`: the script once, or the SQL
@@ -142,6 +148,7 @@ async fn open(db: &Database, tx: bool) -> Result<Link, Diagnostic> {
             }
         }
         Pool::Clickhouse(c) => Link::Clickhouse(c.clone()),
+        Pool::Snowflake(c) => Link::Snowflake(c.clone()),
         Pool::Postgres(_) => unreachable!("PostgreSQL runs through its own connection"),
     })
 }
@@ -227,6 +234,7 @@ async fn count_params(c: &Checked, link: &mut Link) -> Result<(), Diagnostic> {
         Link::Sqlite(h) => h.prepare(sql).await.map(|s| count(s.parameters())),
         Link::Sqlserver { conn, .. } => Ok(undeclared(conn, &c.sql).await),
         Link::Clickhouse(_) => Ok(clickhouse_params(&c.sql)),
+        Link::Snowflake(_) => Ok(snowflake_params(&c.sql)),
     }
     .map_err(|e| failed(&e, None))?;
     let Some(n) = n else {
@@ -274,6 +282,18 @@ pub(super) fn clickhouse_params(sql: &str) -> Option<usize> {
         highest = highest.max(n);
     }
     Some(highest)
+}
+
+/// The number of `?` parameters of Snowflake `sql`, or `None` when it
+/// can't be read (the server then checks when it runs).
+pub(super) fn snowflake_params(sql: &str) -> Option<usize> {
+    let tokens = Tokenizer::new(&SnowflakeDialect {}, sql).tokenize().ok()?;
+    Some(
+        tokens
+            .iter()
+            .filter(|t| matches!(t, Token::Placeholder(p) if p == "?"))
+            .count(),
+    )
 }
 
 /// The number of parameters a statement says it has, if it says.
@@ -341,6 +361,18 @@ async fn bound(
                     .map_err(|e| failed(&e, at))?;
                 while cursor.next().await.map_err(|e| failed(&e, at))?.is_some() {}
             }
+            Link::Snowflake(client) => {
+                let values = cols
+                    .0
+                    .iter()
+                    .map(|col| col.snowflake_text(row))
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(|e| failed(&e, at))?;
+                client
+                    .run(&c.sql, &values)
+                    .await
+                    .map_err(|e| failed(&e, at))?;
+            }
         }
     }
     if converted.passed.num_rows() == 0 {
@@ -383,6 +415,14 @@ async fn exec(link: &mut Link, sql: &str, row: Option<usize>) -> Result<(), Diag
             }
             Ok(())
         }
+        Link::Snowflake(client) => {
+            for statement in split(&SnowflakeDialect {}, sql) {
+                snowflake::execute(client, statement)
+                    .await
+                    .map_err(|e| failed(&e, row))?;
+            }
+            Ok(())
+        }
     }
 }
 
@@ -400,7 +440,7 @@ async fn commit(link: Link) -> Result<(), Diagnostic> {
             }
             Ok(())
         }
-        Link::Clickhouse(_) => Ok(()),
+        Link::Clickhouse(_) | Link::Snowflake(_) => Ok(()),
     }
 }
 

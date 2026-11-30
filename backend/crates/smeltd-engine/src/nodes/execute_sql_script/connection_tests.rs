@@ -1,6 +1,6 @@
 //! Tests of `execute_sql_script` through a `connection` on databases other
 //! than PostgreSQL: SQLite files here, and the same runs on MySQL, MariaDB,
-//! SQL Server and ClickHouse.
+//! SQL Server, ClickHouse and Snowflake (fakesnow).
 
 use std::sync::Arc;
 
@@ -13,7 +13,7 @@ use super::ExecuteSqlScript;
 use crate::nodes::postgres::testdb;
 use crate::nodes::testing::{collect, config};
 use crate::nodes::testservers::{
-    LiteFile, Server, clickhouse, mariadb, mysql, setup, sqlserver, texts,
+    LiteFile, Server, clickhouse, mariadb, mysql, setup, snowflake, sqlserver, texts,
 };
 use crate::registry::NodeSpec;
 
@@ -336,4 +336,79 @@ fn counts_clickhouse_params() {
     assert_eq!(n("SELECT {name:String}"), None);
     assert_eq!(n("SELECT '{', map('a', 1)"), Some(0));
     assert_eq!(n("SELECT {"), Some(0));
+}
+
+/// Snowflake runs scripts once (statement by statement) and per record
+/// with `?` parameters bound as text; with no transactions, rows before a
+/// failure stay. Too few fields for the parameters fail at `params`.
+#[tokio::test]
+async fn runs_on_snowflake() {
+    let server = snowflake();
+    setup(
+        server,
+        r#"DROP TABLE IF EXISTS "e2e_es_notes"; CREATE TABLE "e2e_es_notes"
+         ("n" NUMBER(38, 0) NOT NULL, "note" TEXT)"#,
+    )
+    .await;
+    let count = r#"SELECT count(*)::text FROM "e2e_es_notes""#;
+    let once = r#"INSERT INTO "e2e_es_notes" ("n") VALUES (1);
+        INSERT INTO "e2e_es_notes" ("n") VALUES (2);"#;
+    run(
+        script(server, once, json!({})),
+        vec![notes(&[Some(7)], &[None])],
+    )
+    .await
+    .expect("once");
+    assert_eq!(texts(server, count).await, ["2"]);
+
+    let insert = r#"INSERT INTO "e2e_es_notes" ("n", "note") VALUES (?, ?)"#;
+    let each = json!({ "each_record": true, "params": [{ "name": "id" }, { "name": "note" }] });
+    run(
+        script(server, insert, each.clone()),
+        vec![notes(&[Some(10), Some(11)], &[Some("it's"), None])],
+    )
+    .await
+    .expect("each");
+    assert_eq!(
+        texts(
+            server,
+            r#"SELECT coalesce("note", 'NULL') FROM "e2e_es_notes" WHERE "n" >= 10 ORDER BY "n""#
+        )
+        .await,
+        ["it's", "NULL"]
+    );
+
+    let d = run(
+        script(server, insert, each),
+        vec![notes(&[Some(20), None], &[None, None])],
+    )
+    .await
+    .expect_err("null");
+    assert_eq!(d.summary, "Running the SQL for record 2 of a batch failed.");
+    assert_eq!(texts(server, count).await, ["5"]);
+
+    let one = json!({ "each_record": true, "params": [{ "name": "id" }] });
+    let d = run(
+        script(server, insert, one),
+        vec![notes(&[Some(1)], &[None])],
+    )
+    .await
+    .expect_err("count");
+    assert_eq!(
+        d.summary,
+        "The SQL has 2 parameter(s) but \"params\" lists 1 field(s)."
+    );
+    let d = run(script(server, "SELEC 1", json!({})), vec![])
+        .await
+        .expect_err("syntax");
+    assert_eq!(d.summary, "Running the SQL failed.");
+}
+
+/// The `?` of a Snowflake statement, outside strings and names.
+#[test]
+fn counts_snowflake_params() {
+    use super::sql::snowflake_params as n;
+    assert_eq!(n("SELECT 1"), Some(0));
+    assert_eq!(n("SELECT ?, '?', \"?\", ?"), Some(2));
+    assert_eq!(n("SELECT 'open"), None);
 }
