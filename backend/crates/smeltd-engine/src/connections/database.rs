@@ -11,6 +11,7 @@ use sqlx::postgres::{PgConnectOptions, PgPool, PgSslMode};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePool};
 use sqlx::{ConnectOptions as _, Database as SqlxDatabase};
 
+use super::clickhouse;
 use super::config::{Connection, Driver, PoolConfig, SslMode};
 use super::sqlserver::{self, SqlServerPool};
 use crate::dialect::Dialect;
@@ -26,6 +27,8 @@ pub enum Pool {
     Sqlite(SqlitePool),
     /// SQL Server.
     Sqlserver(SqlServerPool),
+    /// ClickHouse: the client pools its HTTP connections itself.
+    Clickhouse(Box<::clickhouse::Client>),
 }
 
 /// An opened connection: its pool plus what messages need.
@@ -81,6 +84,7 @@ impl Database {
             Driver::Mysql | Driver::Mariadb => Pool::Mysql(lazy(&c.pool, mysql(c)?)),
             Driver::Sqlite => Pool::Sqlite(lazy(&c.pool, sqlite(c)?)),
             Driver::Sqlserver => Pool::Sqlserver(sqlserver::pool(c)?),
+            Driver::Clickhouse => Pool::Clickhouse(Box::new(clickhouse::client(c)?)),
         };
         Ok(Self {
             pool,
@@ -103,8 +107,9 @@ impl Database {
             Pool::Postgres(p) => p.close().await,
             Pool::Mysql(p) => p.close().await,
             Pool::Sqlite(p) => p.close().await,
-            // bb8 closes its connections when the last handle drops.
-            Pool::Sqlserver(_) => {}
+            // bb8 and the ClickHouse client close their connections when
+            // the last handle drops.
+            Pool::Sqlserver(_) | Pool::Clickhouse(_) => {}
         }
     }
 }

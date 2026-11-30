@@ -1,13 +1,16 @@
 //! Running a SQL script on a database for the `sql` workflow task: any
 //! number of statements, inside one transaction when asked.
 
-use datafusion::sql::sqlparser::dialect::PostgreSqlDialect;
+use datafusion::sql::sqlparser::dialect::{
+    ClickHouseDialect, Dialect as SqlDialect, PostgreSqlDialect,
+};
 use datafusion::sql::sqlparser::tokenizer::{Location, Token, Tokenizer};
 use smeltd_core::Diagnostic;
 use sqlx::AssertSqlSafe;
 
+use super::clickhouse;
 use super::database::{Database, Pool};
-use super::probe::connect_or;
+use super::probe::{clickhouse_failed, connect_or};
 use super::sqlserver::SqlServerClient;
 
 impl Database {
@@ -61,6 +64,17 @@ impl Database {
                     .await
                     .map_err(|e| failed(&e))?
             }
+            // No transactions there: `transaction` changes nothing, each
+            // statement is kept as soon as it ran.
+            Pool::Clickhouse(c) => {
+                let mut total = 0;
+                for statement in split(&ClickHouseDialect {}, script) {
+                    total += clickhouse::execute(c, statement)
+                        .await
+                        .map_err(|e| clickhouse_failed(&e, connect, failed))?;
+                }
+                total
+            }
         })
     }
 }
@@ -106,7 +120,13 @@ async fn simple(conn: &mut SqlServerClient, sql: &str) -> Result<(), tiberius::e
 /// are dropped. A script the tokenizer can't read stays whole, so the
 /// server reports what is wrong with it.
 fn statements(script: &str) -> Vec<&str> {
-    let Ok(tokens) = Tokenizer::new(&PostgreSqlDialect {}, script).tokenize_with_location() else {
+    split(&PostgreSqlDialect {}, script)
+}
+
+/// Splits `script` into its statements as [`statements`] does, reading
+/// strings, quoted names and comments the way `dialect` writes them.
+pub(crate) fn split<'s>(dialect: &dyn SqlDialect, script: &'s str) -> Vec<&'s str> {
+    let Ok(tokens) = Tokenizer::new(dialect, script).tokenize_with_location() else {
         return vec![script];
     };
     let mut out = Vec::new();
@@ -154,7 +174,7 @@ pub(crate) fn offset(text: &str, at: Location) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::statements;
+    use super::{ClickHouseDialect, split, statements};
 
     /// `;` inside strings, quoted names, dollar quotes and comments
     /// doesn't split; blank pieces are dropped; multi-byte text and
@@ -175,5 +195,15 @@ mod tests {
         assert!(statements(" ; -- only\n").is_empty());
         assert_eq!(statements("SELECT 'open"), ["SELECT 'open"]);
         assert_eq!(statements("VACUUM"), ["VACUUM"]);
+    }
+
+    /// ClickHouse scripts split outside its backtick names and strings.
+    #[test]
+    fn splits_clickhouse() {
+        let s = "INSERT INTO `a;b` VALUES ('x;y');\nSELECT 1;";
+        assert_eq!(
+            split(&ClickHouseDialect {}, s),
+            ["INSERT INTO `a;b` VALUES ('x;y')", "\nSELECT 1"]
+        );
     }
 }

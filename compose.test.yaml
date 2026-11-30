@@ -43,6 +43,15 @@ services:
     ports:
       - "127.0.0.1:${SMELTD_TEST_MSSQL_PORT:-51433}:1433"
 
+  clickhouse:
+    image: docker.io/clickhouse/clickhouse-server:25.8
+    environment:
+      CLICKHOUSE_USER: smeltd
+      CLICKHOUSE_PASSWORD: test-only-password
+      CLICKHOUSE_DB: test
+    ports:
+      - "127.0.0.1:${SMELTD_TEST_CLICKHOUSE_PORT:-58123}:8123"
+
   mailpit:
     image: docker.io/axllent/mailpit:v1.29
     environment:

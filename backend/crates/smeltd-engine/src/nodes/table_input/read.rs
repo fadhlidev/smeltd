@@ -87,6 +87,7 @@ impl Reader {
                 let mut conn = p.get().await.map_err(|e| connect_failed(db, e))?;
                 mssql::read(&mut conn, sql, io).await
             }
+            Pool::Clickhouse(c) => super::clickhouse::read(c, sql, io).await,
         }
     }
 }

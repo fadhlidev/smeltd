@@ -9,7 +9,8 @@ use arrow_schema::{DataType, Field, Schema};
 use serde_json::{Value, json};
 use smeltd_core::Diagnostic;
 
-use super::keyed::{Statements, temp_name};
+use super::conn::Table;
+use super::keyed::{Statements, empty_temp, literal, temp_name};
 use crate::dialect::Dialect;
 use crate::nodes::delete::Delete;
 use crate::nodes::postgres::keyed::{Action, Missing};
@@ -68,12 +69,80 @@ pub(super) async fn rows(server: &Server, table: &str) -> Vec<String> {
     .await
 }
 
+/// Statements on `table` through `cols`, the first the key, staging in
+/// tables named as each dialect names temporary ones.
+fn st(dialect: Dialect, table: &str, cols: &[String]) -> Statements {
+    let stage = Table::new(None, &temp_name(dialect, "smeltd_stage"));
+    let last = Table::new(None, &temp_name(dialect, "smeltd_last"));
+    Statements::new(dialect, table, cols, 1, &stage, &last)
+}
+
+/// ClickHouse stages in plain tables of the database, applies through a
+/// `Join` table and mutations, and empties with `TRUNCATE`.
+#[test]
+fn clickhouse_statements() {
+    let cols = ["id".to_owned(), "name".to_owned()];
+    let stage = Table::new(Some("db"), "st_1");
+    let last = Table::new(Some("db"), "la_1");
+    let s = Statements::new(Dialect::Clickhouse, "`t`", &cols, 1, &stage, &last);
+    let made = s.create_temps();
+    assert_eq!(made.len(), 3, "{made:?}");
+    assert_eq!(made[0], "DROP TABLE IF EXISTS `db`.`st_1`");
+    assert!(made[2].starts_with("CREATE TABLE `db`.`st_1` ENGINE = Memory AS SELECT"));
+    assert!(made[2].contains("CAST(0 AS Int64) AS `smeltd_seq`"));
+    let keep = s.keep_last();
+    assert!(
+        keep.starts_with("CREATE TABLE `db`.`la_1` ENGINE = Join(ANY, LEFT, smeltd_key)"),
+        "{keep}"
+    );
+    assert!(keep.contains("toString(tuple(`id`)) AS smeltd_key"));
+    let up = s.apply(Action::Upsert { update: true });
+    assert_eq!(
+        up[0],
+        "ALTER TABLE `t` UPDATE `name` = joinGet('db.la_1', 'name', toString(tuple(`id`))) \
+         WHERE toString(tuple(`id`)) IN (SELECT smeltd_key FROM `db`.`la_1`) \
+         SETTINGS mutations_sync = 2"
+    );
+    assert_eq!(
+        up[1],
+        "INSERT INTO `t` (`id`, `name`) SELECT `id`, `name` FROM `db`.`la_1` \
+         WHERE smeltd_key NOT IN (SELECT toString(tuple(`id`)) FROM `t`)"
+    );
+    assert!(s.apply(Action::Delete(Missing::Fail))[0].starts_with("ALTER TABLE `t` DELETE WHERE"));
+    assert!(
+        s.missing()
+            .starts_with("SELECT toInt64(count()) FROM `db`.`la_1` WHERE")
+    );
+    let plain = Statements::new(
+        Dialect::Clickhouse,
+        "`t`",
+        &cols,
+        1,
+        &stage,
+        &Table::new(None, "la_2"),
+    );
+    assert!(plain.apply(Action::Update(Missing::Ignore))[0].contains("joinGet('la_2'"));
+}
+
+/// Temporary names, emptying and literals per dialect.
+#[test]
+fn temp_helpers() {
+    assert_eq!(temp_name(Dialect::Mysql, "x"), "x");
+    let a = temp_name(Dialect::Clickhouse, "x");
+    assert!(a.starts_with("x_") && a.len() == 34, "{a}");
+    assert_ne!(a, temp_name(Dialect::Clickhouse, "x"));
+    assert_eq!(empty_temp(Dialect::Clickhouse, "`x`"), "TRUNCATE TABLE `x`");
+    assert_eq!(empty_temp(Dialect::Sqlite, "x"), "DELETE FROM x");
+    assert_eq!(literal(r"it's \ ok"), r"'it\'s \\ ok'");
+    assert_eq!(literal(""), "''");
+}
+
 /// Statements of each dialect: temp names, the last-per-key copy, and the
 /// clauses of each action.
 #[test]
 fn statements() {
     let cols = ["id".to_owned(), "name".to_owned()];
-    let s = Statements::new(Dialect::Mysql, "`t`", &cols, 1);
+    let s = st(Dialect::Mysql, "`t`", &cols);
     assert_eq!(s.rest(), ["`name`"]);
     let made = s.create_temps();
     assert_eq!(made[0], "DROP TEMPORARY TABLE IF EXISTS `smeltd_stage`");
@@ -92,13 +161,13 @@ fn statements() {
     assert_eq!(s.apply(Action::Upsert { update: false }).len(), 1);
     assert!(s.apply(Action::Delete(Missing::Fail))[0].starts_with("DELETE t FROM"));
 
-    let ms = Statements::new(Dialect::Sqlserver, "[t]", &cols, 1);
+    let ms = st(Dialect::Sqlserver, "[t]", &cols);
     assert_eq!(temp_name(Dialect::Sqlserver, "x"), "#x");
     assert!(ms.create_temps()[2].contains("INTO [#smeltd_stage]"));
     assert!(ms.apply(Action::Update(Missing::Ignore))[0].starts_with("UPDATE t SET t.[name]"));
     assert!(ms.missing().contains("FROM [#smeltd_last] AS s"));
 
-    let lite = Statements::new(Dialect::Sqlite, "\"t\"", &cols, 1);
+    let lite = st(Dialect::Sqlite, "\"t\"", &cols);
     assert_eq!(
         lite.drop_temps()[1],
         "DROP TABLE IF EXISTS temp.\"smeltd_last\""
@@ -111,7 +180,7 @@ fn statements() {
             .starts_with("DELETE FROM \"t\" AS t WHERE EXISTS")
     );
 
-    let pg = Statements::new(Dialect::Postgres, "\"t\"", &cols[..1], 1);
+    let pg = st(Dialect::Postgres, "\"t\"", &cols[..1]);
     assert!(pg.rest().is_empty());
     assert_eq!(pg.apply(Action::Upsert { update: true }).len(), 1);
     assert!(pg.create_temps()[3].ends_with("WITH NO DATA"));

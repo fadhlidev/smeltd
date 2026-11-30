@@ -1,9 +1,12 @@
-//! Running `execute_sql_script` on MySQL, MariaDB, SQLite or SQL Server:
-//! one pooled connection, a transaction around everything when asked,
-//! and the SQL once or per record.
+//! Running `execute_sql_script` on MySQL, MariaDB, SQLite, SQL Server or
+//! ClickHouse: one pooled connection, a transaction around everything
+//! when asked, and the SQL once or per record.
 //!
 //! These databases don't say a parameter's type, so each field binds as
-//! its own type and the database converts it.
+//! its own type and the database converts it. ClickHouse has no
+//! transactions (each statement is kept as it runs) and names its
+//! parameters `{p1:Type}`, `{p2:Type}`...; values go as text the server
+//! parses as the type written there.
 
 use std::ops::{Deref, DerefMut};
 
@@ -17,6 +20,8 @@ use sqlx::{
 
 use super::Checked;
 use super::run::failed;
+use crate::connections::clickhouse::{execute, query};
+use crate::connections::split;
 use crate::connections::{Database, Pool, SqlServerManager};
 use crate::nodes::db_source::connect_failed;
 use crate::nodes::plan_cache::PlanCache;
@@ -24,6 +29,7 @@ use crate::nodes::postgres::plan::{Pick, Plan, TableColumn, Target};
 use crate::nodes::sql_write::{Cols, add_mysql, add_sqlite, bind_sqlserver};
 use crate::pipeline::NodeIo;
 use crate::types;
+use datafusion::sql::sqlparser::dialect::ClickHouseDialect;
 
 /// A sqlx connection, inside a transaction or not.
 enum Held<DB: sqlx::Database> {
@@ -81,6 +87,8 @@ enum Link {
         /// A transaction is open.
         tx: bool,
     },
+    /// ClickHouse, which keeps each statement as it runs.
+    Clickhouse(Box<clickhouse::Client>),
 }
 
 /// Runs everything on a connection of `db`: the script once, or the SQL
@@ -133,6 +141,7 @@ async fn open(db: &Database, tx: bool) -> Result<Link, Diagnostic> {
                 tx,
             }
         }
+        Pool::Clickhouse(c) => Link::Clickhouse(c.clone()),
         Pool::Postgres(_) => unreachable!("PostgreSQL runs through its own connection"),
     })
 }
@@ -217,6 +226,7 @@ async fn count_params(c: &Checked, link: &mut Link) -> Result<(), Diagnostic> {
         Link::Mysql(h) => h.prepare(sql).await.map(|s| count(s.parameters())),
         Link::Sqlite(h) => h.prepare(sql).await.map(|s| count(s.parameters())),
         Link::Sqlserver { conn, .. } => Ok(undeclared(conn, &c.sql).await),
+        Link::Clickhouse(_) => Ok(clickhouse_params(&c.sql)),
     }
     .map_err(|e| failed(&e, None))?;
     let Some(n) = n else {
@@ -243,6 +253,27 @@ async fn undeclared(
     let stream = q.query(&mut **conn).await.ok()?;
     let rows = stream.into_first_result().await.ok()?;
     Some(rows.len())
+}
+
+/// The number of ClickHouse parameters (`{p1:Type}`...) of `sql`: the
+/// highest number used, or `None` when it uses other names, which the
+/// server checks when it runs.
+pub(super) fn clickhouse_params(sql: &str) -> Option<usize> {
+    let mut highest = 0;
+    let mut rest = sql;
+    while let Some(i) = rest.find('{') {
+        rest = &rest[i + 1..];
+        let Some((name, _)) = rest.split_once(':') else {
+            break;
+        };
+        let name = name.trim();
+        if name.is_empty() || name.contains(['{', '}', '\'', '\n']) {
+            continue;
+        }
+        let n = name.strip_prefix('p')?.parse::<usize>().ok()?;
+        highest = highest.max(n);
+    }
+    Some(highest)
 }
 
 /// The number of parameters a statement says it has, if it says.
@@ -298,6 +329,18 @@ async fn bound(
                 }
                 q.execute(&mut ***conn).await.map_err(|e| failed(&e, at))?;
             }
+            Link::Clickhouse(client) => {
+                let values = cols
+                    .0
+                    .iter()
+                    .map(|col| col.text(row))
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(|e| failed(&e, at))?;
+                let mut cursor = query(client, &c.sql, &values)
+                    .fetch_bytes("Null")
+                    .map_err(|e| failed(&e, at))?;
+                while cursor.next().await.map_err(|e| failed(&e, at))?.is_some() {}
+            }
         }
     }
     if converted.passed.num_rows() == 0 {
@@ -332,6 +375,14 @@ async fn exec(link: &mut Link, sql: &str, row: Option<usize>) -> Result<(), Diag
                 .map_err(|e| failed(&e, row))?;
             Ok(())
         }
+        Link::Clickhouse(client) => {
+            for statement in split(&ClickHouseDialect {}, sql) {
+                execute(client, statement)
+                    .await
+                    .map_err(|e| failed(&e, row))?;
+            }
+            Ok(())
+        }
     }
 }
 
@@ -349,6 +400,7 @@ async fn commit(link: Link) -> Result<(), Diagnostic> {
             }
             Ok(())
         }
+        Link::Clickhouse(_) => Ok(()),
     }
 }
 

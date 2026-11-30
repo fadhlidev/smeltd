@@ -31,6 +31,7 @@ async fn opens_lazily() {
         (Driver::Mysql, Dialect::Mysql, "localhost:3306"),
         (Driver::Mariadb, Dialect::Mysql, "localhost:3306"),
         (Driver::Sqlserver, Dialect::Sqlserver, "localhost:1433"),
+        (Driver::Clickhouse, Dialect::Clickhouse, "localhost:8123"),
     ] {
         let db = Database::open(&conn(d, "shop")).expect("test value");
         assert_eq!(db.dialect, want);
@@ -53,7 +54,12 @@ async fn maps_every_sslmode() {
         SslMode::VerifyCa,
         SslMode::VerifyFull,
     ] {
-        for d in [Driver::Postgres, Driver::Mysql, Driver::Sqlserver] {
+        for d in [
+            Driver::Postgres,
+            Driver::Mysql,
+            Driver::Sqlserver,
+            Driver::Clickhouse,
+        ] {
             let mut c = conn(d, "shop");
             c.sslmode = mode;
             assert!(Database::open(&c).is_ok(), "{d:?} {mode:?}");
@@ -74,11 +80,13 @@ async fn checks_options() {
     assert!(with(Driver::Mysql, "timezone").is_ok());
     assert!(with(Driver::Sqlserver, "instance").is_ok());
     assert!(with(Driver::Sqlserver, "application_name").is_ok());
+    assert!(with(Driver::Clickhouse, "max_execution_time").is_ok());
     for (d, k) in [
         (Driver::Mysql, "bogus"),
         (Driver::Sqlserver, "bogus"),
         (Driver::Sqlite, "bad key;"),
         (Driver::Sqlite, ""),
+        (Driver::Clickhouse, "a&b"),
     ] {
         let e = with(d, k).expect_err("should fail");
         assert!(e.summary.contains("isn't known"), "{}", e.summary);

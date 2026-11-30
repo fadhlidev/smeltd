@@ -1,5 +1,5 @@
-//! Tests of `table_output` against real MySQL, MariaDB and SQL Server
-//! servers (the shared reusable containers). Tables are named `e2e_to_*`,
+//! Tests of `table_output` against real MySQL, MariaDB, SQL Server and
+//! ClickHouse servers (the shared reusable containers). Tables are named `e2e_to_*`,
 //! unused by any other test, and dropped before they are made.
 
 use std::sync::Arc;
@@ -12,7 +12,7 @@ use serde_json::json;
 
 use super::connection_tests::to;
 use super::tests::{people, plain, write};
-use crate::nodes::testservers::{Server, mariadb, mysql, setup, sqlserver, texts};
+use crate::nodes::testservers::{Server, clickhouse, mariadb, mysql, setup, sqlserver, texts};
 use crate::pipeline::BATCH_ROWS;
 use crate::types;
 
@@ -166,4 +166,74 @@ async fn writes_to_sqlserver() {
     write(cfg, many(n)).await.expect("written");
     let sum: usize = (0..n).sum();
     assert_eq!(texts(server, count).await, [format!("{n}/{sum}")]);
+}
+
+/// ClickHouse takes every type and many rows; a value its column can't
+/// hold, or a null for a column that can't be null, fails the node (rows
+/// written before stay: ClickHouse has no transactions).
+#[tokio::test]
+async fn writes_to_clickhouse() {
+    let server = clickhouse();
+    setup(
+        server,
+        "DROP TABLE IF EXISTS e2e_to_types;
+         CREATE TABLE e2e_to_types (i Nullable(Int64), f Nullable(Float64),
+             d Nullable(Decimal(10, 3)), b Nullable(Bool), s Nullable(String), dt Nullable(Date),
+             ts Nullable(DateTime64(6, 'UTC')), bin Nullable(String))
+             ENGINE = MergeTree ORDER BY tuple();
+         DROP TABLE IF EXISTS e2e_to_many;
+         CREATE TABLE e2e_to_many (id Int64, name Nullable(String))
+             ENGINE = MergeTree ORDER BY id;
+         INSERT INTO e2e_to_many VALUES (-1, 'old');
+         DROP TABLE IF EXISTS e2e_to_small;
+         CREATE TABLE e2e_to_small (id Int8, name Nullable(String), d Decimal(5, 1))
+             ENGINE = MergeTree ORDER BY id",
+    )
+    .await;
+    write(to(server, "e2e_to_types", json!({})), vec![every_type()])
+        .await
+        .expect("written");
+    let got = texts(
+        server,
+        "SELECT concatWithSeparator('|', toString(i), toString(f), toString(d), toString(b),
+             s, toString(dt), toString(ts), hex(bin)) FROM e2e_to_types WHERE i IS NOT NULL",
+    )
+    .await;
+    assert_eq!(
+        got,
+        ["7|1.5|12.345|true|hé|2022-01-08|2023-11-14 22:13:20.123456|0001"]
+    );
+    let nulls = texts(
+        server,
+        "SELECT toString(countIf(isNull(f) AND isNull(d) AND isNull(ts) AND isNull(bin)))
+         FROM e2e_to_types WHERE i IS NULL",
+    )
+    .await;
+    assert_eq!(nulls, ["1"]);
+
+    let cfg = to(server, "e2e_to_many", json!({ "truncate": true }));
+    let null_id = plain(vec![
+        (
+            "id",
+            Arc::new(Int64Array::from(vec![None::<i64>])) as ArrayRef,
+        ),
+        ("name", Arc::new(StringArray::from(vec![Some("x")]))),
+    ]);
+    write(cfg.clone(), vec![null_id])
+        .await
+        .expect_err("not null");
+    let n = BATCH_ROWS * 2 + 3;
+    write(cfg, many(n)).await.expect("written");
+    let sum: usize = (0..n).sum();
+    let count = "SELECT concat(toString(count()), '/', toString(sum(id))) FROM e2e_to_many";
+    assert_eq!(texts(server, count).await, [format!("{n}/{sum}")]);
+
+    let small = to(server, "e2e_to_small", json!({}));
+    let d = write(small.clone(), vec![people(&[1, 300], &[None, None])])
+        .await
+        .expect_err("too big");
+    let detail = d.detail.unwrap_or_default();
+    assert!(detail.contains("Int8"), "{detail}");
+    let rows = "SELECT toString(count()) FROM e2e_to_small";
+    assert_eq!(texts(server, rows).await, ["0"]);
 }

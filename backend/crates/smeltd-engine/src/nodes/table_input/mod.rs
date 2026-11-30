@@ -43,6 +43,7 @@
 //! copies would each run the query and repeat its records.
 
 mod batch;
+pub(crate) mod clickhouse;
 #[cfg(test)]
 mod connection_tests;
 mod mssql;
@@ -66,6 +67,7 @@ use crate::registry::{Category, NodeSpec};
 use read::Reader;
 
 pub(crate) use batch::Sink;
+pub(crate) use clickhouse::read as read_clickhouse;
 pub(crate) use mssql::read as read_sqlserver;
 pub(crate) use sqlx_read::{mysql as read_mysql, sqlite as read_sqlite};
 

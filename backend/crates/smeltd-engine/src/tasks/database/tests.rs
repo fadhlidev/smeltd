@@ -8,7 +8,7 @@ use tokio_util::sync::CancellationToken;
 use super::*;
 use crate::connections::Database;
 use crate::nodes::postgres::testdb;
-use crate::nodes::testservers::{LiteFile, Server, mariadb, mysql, setup, sqlserver};
+use crate::nodes::testservers::{LiteFile, Server, clickhouse, mariadb, mysql, setup, sqlserver};
 use crate::tasks::testing::{error, problem, project, run};
 use crate::{Registry, RunContext, RunReport, RunStatus};
 
@@ -218,4 +218,16 @@ async fn questions_on_servers() {
         setup(server, SETUP).await;
         questions(&server.connection, schema).await;
     }
+}
+
+/// Every question works on ClickHouse, where a schema is a database.
+#[tokio::test]
+async fn questions_on_clickhouse() {
+    setup(
+        clickhouse(),
+        "DROP TABLE IF EXISTS e2e_ce_rows; CREATE TABLE e2e_ce_rows (n Int32) ENGINE = Memory; \
+         INSERT INTO e2e_ce_rows VALUES (1), (2), (3)",
+    )
+    .await;
+    questions(&clickhouse().connection, "test").await;
 }

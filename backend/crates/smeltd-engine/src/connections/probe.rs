@@ -6,6 +6,7 @@ use futures_util::TryStreamExt as _;
 use smeltd_core::{Diagnostic, ValueType};
 use sqlx::AssertSqlSafe;
 
+use super::clickhouse;
 use super::database::{Database, Pool};
 use super::sqlserver::SqlServerClient;
 use crate::dialect::Dialect;
@@ -53,6 +54,10 @@ pub(super) fn columns_sql(dialect: Dialect) -> &'static str {
              FROM INFORMATION_SCHEMA.COLUMNS \
              ORDER BY TABLE_SCHEMA, TABLE_NAME, ORDINAL_POSITION"
         }
+        Dialect::Clickhouse => {
+            "SELECT database, table, name, type FROM system.columns \
+             WHERE database = currentDatabase() ORDER BY table, position"
+        }
     }
 }
 
@@ -63,6 +68,7 @@ pub(super) fn version_sql(dialect: Dialect) -> &'static str {
         Dialect::Mysql => "SELECT VERSION()",
         Dialect::Sqlite => "SELECT sqlite_version()",
         Dialect::Sqlserver => "SELECT CAST(@@VERSION AS NVARCHAR(4000))",
+        Dialect::Clickhouse => "SELECT version()",
     }
 }
 
@@ -179,7 +185,24 @@ impl Database {
                     })
                     .collect()
             }
+            Pool::Clickhouse(c) => clickhouse::text_rows(c, sql.0, &[], width)
+                .await
+                .map_err(|e| clickhouse_failed(&e, connect, failed)),
         }
+    }
+}
+
+/// `connect` for a ClickHouse server that couldn't be reached, `failed`
+/// for the rest.
+pub(crate) fn clickhouse_failed(
+    e: &::clickhouse::error::Error,
+    connect: impl Fn(&dyn std::fmt::Display) -> Diagnostic,
+    failed: impl Fn(&dyn std::fmt::Display) -> Diagnostic,
+) -> Diagnostic {
+    if clickhouse::unreachable(e) {
+        connect(e)
+    } else {
+        failed(e)
     }
 }
 

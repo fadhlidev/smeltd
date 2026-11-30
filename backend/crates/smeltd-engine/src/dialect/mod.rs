@@ -4,12 +4,13 @@
 //! schema.
 //!
 //! PostgreSQL, MySQL/MariaDB and SQLite statements are built with
-//! sea-query; it has no SQL Server backend, so that dialect is written
-//! here (`MERGE`, `[name]` quoting, `OFFSET ... FETCH`).
+//! sea-query; it has no SQL Server or ClickHouse backend, so those
+//! dialects are written here (`MERGE`, `[name]` quoting, `OFFSET ...
+//! FETCH`; `ENGINE = MergeTree`).
 
 #[cfg(test)]
 mod tests;
-mod types;
+pub(crate) mod types;
 
 use sea_query::{
     Alias, ColumnDef, Expr, Index, IntoIden as _, MysqlQueryBuilder, OnConflict,
@@ -30,6 +31,8 @@ pub enum Dialect {
     Sqlite,
     /// Microsoft SQL Server.
     Sqlserver,
+    /// ClickHouse.
+    Clickhouse,
 }
 
 impl From<Driver> for Dialect {
@@ -40,6 +43,7 @@ impl From<Driver> for Dialect {
             Driver::Mysql | Driver::Mariadb => Self::Mysql,
             Driver::Sqlite => Self::Sqlite,
             Driver::Sqlserver => Self::Sqlserver,
+            Driver::Clickhouse => Self::Clickhouse,
         }
     }
 }
@@ -57,14 +61,15 @@ pub struct ColumnSpec<'a> {
 
 impl Dialect {
     /// `name` as a quoted identifier, kept exactly as written: `"a"` for
-    /// PostgreSQL and SQLite, `` `a` `` for MySQL, `[a]` for SQL Server,
+    /// PostgreSQL and SQLite, `` `a` `` for MySQL and ClickHouse, `[a]` for
+    /// SQL Server,
     /// with the closing quote doubled inside.
     pub fn quote(self, name: &str) -> String {
         let iden = Alias::new(name).into_iden();
         let mut out = String::with_capacity(name.len() + 2);
         match self {
             Self::Postgres => PostgresQueryBuilder.prepare_iden(&iden, &mut out),
-            Self::Mysql => MysqlQueryBuilder.prepare_iden(&iden, &mut out),
+            Self::Mysql | Self::Clickhouse => MysqlQueryBuilder.prepare_iden(&iden, &mut out),
             Self::Sqlite => SqliteQueryBuilder.prepare_iden(&iden, &mut out),
             Self::Sqlserver => {
                 out.push('[');
@@ -84,11 +89,13 @@ impl Dialect {
     }
 
     /// The `n`th statement parameter, counted from 1: `$n` for PostgreSQL,
-    /// `@Pn` for SQL Server, `?` for the others.
+    /// `@Pn` for SQL Server, the server parameter `{pn:String}` for
+    /// ClickHouse (which converts it where it is used), `?` for the others.
     pub fn placeholder(self, n: usize) -> String {
         match self {
             Self::Postgres => format!("${n}"),
             Self::Sqlserver => format!("@P{n}"),
+            Self::Clickhouse => format!("{{p{n}:String}}"),
             Self::Mysql | Self::Sqlite => "?".to_owned(),
         }
     }
@@ -123,8 +130,10 @@ impl Dialect {
     ///
     /// # Panics
     /// When `keys` is empty or names a column not in `columns`: callers
-    /// check both first.
+    /// check both first. On ClickHouse, which has no one-row upsert:
+    /// rows change by key there through staged tables.
     pub fn upsert(self, table: &str, columns: &[&str], keys: &[&str]) -> String {
+        assert!(self != Self::Clickhouse, "ClickHouse has no one-row upsert");
         assert!(!keys.is_empty(), "upsert needs a key");
         assert!(
             keys.iter().all(|k| columns.contains(k)),
@@ -187,6 +196,8 @@ impl Dialect {
     /// `CREATE TABLE` for `columns`, with `keys` as primary key when given.
     /// `table` is the unquoted name, `schema` its schema if any. Key
     /// columns get types the database can index (bounded text and bytes).
+    /// ClickHouse tables are `MergeTree`s sorted by the keys (by nothing
+    /// without keys); they don't refuse a second row with the same key.
     pub fn create_table(
         self,
         schema: Option<&str>,
@@ -198,6 +209,9 @@ impl Dialect {
             let ty = self.column_type(c.value_type, keys.contains(&c.name));
             (c.name.to_owned(), ty, c.nullable && !keys.contains(&c.name))
         };
+        if self == Self::Clickhouse {
+            return self.create_merge_tree(schema, table, columns, keys);
+        }
         if self == Self::Sqlserver {
             let mut parts: Vec<String> = columns
                 .iter()
@@ -245,6 +259,43 @@ impl Dialect {
             Self::Mysql => t.build(MysqlQueryBuilder),
             _ => t.build(SqliteQueryBuilder),
         }
+    }
+}
+
+impl Dialect {
+    /// ClickHouse's `CREATE TABLE`: nullable columns are `Nullable(...)`,
+    /// keys never are (a sorting key can't hold null).
+    fn create_merge_tree(
+        self,
+        schema: Option<&str>,
+        table: &str,
+        columns: &[ColumnSpec<'_>],
+        keys: &[&str],
+    ) -> String {
+        let parts: Vec<String> = columns
+            .iter()
+            .map(|c| {
+                let key = keys.contains(&c.name);
+                let ty = self.column_type(c.value_type, key);
+                let ty = if c.nullable && !key {
+                    format!("Nullable({ty})")
+                } else {
+                    ty
+                };
+                format!("{} {ty}", self.quote(c.name))
+            })
+            .collect();
+        let order = if keys.is_empty() {
+            "tuple()".to_owned()
+        } else {
+            let k: Vec<String> = keys.iter().map(|k| self.quote(k)).collect();
+            format!("({})", k.join(", "))
+        };
+        format!(
+            "CREATE TABLE {} ({}) ENGINE = MergeTree ORDER BY {order}",
+            self.table(schema, table),
+            parts.join(", ")
+        )
     }
 }
 

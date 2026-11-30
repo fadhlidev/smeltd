@@ -1,4 +1,4 @@
-//! The MySQL, MariaDB and SQL Server servers the database node tests run
+//! The MySQL, MariaDB, SQL Server and ClickHouse servers the database node tests run
 //! against, the Mailpit server the mail tests send through and the RustFS
 //! (S3-compatible) and SFTP servers the remote file tests use (one
 //! reusable container each, shared by the test binary and started on first
@@ -153,6 +153,10 @@ async fn ping(server: &Server) -> Result<(), String> {
             },
             Err(e) => Err(e.to_string()),
         },
+        Pool::Clickhouse(c) => crate::connections::clickhouse::execute(c, "SELECT 1")
+            .await
+            .map(drop)
+            .map_err(|e| e.to_string()),
         Pool::Sqlite(_) | Pool::Postgres(_) => Ok(()),
     };
     db.close().await;
@@ -220,6 +224,37 @@ pub(crate) fn sqlserver() -> &'static Server {
             connection: json!({ "name": "ms", "type": "sqlserver", "host": host, "port": port,
                 "database": "master", "user": "sa",
                 "password": MssqlServer::DEFAULT_SA_PASSWORD, "sslmode": "require" }),
+        })
+    })
+}
+
+/// Login of the ClickHouse test server (test values only): user,
+/// password and database.
+pub(crate) const CLICKHOUSE_LOGIN: (&str, &str, &str) = ("smeltd", "test-only-password", "test");
+
+/// The ClickHouse 25.8 server, its HTTP port, logged in as
+/// [`CLICKHOUSE_LOGIN`].
+pub(crate) fn clickhouse() -> &'static Server {
+    static S: OnceLock<Server> = OnceLock::new();
+    S.get_or_init(|| {
+        let (user, password, database) = CLICKHOUSE_LOGIN;
+        let (host, port) = start_or_use(
+            "CLICKHOUSE",
+            move || {
+                GenericImage::new("docker.io/clickhouse/clickhouse-server", "25.8")
+                    .with_exposed_port(8123.tcp())
+                    .with_wait_for(WaitFor::Nothing)
+                    .with_env_var("CLICKHOUSE_USER", user)
+                    .with_env_var("CLICKHOUSE_PASSWORD", password)
+                    .with_env_var("CLICKHOUSE_DB", database)
+                    .with_container_name("smeltd-test-clickhouse")
+            },
+            8123,
+        );
+        wait_ready(Server {
+            connection: json!({ "name": "ch", "type": "clickhouse", "host": host, "port": port,
+                "database": database, "user": user, "password": password,
+                "sslmode": "disable" }),
         })
     })
 }
@@ -380,6 +415,13 @@ pub(crate) async fn setup(server: &Server, setup: &str) {
                 .await
                 .expect("setup");
         }
+        Pool::Clickhouse(c) => {
+            for stmt in setup.split(';').filter(|s| !s.trim().is_empty()) {
+                crate::connections::clickhouse::execute(c, stmt)
+                    .await
+                    .expect(stmt);
+            }
+        }
         Pool::Postgres(_) => unreachable!("postgres has testdb"),
     }
     db.close().await;
@@ -413,6 +455,15 @@ pub(crate) async fn texts(server: &Server, sql: &str) -> Vec<String> {
                 .map(|r| r.try_get::<&str, _>(0).expect(sql).map(str::to_owned))
                 .collect()
         }
+        Pool::Clickhouse(c) => crate::connections::clickhouse::text_rows(c, sql, &[], 1)
+            .await
+            .expect(sql)
+            .into_iter()
+            .map(|mut r| {
+                // Nulls read as empty text: write `ifNull(x, 'NULL')`.
+                Some(r.swap_remove(0))
+            })
+            .collect(),
         Pool::Postgres(_) => unreachable!("postgres has testdb"),
     };
     db.close().await;

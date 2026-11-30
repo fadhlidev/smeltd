@@ -1,6 +1,6 @@
 //! Tests of `database_lookup` through a `connection` on databases other
 //! than PostgreSQL: runs against a real SQLite file here, and the same
-//! lookups against MySQL, MariaDB and SQL Server.
+//! lookups against MySQL, MariaDB, SQL Server and ClickHouse.
 
 use std::sync::Arc;
 
@@ -13,7 +13,7 @@ use smeltd_core::Diagnostic;
 use super::DatabaseLookup;
 use crate::nodes::postgres::testdb;
 use crate::nodes::testing::{collect, config};
-use crate::nodes::testservers::{LiteFile, Server, mariadb, mysql, setup, sqlserver};
+use crate::nodes::testservers::{LiteFile, Server, clickhouse, mariadb, mysql, setup, sqlserver};
 use crate::registry::NodeSpec;
 
 /// Records with integer `id` and text `region`.
@@ -232,4 +232,27 @@ fn connection_or_login() {
     v["host"] = json!("db");
     let d = DatabaseLookup::build(config(v)).err().expect("both");
     assert!(d.location.path.is_some(), "{d:?}");
+}
+
+/// Every lookup on ClickHouse, twice on the pool: the key table of a run
+/// doesn't stay behind.
+#[tokio::test]
+async fn looks_up_in_clickhouse() {
+    for _ in 0..2 {
+        every_lookup(
+            clickhouse(),
+            "e2e_lk_people",
+            "DROP TABLE IF EXISTS e2e_lk_people; CREATE TABLE e2e_lk_people \
+             (id Nullable(Int32), region Nullable(String), name Nullable(String), \
+             score Nullable(Decimal(6, 2))) ENGINE = MergeTree ORDER BY tuple()",
+        )
+        .await;
+    }
+    let left = crate::nodes::testservers::texts(
+        clickhouse(),
+        "SELECT toString(count()) FROM system.tables
+         WHERE database = currentDatabase() AND name LIKE 'smeltd\\_%'",
+    )
+    .await;
+    assert_eq!(left, ["0"]);
 }

@@ -6,11 +6,12 @@ use super::{ColumnSpec, Dialect};
 use crate::connections::Driver;
 
 /// Every dialect.
-const ALL: [Dialect; 4] = [
+const ALL: [Dialect; 5] = [
     Dialect::Postgres,
     Dialect::Mysql,
     Dialect::Sqlite,
     Dialect::Sqlserver,
+    Dialect::Clickhouse,
 ];
 
 /// MySQL and MariaDB speak one SQL.
@@ -21,6 +22,7 @@ fn maps_drivers() {
     assert_eq!(Dialect::from(Driver::Postgres), Dialect::Postgres);
     assert_eq!(Dialect::from(Driver::Sqlite), Dialect::Sqlite);
     assert_eq!(Dialect::from(Driver::Sqlserver), Dialect::Sqlserver);
+    assert_eq!(Dialect::from(Driver::Clickhouse), Dialect::Clickhouse);
 }
 
 /// Names keep their case; inner closing quotes are doubled.
@@ -33,7 +35,8 @@ fn quotes_names() {
             "\"Or\"\"de`r]s\"",
             "`Or\"de``r]s`",
             "\"Or\"\"de`r]s\"",
-            "[Or\"de`r]]s]"
+            "[Or\"de`r]]s]",
+            "`Or\"de``r]s`"
         ]
     );
     assert_eq!(Dialect::Mysql.table(Some("s"), "t"), "`s`.`t`");
@@ -44,7 +47,7 @@ fn quotes_names() {
 #[test]
 fn numbers_parameters() {
     let got: Vec<String> = ALL.iter().map(|d| d.placeholder(3)).collect();
-    assert_eq!(got, ["$3", "?", "?", "@P3"]);
+    assert_eq!(got, ["$3", "?", "?", "@P3", "{p3:String}"]);
 }
 
 /// Pages: `LIMIT`/`OFFSET`, or `OFFSET ... FETCH` for SQL Server; a
@@ -73,6 +76,7 @@ fn selects_first_rows() {
             "SELECT * FROM t LIMIT 5",
             "SELECT * FROM t LIMIT 5",
             "SELECT TOP (5) * FROM t",
+            "SELECT * FROM t LIMIT 5",
         ]
     );
 }
@@ -164,6 +168,16 @@ fn creates_tables() {
         ms.contains("[id] NVARCHAR(MAX) NULL") && !ms.contains("PRIMARY"),
         "{ms}"
     );
+    let ch = Dialect::Clickhouse.create_table(Some("db"), "t", &columns(), &["id"]);
+    assert!(
+        ch.starts_with("CREATE TABLE `db`.`t` (`id` String, "),
+        "{ch}"
+    );
+    assert!(ch.contains("`total` Nullable("), "{ch}");
+    assert!(!ch.contains("`at` Nullable"), "{ch}");
+    assert!(ch.ends_with("ENGINE = MergeTree ORDER BY (`id`)"), "{ch}");
+    let ch = Dialect::Clickhouse.create_table(None, "t", &columns(), &[]);
+    assert!(ch.ends_with("ORDER BY tuple()"), "{ch}");
 }
 
 /// Every smeltd type has a column type in every dialect, which reads
@@ -188,7 +202,8 @@ fn types_round_trip() {
                 let col = d.column_type(t, key);
                 let back = d.value_type(&col);
                 let want = match (d, t) {
-                    (Dialect::Sqlite | Dialect::Sqlserver, ValueType::Json) => ValueType::String,
+                    (Dialect::Sqlite | Dialect::Sqlserver, ValueType::Json)
+                    | (Dialect::Clickhouse, ValueType::Binary) => ValueType::String,
                     _ => t,
                 };
                 assert_eq!(back, Some(want), "{d:?} {t:?} {col}");

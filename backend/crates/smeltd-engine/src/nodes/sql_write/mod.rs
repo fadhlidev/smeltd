@@ -1,6 +1,7 @@
 //! Writing records to databases other than PostgreSQL (MySQL, MariaDB,
-//! SQLite, SQL Server): one open transaction, the columns of a table, and
-//! batches bound as statement parameters.
+//! SQLite, SQL Server, ClickHouse): one open transaction (none on
+//! ClickHouse), the columns of a table, and batches bound as statement
+//! parameters (sent as Arrow to ClickHouse).
 //!
 //! PostgreSQL writes go through its binary copy instead (see `postgres`).
 
@@ -9,6 +10,7 @@ mod bind;
 mod bulk;
 #[cfg(test)]
 mod bulk_tests;
+mod clickhouse;
 mod conn;
 mod keyed;
 #[cfg(test)]
@@ -24,7 +26,7 @@ pub(crate) use apply::apply_keyed;
 pub(crate) use bind::InsertCache;
 pub(crate) use bind::{Cols, add_mysql, add_sqlite, bind_sqlserver};
 pub(crate) use conn::{Conn, Table};
-pub(crate) use keyed::{drop_temp, empty_copy, int_type, temp_name};
+pub(crate) use keyed::{drop_temp, empty_copy, empty_temp, int_type, literal};
 
 use crate::dialect::Dialect;
 use crate::nodes::postgres::plan::{TableColumn, Target};
@@ -51,7 +53,9 @@ pub(crate) fn column_type(
 /// delete every row instead.
 pub(crate) fn empty_sql(dialect: Dialect, table: &str) -> String {
     match dialect {
-        Dialect::Sqlserver | Dialect::Postgres => format!("TRUNCATE TABLE {table}"),
+        Dialect::Sqlserver | Dialect::Postgres | Dialect::Clickhouse => {
+            format!("TRUNCATE TABLE {table}")
+        }
         Dialect::Mysql | Dialect::Sqlite => format!("DELETE FROM {table}"),
     }
 }

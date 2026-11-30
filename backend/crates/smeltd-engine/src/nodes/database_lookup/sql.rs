@@ -1,7 +1,7 @@
-//! Looking up in MySQL, MariaDB, SQLite or SQL Server: per batch, the keys
-//! go into a temporary key table (bulk loaded on SQL Server when they fit,
-//! insert statements otherwise), and one query
-//! joins them to the table's rows, ordered by record.
+//! Looking up in MySQL, MariaDB, SQLite, SQL Server or ClickHouse: per
+//! batch, the keys go into a temporary key table (bulk loaded on SQL
+//! Server when they fit, Arrow on ClickHouse, insert statements otherwise),
+//! and one query joins them to the table's rows, ordered by record.
 //!
 //! The added fields are typed from the table's declared column types (as
 //! `table_input` types them), so every batch sends the same fields whatever
@@ -26,7 +26,7 @@ use crate::nodes::plan_cache::PlanCache;
 use crate::nodes::postgres::fields::FieldColumn;
 use crate::nodes::postgres::plan::{Plan, TableColumn};
 use crate::nodes::sql_write::{
-    Conn, InsertCache, Table, column_type, drop_temp, empty_copy, int_type, temp_name,
+    Conn, InsertCache, Table, column_type, drop_temp, empty_copy, empty_temp, int_type,
 };
 use crate::pipeline::NodeIo;
 use crate::types::{self, DEFAULT_SCALE};
@@ -124,8 +124,7 @@ async fn open(c: &Checked, conn: &mut Conn, table: Table) -> Result<Session, Dia
         });
     }
     let target = dialect.table(table.schema.as_deref(), &table.name);
-    let mut stage = Table::new(None, &temp_name(dialect, "smeltd_keys"));
-    stage.label.clone_from(&table.label);
+    let stage = conn.temp("smeltd_keys", &table);
     let keys: Vec<String> = c.keys.iter().map(|k| dialect.quote(k.column())).collect();
     let row = dialect.quote(ROW);
     let extra = format!(", CAST(0 AS {}) AS {row}", int_type(dialect));
@@ -191,7 +190,7 @@ async fn look_up_all(
     let picks = FieldColumn::picks(&c.keys, "keys", false);
     let mut plans: PlanCache<Bound> = PlanCache::default();
     let mut inserts = InsertCache::default();
-    let empty = format!("DELETE FROM {}", quoted(dialect, &s.stage));
+    let empty = empty_temp(dialect, &quoted(dialect, &s.stage));
     while let Some(batch) = io.input.recv().await {
         let bound = plans.get(batch.schema_ref(), |schema| {
             let plan = Plan::with_types(&picks, &s.columns, &s.table.label, schema, &|col, f| {

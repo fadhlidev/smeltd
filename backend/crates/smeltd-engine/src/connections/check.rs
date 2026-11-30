@@ -120,12 +120,20 @@ mod tests {
             Driver::Mariadb,
             Driver::Sqlite,
             Driver::Sqlserver,
+            Driver::Clickhouse,
         ]
         .map(Driver::default_port)
         .into();
         assert_eq!(
             ports,
-            [Some(5432), Some(3306), Some(3306), None, Some(1433)]
+            [
+                Some(5432),
+                Some(3306),
+                Some(3306),
+                None,
+                Some(1433),
+                Some(8123)
+            ]
         );
         let c = conn(
             json!({ "type": "sqlserver", "host": "h", "port": 14330, "database": "d", "user": "u" }),

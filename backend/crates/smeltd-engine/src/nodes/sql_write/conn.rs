@@ -1,15 +1,19 @@
 //! An open transaction on a MySQL, MariaDB, SQLite or SQL Server database,
-//! and the statements the writing nodes run in it.
+//! or a ClickHouse session (which has none), and the statements the
+//! writing nodes run in it.
 
 use smeltd_core::{Diagnostic, KeyPath};
 use sqlx::{AssertSqlSafe, MySql, Sqlite, Transaction};
 
 use super::bind::{Cols, InsertCache, add_mysql, add_sqlite, bind_sqlserver, rows_per_statement};
-use super::bulk;
+use super::keyed::{drop_temp, literal, temp_name};
+use super::{bulk, clickhouse as ch};
+use crate::connections::clickhouse::{execute, text_rows, unreachable};
 use crate::connections::{Database, Pool, SqlServerManager as Manager};
 use crate::dialect::Dialect;
+use crate::nodes::db_source::connect_failed;
 use crate::nodes::postgres::plan::TableColumn;
-use crate::nodes::table_input::{Sink, read_mysql, read_sqlite, read_sqlserver};
+use crate::nodes::table_input::{Sink, read_clickhouse, read_mysql, read_sqlite, read_sqlserver};
 
 /// A table of a database, named for statements and for messages.
 #[derive(Debug, Clone)]
@@ -50,6 +54,18 @@ pub(crate) enum Conn {
     Sqlite(Transaction<'static, Sqlite>),
     /// SQL Server, inside `BEGIN TRANSACTION`.
     Sqlserver(Box<bb8::PooledConnection<'static, Manager>>),
+    /// ClickHouse: no transaction, every statement kept as it runs.
+    Clickhouse(Box<Session>),
+}
+
+/// What a ClickHouse write holds: the client and the tables it made.
+pub(crate) struct Session {
+    /// The client.
+    client: clickhouse::Client,
+    /// The connection's database, which temporary tables go in.
+    database: String,
+    /// Temporary tables made, as named in statements; dropped at the end.
+    temps: Vec<String>,
 }
 
 impl Conn {
@@ -68,10 +84,7 @@ impl Conn {
             Pool::Mysql(p) => Self::Mysql(p.begin().await.map_err(|e| failed(&e))?),
             Pool::Sqlite(p) => Self::Sqlite(p.begin().await.map_err(|e| failed(&e))?),
             Pool::Sqlserver(p) => {
-                let mut c = p
-                    .get_owned()
-                    .await
-                    .map_err(|e| crate::nodes::db_source::connect_failed(db, e))?;
+                let mut c = p.get_owned().await.map_err(|e| connect_failed(db, e))?;
                 c.simple_query("SET XACT_ABORT ON; BEGIN TRANSACTION")
                     .await
                     .map_err(|e| failed(&e))?
@@ -80,8 +93,42 @@ impl Conn {
                     .map_err(|e| failed(&e))?;
                 Self::Sqlserver(Box::new(c))
             }
+            Pool::Clickhouse(client) => {
+                let database = match client.database() {
+                    Some(d) => d.to_owned(),
+                    None => {
+                        let rows = text_rows(client, "SELECT currentDatabase()", &[], 1)
+                            .await
+                            .map_err(|e| ch_failed(db, &e, &failed))?;
+                        rows.first()
+                            .and_then(|r| r.first())
+                            .cloned()
+                            .unwrap_or_default()
+                    }
+                };
+                Self::Clickhouse(Box::new(Session {
+                    client: (**client).clone(),
+                    database,
+                    temps: Vec::new(),
+                }))
+            }
             Pool::Postgres(_) => unreachable!("PostgreSQL writes through its copy"),
         })
+    }
+
+    /// A temporary table for `table`'s work, named after `name` and
+    /// labelled as `table` in messages. On ClickHouse it is a plain table
+    /// of the connection's database with a unique name, dropped when the
+    /// work ends either way.
+    pub(crate) fn temp(&mut self, name: &str, table: &Table) -> Table {
+        let dialect = self.dialect();
+        let mut t = Table::new(None, &temp_name(dialect, name));
+        if let Self::Clickhouse(s) = self {
+            t.schema = Some(s.database.clone());
+            s.temps.push(dialect.table(t.schema.as_deref(), &t.name));
+        }
+        t.label.clone_from(&table.label);
+        t
     }
 
     /// The SQL this connection speaks.
@@ -90,6 +137,7 @@ impl Conn {
             Self::Mysql(_) => Dialect::Mysql,
             Self::Sqlite(_) => Dialect::Sqlite,
             Self::Sqlserver(_) => Dialect::Sqlserver,
+            Self::Clickhouse(_) => Dialect::Clickhouse,
         }
     }
 
@@ -125,6 +173,9 @@ impl Conn {
                     .await
                     .map_err(|e| failed(&e))?;
             }
+            Self::Clickhouse(s) => {
+                execute(&s.client, sql).await.map_err(|e| failed(&e))?;
+            }
         }
         Ok(())
     }
@@ -154,6 +205,15 @@ impl Conn {
                     .map_err(|e| failed(&e))?;
                 // COUNT(*) is an int on SQL Server.
                 Ok(row.and_then(|r| r.get::<i32, _>(0)).map_or(0, i64::from))
+            }
+            Self::Clickhouse(s) => {
+                let rows = text_rows(&s.client, sql, &[], 1)
+                    .await
+                    .map_err(|e| failed(&e))?;
+                match rows.first().and_then(|r| r.first()) {
+                    Some(v) if !v.is_empty() => v.parse().map_err(|e| failed(&e)),
+                    _ => Ok(0),
+                }
             }
         }
     }
@@ -207,6 +267,22 @@ impl Conn {
                     })
                     .collect()
             }
+            Self::Clickhouse(s) => text_rows(
+                &s.client,
+                "SELECT name, type FROM system.columns WHERE table = {p1:String} \
+                 AND database = coalesce({p2:Nullable(String)}, currentDatabase()) \
+                 ORDER BY position",
+                &[Some(table.name.clone()), table.schema.clone()],
+                2,
+            )
+            .await
+            .map_err(|e| failed(&e))?
+            .into_iter()
+            .map(|mut r| {
+                let ty = r.pop().unwrap_or_default();
+                (r.pop().unwrap_or_default(), ty)
+            })
+            .collect(),
         };
         if rows.is_empty() {
             return Err(
@@ -237,6 +313,7 @@ impl Conn {
             Self::Mysql(c) => read_mysql(c, sql, sink).await,
             Self::Sqlite(c) => read_sqlite(c, sql, sink).await,
             Self::Sqlserver(c) => read_sqlserver(c, sql, sink).await,
+            Self::Clickhouse(s) => read_clickhouse(&s.client, sql, sink).await,
         };
         read.map_err(|d| {
             let cause = match d.detail {
@@ -260,6 +337,9 @@ impl Conn {
         batch: &arrow_array::RecordBatch,
         cache: &mut InsertCache,
     ) -> Result<u64, Diagnostic> {
+        if let Self::Clickhouse(_) = self {
+            return self.insert_clickhouse(table, columns, batch, cache).await;
+        }
         let dialect = self.dialect();
         let cols = Cols::new(batch)?;
         let per = rows_per_statement(dialect, columns.len());
@@ -314,19 +394,83 @@ impl Conn {
                     }
                     q.execute(&mut **c).await.map_err(|e| failed(&e))?.total()
                 }
+                Self::Clickhouse(_) => unreachable!("ClickHouse writes Arrow, above"),
             };
             start += rows;
         }
         Ok(written)
     }
 
-    /// Commits the transaction.
+    /// Writes `batch` to the `columns` of ClickHouse `table` as one Arrow
+    /// insert, cast on the server to the column types (described once per
+    /// table and columns, kept in `cache`).
+    ///
+    /// # Errors
+    /// A column is missing, or the server refuses the insert (a value that
+    /// doesn't fit its column fails it whole).
+    async fn insert_clickhouse(
+        &mut self,
+        table: &Table,
+        columns: &[String],
+        batch: &arrow_array::RecordBatch,
+        cache: &mut InsertCache,
+    ) -> Result<u64, Diagnostic> {
+        let target = Dialect::Clickhouse.table(table.schema.as_deref(), &table.name);
+        let inputs: Vec<arrow_schema::DataType> = batch
+            .schema()
+            .fields()
+            .iter()
+            .map(|f| f.data_type().clone())
+            .collect();
+        let key = (target.clone(), columns.to_vec(), inputs.clone());
+        if cache.clickhouse.as_ref().is_none_or(|(k, ..)| *k != key) {
+            let known = self.columns(table).await?;
+            let mut typed = Vec::with_capacity(columns.len());
+            for c in columns {
+                let col = known.iter().find(|k| &k.name == c).ok_or_else(|| {
+                    table.failed(
+                        "Writing to table",
+                        format!("the table has no column {}", literal(c)),
+                    )
+                })?;
+                typed.push((c.clone(), col.type_name.clone()));
+            }
+            let refs: Vec<&arrow_schema::DataType> = inputs.iter().collect();
+            let sql = ch::insert_sql(&target, &typed, &refs)?;
+            cache.clickhouse = Some((key, sql, ch::needs_time(&typed)));
+        }
+        let Some((_, sql, time)) = &cache.clickhouse else {
+            unreachable!("set above");
+        };
+        let Self::Clickhouse(s) = self else {
+            unreachable!("only called on ClickHouse");
+        };
+        if batch.num_rows() == 0 {
+            return Ok(0);
+        }
+        let input = ch::for_input(batch)?;
+        ch::write(&s.client, sql, *time, &input)
+            .await
+            .map_err(|e| table.failed("Writing to table", e))?;
+        Ok(batch.num_rows() as u64)
+    }
+
+    /// Commits the transaction. ClickHouse kept each statement already;
+    /// its temporary tables are dropped.
     ///
     /// # Errors
     /// The database refuses the commit; nothing is kept then.
     pub(crate) async fn commit(self, table: &Table) -> Result<(), Diagnostic> {
         let failed = |e: &dyn std::fmt::Display| table.failed("Writing to table", e);
         match self {
+            Self::Clickhouse(s) => {
+                for t in &s.temps {
+                    execute(&s.client, &drop_temp(Dialect::Clickhouse, t))
+                        .await
+                        .map_err(|e| failed(&e))?;
+                }
+                Ok(())
+            }
             Self::Mysql(c) => c.commit().await.map_err(|e| failed(&e)),
             Self::Sqlite(c) => c.commit().await.map_err(|e| failed(&e)),
             Self::Sqlserver(mut c) => {
@@ -343,9 +487,22 @@ impl Conn {
 
     /// Undoes the transaction. sqlx transactions roll back when dropped;
     /// SQL Server needs the statement, and a failure only means the
-    /// connection is gone, which undoes it too.
+    /// connection is gone, which undoes it too. ClickHouse can't undo:
+    /// a change still running from a temporary table is stopped, and the
+    /// temporary tables dropped.
     pub(crate) async fn rollback(self) {
         match self {
+            Self::Clickhouse(s) => {
+                for t in &s.temps {
+                    let name = t.rsplit('.').next().unwrap_or(t).trim_matches('`');
+                    let kill = format!(
+                        "KILL MUTATION WHERE position(command, {}) > 0 AND NOT is_done SYNC",
+                        literal(name)
+                    );
+                    let _ = execute(&s.client, &kill).await;
+                    let _ = execute(&s.client, &drop_temp(Dialect::Clickhouse, t)).await;
+                }
+            }
             Self::Mysql(c) => {
                 let _ = c.rollback().await;
             }
@@ -361,5 +518,19 @@ impl Conn {
                 }
             }
         }
+    }
+}
+
+/// The problem for a ClickHouse failure while starting work on `db`:
+/// unreachable, or refused (`failed`).
+fn ch_failed(
+    db: &Database,
+    e: &clickhouse::error::Error,
+    failed: &impl Fn(&dyn std::fmt::Display) -> Diagnostic,
+) -> Diagnostic {
+    if unreachable(e) {
+        connect_failed(db, e)
+    } else {
+        failed(e)
     }
 }

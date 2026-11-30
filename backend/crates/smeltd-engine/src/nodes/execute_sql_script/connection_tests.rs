@@ -1,6 +1,6 @@
 //! Tests of `execute_sql_script` through a `connection` on databases other
-//! than PostgreSQL: SQLite files here, and the same runs on MySQL, MariaDB
-//! and SQL Server.
+//! than PostgreSQL: SQLite files here, and the same runs on MySQL, MariaDB,
+//! SQL Server and ClickHouse.
 
 use std::sync::Arc;
 
@@ -12,7 +12,9 @@ use smeltd_core::Diagnostic;
 use super::ExecuteSqlScript;
 use crate::nodes::postgres::testdb;
 use crate::nodes::testing::{collect, config};
-use crate::nodes::testservers::{LiteFile, Server, mariadb, mysql, setup, sqlserver, texts};
+use crate::nodes::testservers::{
+    LiteFile, Server, clickhouse, mariadb, mysql, setup, sqlserver, texts,
+};
 use crate::registry::NodeSpec;
 
 /// Config running `sql` on `server`, plus `extra`.
@@ -255,4 +257,83 @@ fn connection_or_login() {
         d.location.path.map(|p| p.to_string()).as_deref(),
         Some("user")
     );
+}
+
+/// ClickHouse runs scripts once and per record with typed parameters
+/// `{p1:Type}`; with no transactions, rows before a failure stay. Too few
+/// fields for the parameters fail at `params`.
+#[tokio::test]
+async fn runs_on_clickhouse() {
+    let server = clickhouse();
+    setup(
+        server,
+        "DROP TABLE IF EXISTS e2e_es_notes; CREATE TABLE e2e_es_notes \
+         (n Int64, note Nullable(String)) ENGINE = MergeTree ORDER BY n",
+    )
+    .await;
+    let count = "SELECT toString(count()) FROM e2e_es_notes";
+    let once = "INSERT INTO e2e_es_notes (n) VALUES (1); INSERT INTO e2e_es_notes (n) VALUES (2);";
+    run(
+        script(server, once, json!({})),
+        vec![notes(&[Some(7)], &[None])],
+    )
+    .await
+    .expect("once");
+    assert_eq!(texts(server, count).await, ["2"]);
+
+    let insert = "INSERT INTO e2e_es_notes (n, note) VALUES ({p1:Int64}, {p2:Nullable(String)})";
+    let each = json!({ "each_record": true, "params": [{ "name": "id" }, { "name": "note" }] });
+    run(
+        script(server, insert, each.clone()),
+        vec![notes(&[Some(10), Some(11)], &[Some("it's"), None])],
+    )
+    .await
+    .expect("each");
+    assert_eq!(
+        texts(
+            server,
+            "SELECT ifNull(note, 'NULL') FROM e2e_es_notes WHERE n >= 10 ORDER BY n"
+        )
+        .await,
+        ["it's", "NULL"]
+    );
+
+    // A null for a parameter that can't be null fails that record.
+    let d = run(
+        script(server, insert, each),
+        vec![notes(&[Some(20), None], &[None, None])],
+    )
+    .await
+    .expect_err("null");
+    assert_eq!(d.summary, "Running the SQL for record 2 of a batch failed.");
+    assert_eq!(texts(server, count).await, ["5"]);
+
+    let one = json!({ "each_record": true, "params": [{ "name": "id" }] });
+    let d = run(
+        script(server, insert, one),
+        vec![notes(&[Some(1)], &[None])],
+    )
+    .await
+    .expect_err("count");
+    assert_eq!(
+        d.summary,
+        "The SQL has 2 parameter(s) but \"params\" lists 1 field(s)."
+    );
+    let d = run(script(server, "SELEC 1", json!({})), vec![])
+        .await
+        .expect_err("syntax");
+    assert_eq!(d.summary, "Running the SQL failed.");
+}
+
+/// The highest `{pN:Type}` of a ClickHouse statement; other names can't
+/// be counted.
+#[test]
+fn counts_clickhouse_params() {
+    use super::sql::clickhouse_params as n;
+    assert_eq!(n("SELECT 1"), Some(0));
+    assert_eq!(n("SELECT {p2:Int8}, {p1:String}"), Some(2));
+    assert_eq!(n("SELECT { p3 : Int8 }"), Some(3));
+    assert_eq!(n("SELECT {name:String}"), None);
+    assert_eq!(n("SELECT '{', map('a', 1)"), Some(0));
+    assert_eq!(n("SELECT {"), Some(0));
 }

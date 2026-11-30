@@ -142,6 +142,12 @@ sqlx = { version = "=0.9.1", default-features = false, features = ["postgres", "
 tiberius = { version = "0.13.0", default-features = false, features = ["tds73", "rustls", "chrono"] }
 # Connection pool for SQL Server connections (sqlx pools the other drivers).
 bb8 = "0.9.1"
+# ClickHouse client (HTTP interface) for connections of type `clickhouse`:
+# official, async, TLS through rustls with ring and the Mozilla roots.
+clickhouse = { version = "0.15.3", default-features = false, features = ["lz4", "rustls-tls-ring", "rustls-tls-webpki-roots"] }
+# ClickHouse queries and inserts as Arrow record batches (ArrowStream), so
+# rows never pass through per-row structs. Same authors as `clickhouse`.
+clickhouse-ext-arrow = "0.2.0"
 # Dialect SQL (CREATE TABLE, upsert, quoting) for PostgreSQL, MySQL and SQLite.
 sea-query = { version = "1.0.2", default-features = false, features = ["backend-mysql", "backend-postgres", "backend-sqlite"] }
 # Arrow record batches to PostgreSQL's binary COPY format, for table_output.

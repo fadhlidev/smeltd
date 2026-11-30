@@ -27,6 +27,10 @@ fn insert_statements() {
         insert_sql(Dialect::Postgres, "\"t\"", &cols[..1], 2),
         "INSERT INTO \"t\" (\"a\") VALUES ($1), ($2)"
     );
+    assert_eq!(
+        insert_sql(Dialect::Clickhouse, "`t`", &cols, 1),
+        "INSERT INTO `t` (`a`, `b`) VALUES ({p1:String}, {p2:String})"
+    );
 }
 
 /// Rows per statement stay under the parameter limit and the row limit.
@@ -37,6 +41,7 @@ fn rows_per_statement_limits() {
     assert_eq!(rows_per_statement(Dialect::Sqlite, 0), 1000);
     assert_eq!(rows_per_statement(Dialect::Sqlserver, 5000), 1);
     assert!(max_params(Dialect::Sqlite) < max_params(Dialect::Mysql));
+    assert_eq!(max_params(Dialect::Clickhouse), 65_535);
 }
 
 /// Negative scales fold into the value; overflow gives `None`.
@@ -95,6 +100,57 @@ fn types_columns() {
     assert!(Cols::new(&odd).is_err());
 }
 
+/// Values as ClickHouse parameter text: null as `None`, bytes only as
+/// UTF-8 text, dates and timestamps as the server reads them.
+#[test]
+fn values_as_text() {
+    let dec = Decimal128Array::from(vec![Some(-1250), None])
+        .with_precision_and_scale(38, 2)
+        .expect("decimal");
+    let arrays: Vec<ArrayRef> = vec![
+        Arc::new(Int64Array::from(vec![Some(-7), None])),
+        Arc::new(Float64Array::from(vec![Some(1.5), None])),
+        Arc::new(dec),
+        Arc::new(BooleanArray::from(vec![Some(true), None])),
+        Arc::new(StringArray::from(vec![Some("it's"), None])),
+        Arc::new(Date32Array::from(vec![Some(19_000), None])),
+        Arc::new(
+            TimestampMicrosecondArray::from(vec![Some(1_700_000_000_123_456), None])
+                .with_timezone("+00:00"),
+        ),
+        Arc::new(BinaryArray::from(vec![
+            Some(&b"ab"[..]),
+            Some(&[0xff_u8][..]),
+        ])),
+    ];
+    let fields: Vec<Field> = arrays
+        .iter()
+        .enumerate()
+        .map(|(i, a)| Field::new(format!("c{i}"), a.data_type().clone(), true))
+        .collect();
+    let batch = RecordBatch::try_new(Arc::new(Schema::new(fields)), arrays).expect("batch");
+    let cols = Cols::new(&batch).expect("typed");
+    let first: Vec<Option<String>> = cols.0.iter().map(|c| c.text(0).expect("text")).collect();
+    assert_eq!(
+        first,
+        [
+            "-7",
+            "1.5",
+            "-12.50",
+            "true",
+            "it's",
+            "2022-01-08",
+            "2023-11-14 22:13:20.123456",
+            "ab"
+        ]
+        .map(|v| Some(v.to_owned()))
+    );
+    for c in &cols.0[..7] {
+        assert_eq!(c.text(1), Ok(None));
+    }
+    assert!(cols.0[7].text(1).is_err());
+}
+
 /// Column types come from the dialect; unnamed SQLite types take the
 /// field's.
 #[test]
@@ -115,4 +171,5 @@ fn column_types() {
     );
     assert_eq!(empty_sql(Dialect::Mysql, "t"), "DELETE FROM t");
     assert_eq!(empty_sql(Dialect::Sqlserver, "t"), "TRUNCATE TABLE t");
+    assert_eq!(empty_sql(Dialect::Clickhouse, "t"), "TRUNCATE TABLE t");
 }

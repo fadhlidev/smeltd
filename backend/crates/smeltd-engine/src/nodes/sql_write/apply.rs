@@ -1,6 +1,7 @@
 //! Running a keyed node (`upsert`, `update`, `delete`) on MySQL, MariaDB,
-//! SQLite or SQL Server: one transaction, every record staged through
-//! insert statements, then applied by the statements of [`Statements`].
+//! SQLite, SQL Server or ClickHouse: one transaction (none on ClickHouse),
+//! every record staged through inserts, then applied by the statements of
+//! [`Statements`].
 
 use std::sync::Arc;
 
@@ -8,7 +9,7 @@ use arrow_array::{ArrayRef, Int64Array, RecordBatch};
 use arrow_schema::{DataType, Field, Schema};
 use smeltd_core::Diagnostic;
 
-use super::keyed::{SEQ, Statements, temp_name};
+use super::keyed::{SEQ, Statements};
 use super::{Conn, InsertCache, Table, column_type};
 use crate::connections::Database;
 use crate::nodes::plan_cache::PlanCache;
@@ -58,10 +59,8 @@ async fn apply_all(
     let dialect = conn.dialect();
     let target = dialect.table(table.schema.as_deref(), &table.name);
     let columns = conn.columns(table).await?;
-    let stage = Table {
-        label: table.label.clone(),
-        ..Table::new(None, &temp_name(dialect, "smeltd_stage"))
-    };
+    let stage = conn.temp("smeltd_stage", table);
+    let last = conn.temp("smeltd_last", table);
     let mut plans: PlanCache<Plan> = PlanCache::default();
     let mut inserts = InsertCache::default();
     let mut run: Option<Run> = None;
@@ -88,7 +87,7 @@ async fn apply_all(
                 &r.staged
             }
             None => {
-                &run.insert(Run::start(c, conn, table, &target, plan).await?)
+                &run.insert(Run::start(c, conn, table, &target, plan, [&stage, &last]).await?)
                     .staged
             }
         };
@@ -127,7 +126,7 @@ struct Run {
 
 impl Run {
     /// Fixes the columns of the run from the `plan` of its first batch
-    /// and makes the temporary tables.
+    /// and makes the temporary tables `temps` (stage, then last).
     ///
     /// # Errors
     /// Nothing to update, or the database refusing a table.
@@ -137,9 +136,11 @@ impl Run {
         table: &Table,
         target: &str,
         plan: &Plan,
+        temps: [&Table; 2],
     ) -> Result<Self, Diagnostic> {
         let names: Vec<String> = plan.column_names().map(str::to_owned).collect();
-        let statements = Statements::new(conn.dialect(), target, &names, c.keys.len());
+        let [stage, last] = temps;
+        let statements = Statements::new(conn.dialect(), target, &names, c.keys.len(), stage, last);
         if matches!(c.action, Action::Update(_)) && statements.rest().is_empty() {
             return Err(nothing_to_update());
         }

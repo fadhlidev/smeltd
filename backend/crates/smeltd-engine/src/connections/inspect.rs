@@ -4,8 +4,9 @@
 use smeltd_core::Diagnostic;
 use sqlx::AssertSqlSafe;
 
+use super::clickhouse;
 use super::database::{Database, Pool};
-use super::probe::{DEADLOCK_RERUNS, connect_or, rerunnable};
+use super::probe::{DEADLOCK_RERUNS, clickhouse_failed, connect_or, rerunnable};
 use super::sqlserver::SqlServerClient;
 use crate::dialect::Dialect;
 
@@ -29,6 +30,10 @@ pub(super) fn exists_sql(dialect: Dialect) -> &'static str {
             "SELECT COUNT_BIG(*) FROM INFORMATION_SCHEMA.TABLES \
              WHERE TABLE_NAME = @P1 AND TABLE_SCHEMA = COALESCE(@P2, SCHEMA_NAME())"
         }
+        Dialect::Clickhouse => {
+            "SELECT toInt64(count()) FROM system.tables WHERE name = {p1:String} \
+             AND database = coalesce({p2:Nullable(String)}, currentDatabase())"
+        }
     }
 }
 
@@ -51,6 +56,8 @@ pub(super) fn count_table_sql(dialect: Dialect, schema: Option<&str>, table: &st
 fn count(dialect: Dialect) -> &'static str {
     match dialect {
         Dialect::Sqlserver => "COUNT_BIG(*)",
+        // `count()` is unsigned there; signed reads as everywhere else.
+        Dialect::Clickhouse => "toInt64(count())",
         _ => "COUNT(*)",
     }
 }
@@ -124,6 +131,16 @@ impl Database {
                     }
                 }
             }
+            Pool::Clickhouse(c) => {
+                let rows = clickhouse::text_rows(c, sql, binds, 1)
+                    .await
+                    .map_err(|e| clickhouse_failed(&e, connect, failed))?;
+                match rows.first().and_then(|r| r.first()) {
+                    None => None,
+                    Some(v) if v.is_empty() => None,
+                    Some(v) => Some(v.parse::<i64>().map_err(|e| failed(&e))?),
+                }
+            }
         };
         Ok(n.unwrap_or(0))
     }
@@ -176,5 +193,10 @@ mod tests {
         ] {
             assert!(exists_sql(d).contains("COUNT"));
         }
+        assert!(exists_sql(Dialect::Clickhouse).contains("{p2:Nullable(String)}"));
+        assert_eq!(
+            count_table_sql(Dialect::Clickhouse, Some("db"), "t"),
+            "SELECT toInt64(count()) FROM `db`.`t`"
+        );
     }
 }

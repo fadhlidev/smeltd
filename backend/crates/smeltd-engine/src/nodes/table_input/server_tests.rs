@@ -1,5 +1,5 @@
-//! Tests of `table_input` against real MySQL, MariaDB and SQL Server
-//! servers: one reusable container each, shared by the test binary and
+//! Tests of `table_input` against real MySQL, MariaDB, SQL Server and
+//! ClickHouse servers: one reusable container each, shared by the test binary and
 //! started on first use. Tables are named `e2e_ti_*`, unused by any other
 //! test, and dropped before they are made.
 
@@ -14,7 +14,7 @@ use smeltd_core::ValueType;
 use super::*;
 use crate::connections::Database;
 use crate::nodes::testing::{collect, config};
-use crate::nodes::testservers::{Server, mariadb, mysql, setup, sqlserver};
+use crate::nodes::testservers::{Server, clickhouse, mariadb, mysql, setup, sqlserver};
 use crate::types::value_type;
 
 /// Reads `sql` from `server` with `table_input`.
@@ -166,7 +166,7 @@ async fn probes_every_server() {
         "DROP TABLE IF EXISTS e2e_ti_probe; CREATE TABLE e2e_ti_probe (d DECIMAL(10,2))",
     )
     .await;
-    for server in [mysql(), mariadb(), sqlserver()] {
+    for server in [mysql(), mariadb(), sqlserver(), clickhouse()] {
         let conn = serde_json::from_value(server.connection.clone()).expect("connection");
         let db = Database::open(&conn).expect("open");
         assert!(!db.version().await.expect("version").is_empty());
@@ -180,4 +180,97 @@ async fn probes_every_server() {
         }
         db.close().await;
     }
+}
+
+/// ClickHouse values arrive as their smeltd types; a `;` at the end of
+/// the query is fine.
+#[tokio::test]
+async fn reads_clickhouse() {
+    setup(
+        clickhouse(),
+        "DROP TABLE IF EXISTS e2e_ti_types;
+         CREATE TABLE e2e_ti_types (id Int32, i Nullable(Int8), f Nullable(Float32),
+             d Nullable(Decimal(10, 2)), b Nullable(Bool), s Nullable(String),
+             dt Nullable(Date), ts Nullable(DateTime64(3, 'UTC'))) ENGINE = MergeTree ORDER BY id;
+         INSERT INTO e2e_ti_types VALUES
+             (1, 7, 1.5, 12.34, true, 'x', '2024-02-29', '2024-02-29 10:11:12.5'),
+             (2, NULL, NULL, NULL, NULL, NULL, NULL, NULL)",
+    )
+    .await;
+    check_rows(&read(clickhouse(), &format!("{MY_READ};")).await);
+}
+
+/// ClickHouse types beyond the common ones: big and unsigned integers,
+/// composite values as JSON, the rest as text.
+#[tokio::test]
+async fn reads_clickhouse_wide_types() {
+    let b = read(
+        clickhouse(),
+        "SELECT toUInt64(5) AS u, toInt128(-3) AS big, [1, 2] AS arr, \
+         map('k', 1) AS m, toUUID('00000000-0000-0000-0000-000000000001') AS id, \
+         toDateTime('2024-01-02 03:04:05', 'UTC') AS t",
+    )
+    .await;
+    use ValueType as T;
+    assert_eq!(
+        types(&b),
+        [
+            T::Integer,
+            T::BigNumber,
+            T::Json,
+            T::Json,
+            T::String,
+            T::Timestamp
+        ]
+    );
+    assert_eq!(b.column(0).as_primitive::<Int64Type>().value(0), 5);
+    assert_eq!(
+        b.column(1)
+            .as_primitive::<Decimal128Type>()
+            .value_as_string(0),
+        "-3.0000000000"
+    );
+    assert_eq!(b.column(2).as_string::<i32>().value(0), "[1,2]");
+    assert_eq!(b.column(3).as_string::<i32>().value(0), r#"{"k":1}"#);
+    assert_eq!(
+        b.column(4).as_string::<i32>().value(0),
+        "00000000-0000-0000-0000-000000000001"
+    );
+    assert_eq!(
+        b.column(5)
+            .as_primitive::<TimestampMicrosecondType>()
+            .value(0),
+        1_704_164_645_000_000
+    );
+}
+
+/// Values smeltd can't keep exactly fail the node naming the column;
+/// repeated names and bad SQL fail before reading.
+#[tokio::test]
+async fn clickhouse_refuses_lossy_reads() {
+    let fail = |sql: &str| {
+        let node = TableInput::build(config(
+            json!({ "connection": clickhouse().connection, "sql": sql }),
+        ))
+        .expect("build");
+        collect(node, Vec::new())
+    };
+    for sql in [
+        "SELECT toUInt64(18446744073709551615) AS u",
+        "SELECT toDecimal64(1.123456789012, 12) AS d",
+        "SELECT toDateTime64('2024-01-01 00:00:00.1234567', 7, 'UTC') AS t",
+    ] {
+        let d = fail(sql).await.expect_err(sql);
+        assert!(!d.summary.is_empty(), "{sql}");
+    }
+    let d = fail("SELECT a, a FROM (SELECT 1 AS a)")
+        .await
+        .expect_err("twice");
+    assert!(
+        d.summary.starts_with("Two columns are named \"a\""),
+        "{}",
+        d.summary
+    );
+    let d = fail("SELEC 1").await.expect_err("syntax");
+    assert!(!d.summary.is_empty());
 }

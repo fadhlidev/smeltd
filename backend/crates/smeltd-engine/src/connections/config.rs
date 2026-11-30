@@ -22,6 +22,8 @@ pub enum Driver {
     Sqlite,
     /// Microsoft SQL Server.
     Sqlserver,
+    /// ClickHouse, over its HTTP interface.
+    Clickhouse,
 }
 
 impl Driver {
@@ -33,6 +35,7 @@ impl Driver {
             Self::Mariadb => "mariadb",
             Self::Sqlite => "sqlite",
             Self::Sqlserver => "sqlserver",
+            Self::Clickhouse => "clickhouse",
         }
     }
 
@@ -43,6 +46,7 @@ impl Driver {
             Self::Postgres => Some(5432),
             Self::Mysql | Self::Mariadb => Some(3306),
             Self::Sqlserver => Some(1433),
+            Self::Clickhouse => Some(8123),
             Self::Sqlite => None,
         }
     }
@@ -146,7 +150,8 @@ pub struct Connection {
     /// Driver settings, all given as text: PostgreSQL run-time settings
     /// (`statement_timeout`), SQLite pragmas (`journal_mode`), MySQL and
     /// MariaDB `charset` and `timezone`, SQL Server `application_name` and
-    /// `trust_cert` (`"true"` to accept any certificate).
+    /// `trust_cert` (`"true"` to accept any certificate), ClickHouse
+    /// settings (`max_execution_time`).
     #[serde(default)]
     pub options: BTreeMap<String, String>,
     /// Connection pool limits.

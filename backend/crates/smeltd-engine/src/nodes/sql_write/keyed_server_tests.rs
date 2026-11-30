@@ -1,5 +1,5 @@
 //! Tests of `upsert`, `update` and `delete` through a `connection` to real
-//! MySQL, MariaDB, SQL Server and PostgreSQL servers (the shared reusable
+//! MySQL, MariaDB, SQL Server, ClickHouse and PostgreSQL servers (the shared reusable
 //! containers). Tables are named `e2e_kc_*`, unused by any other test, and
 //! dropped before they are made.
 
@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use super::keyed_tests::{by_id, people, rows, run};
 use crate::nodes::postgres::testdb;
-use crate::nodes::testservers::{Server, mariadb, mysql, setup, sqlserver};
+use crate::nodes::testservers::{Server, clickhouse, mariadb, mysql, setup, sqlserver};
 
 /// Upserts (last record of a key winning), updates, deletes, and a
 /// `missing: fail` undoing everything, on `table` of `server`; `make`
@@ -116,4 +116,27 @@ async fn keyed_on_postgres_connection() {
         testdb::texts("SELECT id || ':' || name FROM e2e_kc_pg ORDER BY id").await,
         ["1:a", "2:x", "3:c"]
     );
+}
+
+/// Every action on ClickHouse, through mutations; no stage table is left
+/// behind.
+#[tokio::test]
+async fn keyed_on_clickhouse() {
+    let server = clickhouse();
+    every_action(
+        server,
+        "e2e_kc_ch",
+        "DROP TABLE IF EXISTS e2e_kc_ch;
+         CREATE TABLE e2e_kc_ch (id Int64, name Nullable(String), note String DEFAULT 'kept')
+             ENGINE = MergeTree ORDER BY id;
+         INSERT INTO e2e_kc_ch (id, name) VALUES (1, 'a'), (2, 'b')",
+    )
+    .await;
+    let left = crate::nodes::testservers::texts(
+        server,
+        "SELECT toString(count()) FROM system.tables
+         WHERE database = currentDatabase() AND name LIKE 'smeltd\\_%'",
+    )
+    .await;
+    assert_eq!(left, ["0"]);
 }

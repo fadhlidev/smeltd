@@ -34,7 +34,7 @@ pub(crate) const fn max_params(dialect: Dialect) -> usize {
     match dialect {
         Dialect::Sqlserver => 2099,
         Dialect::Sqlite => 32766,
-        Dialect::Mysql | Dialect::Postgres => 65535,
+        Dialect::Mysql | Dialect::Postgres | Dialect::Clickhouse => 65535,
     }
 }
 
@@ -68,6 +68,9 @@ pub(crate) fn insert_sql(dialect: Dialect, table: &str, columns: &[String], rows
                 }
                 Dialect::Postgres => {
                     let _ = write!(sql, "${n}");
+                }
+                Dialect::Clickhouse => {
+                    let _ = write!(sql, "{{p{n}:String}}");
                 }
                 Dialect::Mysql | Dialect::Sqlite => sql.push('?'),
             }
@@ -167,6 +170,51 @@ impl Col<'_> {
     }
 }
 
+impl Col<'_> {
+    /// The value at `row` as the text a ClickHouse query parameter takes,
+    /// `None` when null.
+    ///
+    /// # Errors
+    /// Bytes that aren't UTF-8 text, or a decimal, date or timestamp out
+    /// of range.
+    pub(crate) fn text(&self, row: usize) -> Result<Option<String>, String> {
+        let range = || "the value is out of range".to_owned();
+        Ok(match self {
+            Self::Int(a) => Self::int(a, row).map(|v| v.to_string()),
+            Self::Float(a) => a.is_valid(row).then(|| a.value(row).to_string()),
+            Self::Decimal(a, s) => match a.is_valid(row) {
+                true => Some(Self::decimal_text(a, *s, row).ok_or_else(range)?),
+                false => None,
+            },
+            Self::Bool(a) => a.is_valid(row).then(|| a.value(row).to_string()),
+            Self::Text(a) => a.is_valid(row).then(|| a.value(row).to_owned()),
+            Self::Date(a) => match a.is_valid(row) {
+                true => Some(Self::date(a, row).ok_or_else(range)?.to_string()),
+                false => None,
+            },
+            Self::Timestamp(a) => match a.is_valid(row) {
+                true => Some(
+                    Self::timestamp(a, row)
+                        .ok_or_else(range)?
+                        .format("%Y-%m-%d %H:%M:%S%.6f")
+                        .to_string(),
+                ),
+                false => None,
+            },
+            Self::Bytes(a) => match a.is_valid(row) {
+                true => Some(
+                    std::str::from_utf8(a.value(row))
+                        .map_err(|_| {
+                            "binary values that aren't UTF-8 text can't be bound".to_owned()
+                        })?
+                        .to_owned(),
+                ),
+                false => None,
+            },
+        })
+    }
+}
+
 /// `value` at `scale` with a negative scale folded into the value: the
 /// value and a scale of 0 to 38. `None` when the value overflows.
 pub(crate) fn normal(value: i128, scale: i8) -> Option<(i128, u8)> {
@@ -248,7 +296,14 @@ pub(crate) struct InsertCache {
     made: Vec<Insert>,
     /// The SQL Server table bulk loads go to, as described.
     pub bulk: BulkCache,
+    /// The last ClickHouse insert: its target, columns and incoming
+    /// types, its statement, and whether it needs `Time` types.
+    pub clickhouse: Option<(ClickhouseKey, String, bool)>,
 }
+
+/// What a ClickHouse insert statement is made for: quoted target, column
+/// names and incoming Arrow types.
+pub(crate) type ClickhouseKey = (String, Vec<String>, Vec<DataType>);
 
 impl InsertCache {
     /// The statement inserting `rows` rows into `columns` of `target`.

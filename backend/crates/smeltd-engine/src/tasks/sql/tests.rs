@@ -8,7 +8,7 @@ use super::*;
 use crate::RunStatus;
 use crate::connections::Database;
 use crate::nodes::postgres::testdb;
-use crate::nodes::testservers::{self, LiteFile, mariadb, mysql, sqlserver};
+use crate::nodes::testservers::{self, LiteFile, clickhouse, mariadb, mysql, sqlserver};
 use crate::tasks::testing::{error, problem, project, run};
 
 /// Both or neither of `sql` and `file`, blank text, a bad file pattern
@@ -157,4 +157,35 @@ async fn scripts_on_servers() {
         testservers::setup(server, SETUP).await;
         scripts(&server.connection).await;
     }
+}
+
+/// ClickHouse runs every statement and has no transactions: statements
+/// before a failure stay either way.
+#[tokio::test]
+async fn scripts_on_clickhouse() {
+    let server = clickhouse();
+    testservers::setup(
+        server,
+        "DROP TABLE IF EXISTS e2e_sq_t; CREATE TABLE e2e_sq_t (n Int32) ENGINE = Memory",
+    )
+    .await;
+    let conn = serde_json::from_value(server.connection.clone()).expect("connection");
+    let db = Database::open(&conn).expect("open");
+    let n = db
+        .run_script(
+            "INSERT INTO e2e_sq_t VALUES (1); INSERT INTO e2e_sq_t VALUES (2), (3)",
+            true,
+        )
+        .await
+        .expect("script");
+    assert_eq!(n, 3);
+    let bad = "INSERT INTO e2e_sq_t VALUES (4); INSERT INTO e2e_sq_gone VALUES (5)";
+    let d = db.run_script(bad, true).await.expect_err("refused");
+    assert!(
+        d.summary.starts_with("The database refused the SQL"),
+        "{}",
+        d.summary
+    );
+    assert_eq!(rows(&server.connection).await, 4, "no transaction");
+    db.close().await;
 }

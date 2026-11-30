@@ -12,6 +12,7 @@ impl Dialect {
     pub fn column_type(self, t: ValueType, key: bool) -> String {
         let decimal = format!("DECIMAL({DECIMAL_PRECISION}, {DEFAULT_SCALE})");
         let ty = match (self, t) {
+            (Self::Clickhouse, _) => clickhouse_type(t),
             (_, ValueType::Integer) => "BIGINT",
             (Self::Postgres, ValueType::Number) => "DOUBLE PRECISION",
             (Self::Sqlserver, ValueType::Number) => "FLOAT",
@@ -45,6 +46,9 @@ impl Dialect {
     /// The smeltd type a column of database type `type_name` is read as
     /// (case and any `(size)` ignored), or `None` when it has none.
     pub fn value_type(self, type_name: &str) -> Option<ValueType> {
+        if self == Self::Clickhouse {
+            return clickhouse_value_type(type_name);
+        }
         let upper = type_name.trim().to_ascii_uppercase();
         let base = upper.split('(').next().unwrap_or_default().trim();
         let base = base.strip_suffix(" UNSIGNED").unwrap_or(base);
@@ -89,5 +93,60 @@ impl Dialect {
             ) => ValueType::String,
             _ => return None,
         })
+    }
+}
+
+/// The ClickHouse column type for values of type `t`, without
+/// `Nullable(...)`. Text keys need no bound: any `String` sorts.
+const fn clickhouse_type(t: ValueType) -> &'static str {
+    match t {
+        ValueType::Integer => "Int64",
+        ValueType::Number => "Float64",
+        ValueType::BigNumber => "Decimal(38, 10)",
+        ValueType::Boolean => "Bool",
+        ValueType::Date => "Date32",
+        ValueType::Timestamp => "DateTime64(6, 'UTC')",
+        ValueType::Json => "JSON",
+        ValueType::String | ValueType::Binary => "String",
+    }
+}
+
+/// The smeltd type a ClickHouse column of type `type_name` (as
+/// `system.columns` or `DESCRIBE` name it) is read as, or `None` when it
+/// has none. `Nullable(...)` and `LowCardinality(...)` are looked through.
+/// Composite values (arrays, tuples, maps) read as JSON text; `String`
+/// and `FixedString` as text (ClickHouse strings are customarily UTF-8).
+pub(crate) fn clickhouse_value_type(type_name: &str) -> Option<ValueType> {
+    let base = clickhouse_base(type_name);
+    let head = base.split('(').next().unwrap_or_default().trim();
+    Some(match head {
+        "Int8" | "Int16" | "Int32" | "Int64" | "UInt8" | "UInt16" | "UInt32" | "UInt64" => {
+            ValueType::Integer
+        }
+        "Float32" | "Float64" | "BFloat16" => ValueType::Number,
+        "Decimal" | "Decimal32" | "Decimal64" | "Decimal128" | "Decimal256" | "Int128"
+        | "UInt128" | "Int256" | "UInt256" => ValueType::BigNumber,
+        "Bool" => ValueType::Boolean,
+        "Date" | "Date32" => ValueType::Date,
+        "DateTime" | "DateTime64" => ValueType::Timestamp,
+        "JSON" | "Object" | "Array" | "Tuple" | "Map" | "Nested" => ValueType::Json,
+        "String" | "FixedString" | "UUID" | "IPv4" | "IPv6" | "Enum8" | "Enum16" | "Time"
+        | "Time64" => ValueType::String,
+        _ => return None,
+    })
+}
+
+/// `type_name` without the `Nullable(...)` and `LowCardinality(...)`
+/// wrapped around it.
+pub(crate) fn clickhouse_base(type_name: &str) -> &str {
+    let mut t = type_name.trim();
+    loop {
+        let inner = ["Nullable(", "LowCardinality("]
+            .iter()
+            .find_map(|w| t.strip_prefix(w).and_then(|r| r.strip_suffix(')')));
+        match inner {
+            Some(i) => t = i.trim(),
+            None => return t,
+        }
     }
 }

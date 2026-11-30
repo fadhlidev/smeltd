@@ -4,7 +4,8 @@
 //!
 //! ```yaml
 //! # connections/shop.yaml
-//! type: postgres            # postgres, mysql, mariadb, sqlite, sqlserver
+//! type: postgres            # postgres, mysql, mariadb, sqlite, sqlserver,
+//!                           # clickhouse
 //! host: db.internal
 //! port: 5432                # default per type
 //! database: shop            # for sqlite: the database file
@@ -27,6 +28,7 @@
 //! connection under its `connection` key.
 
 mod check;
+pub(crate) mod clickhouse;
 mod config;
 mod database;
 #[cfg(test)]
@@ -44,6 +46,6 @@ pub use config::{Connection, ConnectionRef, Driver, PoolConfig, SslMode};
 pub use database::{Database, Pool};
 pub use probe::ColumnInfo;
 pub use resolve::file;
-pub(crate) use script::offset;
+pub(crate) use script::{offset, split};
 pub use sqlserver::{Manager as SqlServerManager, SqlServerClient, SqlServerPool};
 pub use written::{TYPES, check_written, keys};
