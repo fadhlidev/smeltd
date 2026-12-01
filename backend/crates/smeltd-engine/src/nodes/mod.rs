@@ -2,6 +2,7 @@
 //! [`register`] adds them all to a registry.
 
 pub mod abort_pipeline;
+pub mod add_a_checksum;
 pub mod add_constants;
 pub mod add_sequence;
 mod append;
@@ -77,6 +78,7 @@ use crate::registry::Registry;
 /// Adds every built-in node type to `r`.
 pub(crate) fn register(r: &mut Registry) {
     r.register_node::<abort_pipeline::AbortPipeline>()
+        .register_node::<add_a_checksum::AddAChecksum>()
         .register_node::<add_constants::AddConstants>()
         .register_node::<add_sequence::AddSequence>()
         .register_node::<append_streams::AppendStreams>()

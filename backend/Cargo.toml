@@ -191,8 +191,14 @@ headers = "0.4.2"
 # MIT/Apache-2.0. Writes (commit, pull, push, switch) go through the `git`
 # binary: gix has no push/checkout yet and git2 links GPL libgit2.
 gix = { version = "0.90.0", default-features = false, features = ["status", "revision", "sha1"] }
-# Content hash behind file ETags.
+# Content hash behind file ETags; also a checksum of `add_a_checksum`.
 sha2 = "0.11.1"
+# Record checksums of `add_a_checksum` (RustCrypto hashes, plus the zlib
+# family checksums already pulled in by flate2).
+md-5 = { version = "0.11.0", default-features = false }
+sha1 = { version = "0.11.0", default-features = false }
+crc32fast = "1.5.6"
+adler2 = "2.0.1"
 # Line diffs between file revisions (unified format).
 similar = "3.2.1"
 # Spreadsheet-style formula parser for the one-way importer: the source

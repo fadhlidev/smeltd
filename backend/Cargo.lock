@@ -1594,9 +1594,9 @@ dependencies = [
 
 [[package]]
 name = "crc32fast"
-version = "1.5.5"
+version = "1.5.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2b929dd2a135771f40afabd1073f85eed59c800b7c61901e5c254270497dad64"
+checksum = "fd9ae8fcb3ea71b0b26338b4ffb13006bb175de8fd07921089a906ce7e5e6945"
 dependencies = [
  "cfg-if",
 ]
@@ -8044,6 +8044,7 @@ dependencies = [
 name = "smeltd-engine"
 version = "0.1.0"
 dependencies = [
+ "adler2",
  "aes-gcm",
  "arrow-arith",
  "arrow-array",
@@ -8066,6 +8067,7 @@ dependencies = [
  "chrono",
  "clickhouse",
  "clickhouse-ext-arrow",
+ "crc32fast",
  "criterion",
  "csv",
  "datafusion",
@@ -8082,6 +8084,7 @@ dependencies = [
  "jsonschema",
  "jsonwebtoken",
  "lettre",
+ "md-5",
  "opendal",
  "pgpq",
  "process-wrap",
@@ -8101,6 +8104,8 @@ dependencies = [
  "serde-saphyr",
  "serde_json",
  "serde_json_path",
+ "sha1 0.11.0",
+ "sha2 0.11.1",
  "smeltd-core",
  "smeltd-spec",
  "sqlx",

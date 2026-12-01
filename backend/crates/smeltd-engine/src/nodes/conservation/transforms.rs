@@ -12,6 +12,10 @@ use super::{batches, config, conserved, in_order, rows, run, sizes};
 fn one_to_one() -> Vec<(&'static str, Value)> {
     vec![
         (
+            "add_a_checksum",
+            json!({ "target": "h", "algorithm": "crc32" }),
+        ),
+        (
             "add_constants",
             json!({ "fields": [{ "name": "c", "value": "crm" }] }),
         ),

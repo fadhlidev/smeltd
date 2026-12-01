@@ -106,6 +106,10 @@ fn transforms() -> Vec<Case> {
             json!({ "fields": [{ "field": "qty", "value": 0 }] }),
         ),
         case(
+            "add_a_checksum",
+            json!({ "target": "h", "fields": ["code", "id", "day"] }),
+        ),
+        case(
             "concat_fields",
             json!({ "target": "key", "fields": ["code", "id", "day"], "separator": "-" }),
         ),

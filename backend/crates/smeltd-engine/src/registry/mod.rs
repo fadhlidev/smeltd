@@ -342,6 +342,7 @@ mod tests {
             r.node_types().collect::<Vec<_>>(),
             [
                 "abort_pipeline",
+                "add_a_checksum",
                 "add_constants",
                 "add_sequence",
                 "append_streams",
