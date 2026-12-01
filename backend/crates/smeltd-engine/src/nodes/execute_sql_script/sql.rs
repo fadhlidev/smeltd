@@ -1,5 +1,5 @@
 //! Running `execute_sql_script` on MySQL, MariaDB, SQLite, SQL Server,
-//! ClickHouse or Snowflake: one pooled connection, a transaction around everything
+//! ClickHouse, Snowflake or BigQuery: one pooled connection, a transaction around everything
 //! when asked, and the SQL once or per record.
 //!
 //! These databases don't say a parameter's type, so each field binds as
@@ -9,6 +9,8 @@
 //! parses as the type written there. Snowflake has no transactions here
 //! either (its SQL API runs one statement per request); a script runs
 //! statement by statement, and parameters are `?`, bound as text.
+//! BigQuery likewise: no transactions, one job per statement, `?`
+//! parameters passed as text.
 
 use std::ops::{Deref, DerefMut};
 
@@ -23,16 +25,18 @@ use sqlx::{
 use super::Checked;
 use super::run::failed;
 use crate::connections::clickhouse::{execute, query};
-use crate::connections::snowflake;
 use crate::connections::split;
 use crate::connections::{Database, Pool, SqlServerManager};
+use crate::connections::{bigquery, snowflake};
 use crate::nodes::db_source::connect_failed;
 use crate::nodes::plan_cache::PlanCache;
 use crate::nodes::postgres::plan::{Pick, Plan, TableColumn, Target};
 use crate::nodes::sql_write::{Cols, add_mysql, add_sqlite, bind_sqlserver};
 use crate::pipeline::NodeIo;
 use crate::types;
-use datafusion::sql::sqlparser::dialect::{ClickHouseDialect, SnowflakeDialect};
+use datafusion::sql::sqlparser::dialect::{
+    BigQueryDialect, ClickHouseDialect, Dialect as SqlDialect, SnowflakeDialect,
+};
 use datafusion::sql::sqlparser::tokenizer::{Token, Tokenizer};
 
 /// A sqlx connection, inside a transaction or not.
@@ -95,6 +99,8 @@ enum Link {
     Clickhouse(Box<clickhouse::Client>),
     /// Snowflake, which keeps each statement as it runs.
     Snowflake(Box<snowflake::Client>),
+    /// BigQuery, which keeps each statement as it runs.
+    Bigquery(Box<bigquery::Client>),
 }
 
 /// Runs everything on a connection of `db`: the script once, or the SQL
@@ -149,6 +155,7 @@ async fn open(db: &Database, tx: bool) -> Result<Link, Diagnostic> {
         }
         Pool::Clickhouse(c) => Link::Clickhouse(c.clone()),
         Pool::Snowflake(c) => Link::Snowflake(c.clone()),
+        Pool::Bigquery(c) => Link::Bigquery(c.clone()),
         Pool::Postgres(_) => unreachable!("PostgreSQL runs through its own connection"),
     })
 }
@@ -234,7 +241,8 @@ async fn count_params(c: &Checked, link: &mut Link) -> Result<(), Diagnostic> {
         Link::Sqlite(h) => h.prepare(sql).await.map(|s| count(s.parameters())),
         Link::Sqlserver { conn, .. } => Ok(undeclared(conn, &c.sql).await),
         Link::Clickhouse(_) => Ok(clickhouse_params(&c.sql)),
-        Link::Snowflake(_) => Ok(snowflake_params(&c.sql)),
+        Link::Snowflake(_) => Ok(question_params(&SnowflakeDialect {}, &c.sql)),
+        Link::Bigquery(_) => Ok(question_params(&BigQueryDialect {}, &c.sql)),
     }
     .map_err(|e| failed(&e, None))?;
     let Some(n) = n else {
@@ -284,10 +292,11 @@ pub(super) fn clickhouse_params(sql: &str) -> Option<usize> {
     Some(highest)
 }
 
-/// The number of `?` parameters of Snowflake `sql`, or `None` when it
-/// can't be read (the server then checks when it runs).
-pub(super) fn snowflake_params(sql: &str) -> Option<usize> {
-    let tokens = Tokenizer::new(&SnowflakeDialect {}, sql).tokenize().ok()?;
+/// The number of `?` parameters of `sql` (Snowflake or BigQuery, as
+/// `dialect` reads it), or `None` when it can't be read (the server then
+/// checks when it runs).
+pub(super) fn question_params(dialect: &dyn SqlDialect, sql: &str) -> Option<usize> {
+    let tokens = Tokenizer::new(dialect, sql).tokenize().ok()?;
     Some(
         tokens
             .iter()
@@ -373,6 +382,18 @@ async fn bound(
                     .await
                     .map_err(|e| failed(&e, at))?;
             }
+            Link::Bigquery(client) => {
+                let values = cols
+                    .0
+                    .iter()
+                    .map(|col| col.snowflake_text(row))
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(|e| failed(&e, at))?;
+                client
+                    .run(&c.sql, &values)
+                    .await
+                    .map_err(|e| failed(&e, at))?;
+            }
         }
     }
     if converted.passed.num_rows() == 0 {
@@ -423,6 +444,14 @@ async fn exec(link: &mut Link, sql: &str, row: Option<usize>) -> Result<(), Diag
             }
             Ok(())
         }
+        Link::Bigquery(client) => {
+            for statement in split(&BigQueryDialect {}, sql) {
+                bigquery::execute(client, statement)
+                    .await
+                    .map_err(|e| failed(&e, row))?;
+            }
+            Ok(())
+        }
     }
 }
 
@@ -440,7 +469,7 @@ async fn commit(link: Link) -> Result<(), Diagnostic> {
             }
             Ok(())
         }
-        Link::Clickhouse(_) | Link::Snowflake(_) => Ok(()),
+        Link::Clickhouse(_) | Link::Snowflake(_) | Link::Bigquery(_) => Ok(()),
     }
 }
 

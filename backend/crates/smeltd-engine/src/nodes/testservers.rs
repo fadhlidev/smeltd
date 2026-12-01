@@ -157,6 +157,10 @@ async fn ping(server: &Server) -> Result<(), String> {
             .await
             .map(drop)
             .map_err(|e| e.to_string()),
+        Pool::Bigquery(c) => crate::connections::bigquery::execute(c, "SELECT 1")
+            .await
+            .map(drop)
+            .map_err(|e| e.to_string()),
         Pool::Snowflake(c) => crate::connections::snowflake::execute(c, "SELECT 1")
             .await
             .map(drop)
@@ -283,6 +287,31 @@ pub(crate) fn snowflake() -> &'static Server {
             connection: json!({ "name": "sf", "type": "snowflake", "host": host, "port": port,
                 "database": "SMELTD", "user": "smeltd", "password": "test-only-token",
                 "sslmode": "disable", "options": { "schema": "PUBLIC" } }),
+        })
+    })
+}
+
+/// The BigQuery test server (the BigQuery emulator, project `smeltd`,
+/// dataset `test`), reached without TLS and with any token.
+/// `SMELTD_TEST_BIGQUERY` (`host:port`) points at a running one instead.
+pub(crate) fn bigquery() -> &'static Server {
+    static S: OnceLock<Server> = OnceLock::new();
+    S.get_or_init(|| {
+        let (host, port) = start_or_use(
+            "BIGQUERY",
+            || {
+                GenericImage::new("ghcr.io/goccy/bigquery-emulator", "0.8.1")
+                    .with_exposed_port(9050.tcp())
+                    .with_wait_for(WaitFor::Nothing)
+                    .with_cmd(["--project=smeltd", "--dataset=test"])
+                    .with_container_name("smeltd-test-bigquery")
+            },
+            9050,
+        );
+        wait_ready(Server {
+            connection: json!({ "name": "bq", "type": "bigquery", "host": host, "port": port,
+                "database": "smeltd", "password": "test-only-token",
+                "sslmode": "disable", "options": { "dataset": "test" } }),
         })
     })
 }
@@ -457,9 +486,33 @@ pub(crate) async fn setup(server: &Server, setup: &str) {
                     .expect(stmt);
             }
         }
+        Pool::Bigquery(c) => {
+            for stmt in setup.split(';').filter(|s| !s.trim().is_empty()) {
+                crate::connections::bigquery::execute(c, stmt)
+                    .await
+                    .expect(stmt);
+            }
+        }
         Pool::Postgres(_) => unreachable!("postgres has testdb"),
     }
     db.close().await;
+}
+
+/// The tables of the BigQuery test server's dataset whose names start
+/// with one of `prefixes`, listed through the API, as the test server has
+/// no `INFORMATION_SCHEMA`.
+pub(crate) async fn bigquery_tables(prefixes: &[&str]) -> Vec<String> {
+    let conn = serde_json::from_value(bigquery().connection.clone()).expect("connection");
+    let db = Database::open(&conn).expect("open");
+    let Pool::Bigquery(c) = &db.pool else {
+        unreachable!("bigquery connection")
+    };
+    let names = c.tables(None).await.expect("tables");
+    db.close().await;
+    names
+        .into_iter()
+        .filter(|n| prefixes.iter().any(|p| n.starts_with(p)))
+        .collect()
 }
 
 /// The values of the first column of `sql`'s rows on `server`, as text
@@ -505,6 +558,17 @@ pub(crate) async fn texts(server: &Server, sql: &str) -> Vec<String> {
             std::mem::take(&mut rows.first)
                 .into_iter()
                 .map(|mut r| r.swap_remove(0))
+                .collect()
+        }
+        Pool::Bigquery(c) => {
+            let mut rows = c.run(sql, &[]).await.expect(sql);
+            std::mem::take(&mut rows.page)
+                .into_iter()
+                .map(|r| {
+                    r.first()
+                        .filter(|v| !v.is_null())
+                        .map(crate::connections::bigquery::text)
+                })
                 .collect()
         }
         Pool::Postgres(_) => unreachable!("postgres has testdb"),

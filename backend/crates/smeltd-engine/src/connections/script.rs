@@ -2,16 +2,16 @@
 //! number of statements, inside one transaction when asked.
 
 use datafusion::sql::sqlparser::dialect::{
-    ClickHouseDialect, Dialect as SqlDialect, PostgreSqlDialect, SnowflakeDialect,
+    BigQueryDialect, ClickHouseDialect, Dialect as SqlDialect, PostgreSqlDialect, SnowflakeDialect,
 };
 use datafusion::sql::sqlparser::tokenizer::{Location, Token, Tokenizer};
 use smeltd_core::Diagnostic;
 use sqlx::AssertSqlSafe;
 
 use super::database::{Database, Pool};
-use super::probe::{clickhouse_failed, connect_or, snowflake_failed};
+use super::probe::{bigquery_failed, clickhouse_failed, connect_or, snowflake_failed};
 use super::sqlserver::SqlServerClient;
-use super::{clickhouse, snowflake};
+use super::{bigquery, clickhouse, snowflake};
 
 impl Database {
     /// Runs `script` (statements separated by `;`) and returns how many
@@ -83,6 +83,17 @@ impl Database {
                     total += snowflake::execute(c, statement)
                         .await
                         .map_err(|e| snowflake_failed(&e, connect, failed))?;
+                }
+                total
+            }
+            // And for BigQuery, which answers a script with its last
+            // statement only: one by one, the changed rows add up.
+            Pool::Bigquery(c) => {
+                let mut total = 0;
+                for statement in split(&BigQueryDialect {}, script) {
+                    total += bigquery::execute(c, statement)
+                        .await
+                        .map_err(|e| bigquery_failed(&e, connect, failed))?;
                 }
                 total
             }
@@ -185,7 +196,7 @@ pub(crate) fn offset(text: &str, at: Location) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::{ClickHouseDialect, SnowflakeDialect, split, statements};
+    use super::{BigQueryDialect, ClickHouseDialect, SnowflakeDialect, split, statements};
 
     /// `;` inside strings, quoted names, dollar quotes and comments
     /// doesn't split; blank pieces are dropped; multi-byte text and
@@ -226,6 +237,20 @@ mod tests {
         assert_eq!(
             split(&SnowflakeDialect {}, s),
             ["INSERT INTO \"a;b\" VALUES ('x;y', $$p;q$$)", "\nSELECT 1"]
+        );
+    }
+
+    /// BigQuery scripts split outside its backtick names, strings and
+    /// triple-quoted strings.
+    #[test]
+    fn splits_bigquery() {
+        let s = "INSERT INTO `a;b` VALUES ('x;y', \"\"\"p;q\"\"\");\nSELECT 1;";
+        assert_eq!(
+            split(&BigQueryDialect {}, s),
+            [
+                "INSERT INTO `a;b` VALUES ('x;y', \"\"\"p;q\"\"\")",
+                "\nSELECT 1"
+            ]
         );
     }
 }

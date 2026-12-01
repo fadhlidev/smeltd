@@ -1,5 +1,6 @@
-//! Writing to MySQL, MariaDB, SQLite, SQL Server, ClickHouse and Snowflake:
-//! one transaction (none on ClickHouse and Snowflake, where each statement
+//! Writing to MySQL, MariaDB, SQLite, SQL Server, ClickHouse, Snowflake and
+//! BigQuery: one transaction (none on ClickHouse, Snowflake and BigQuery,
+//! where each statement
 //! is kept as it runs), an optional emptying of the table, and insert statements of
 //! many rows (one Arrow stream per batch on ClickHouse).
 

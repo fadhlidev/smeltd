@@ -7,7 +7,9 @@
 //! sea-query; it has no SQL Server or ClickHouse backend, so those
 //! dialects are written here (`MERGE`, `[name]` quoting, `OFFSET ...
 //! FETCH`; `ENGINE = MergeTree`). Snowflake quotes and creates tables as
-//! PostgreSQL does, and upserts with `MERGE`.
+//! PostgreSQL does, and upserts with `MERGE`. BigQuery quotes with
+//! backticks (escaped with `\\`), upserts with `MERGE` and declares keys
+//! `NOT ENFORCED`.
 
 #[cfg(test)]
 mod tests;
@@ -36,6 +38,8 @@ pub enum Dialect {
     Clickhouse,
     /// Snowflake.
     Snowflake,
+    /// BigQuery (GoogleSQL).
+    Bigquery,
 }
 
 impl From<Driver> for Dialect {
@@ -48,6 +52,7 @@ impl From<Driver> for Dialect {
             Driver::Sqlserver => Self::Sqlserver,
             Driver::Clickhouse => Self::Clickhouse,
             Driver::Snowflake => Self::Snowflake,
+            Driver::Bigquery => Self::Bigquery,
         }
     }
 }
@@ -67,7 +72,8 @@ impl Dialect {
     /// `name` as a quoted identifier, kept exactly as written: `"a"` for
     /// PostgreSQL, SQLite and Snowflake, `` `a` `` for MySQL and
     /// ClickHouse, `[a]` for SQL Server, with the closing quote doubled
-    /// inside.
+    /// inside; `` `a` `` for BigQuery, with `\` and `` ` `` escaped by
+    /// `\`.
     pub fn quote(self, name: &str) -> String {
         let iden = Alias::new(name).into_iden();
         let mut out = String::with_capacity(name.len() + 2);
@@ -81,6 +87,16 @@ impl Dialect {
                 out.push('[');
                 out.push_str(&name.replace(']', "]]"));
                 out.push(']');
+            }
+            Self::Bigquery => {
+                out.push('`');
+                for ch in name.chars() {
+                    if matches!(ch, '\\' | '`') {
+                        out.push('\\');
+                    }
+                    out.push(ch);
+                }
+                out.push('`');
             }
         }
         out
@@ -102,7 +118,7 @@ impl Dialect {
             Self::Postgres => format!("${n}"),
             Self::Sqlserver => format!("@P{n}"),
             Self::Clickhouse => format!("{{p{n}:String}}"),
-            Self::Mysql | Self::Sqlite | Self::Snowflake => "?".to_owned(),
+            Self::Mysql | Self::Sqlite | Self::Snowflake | Self::Bigquery => "?".to_owned(),
         }
     }
 
@@ -150,7 +166,7 @@ impl Dialect {
             .copied()
             .filter(|c| !keys.contains(c))
             .collect();
-        if matches!(self, Self::Sqlserver | Self::Snowflake) {
+        if matches!(self, Self::Sqlserver | Self::Snowflake | Self::Bigquery) {
             return self.merge(table, columns, keys, &rest);
         }
         let mut on = OnConflict::columns(keys.iter().map(|k| Alias::new(*k)));
@@ -172,16 +188,16 @@ impl Dialect {
         sql.replacen(&self.quote(RAW_TABLE), table, 1)
     }
 
-    /// The upsert of SQL Server and Snowflake: one `MERGE` keyed on
-    /// `keys`. SQL Server locks the key range; Snowflake names the values
-    /// in a one-row `SELECT`.
+    /// The upsert of SQL Server, Snowflake and BigQuery: one `MERGE` keyed
+    /// on `keys`. SQL Server locks the key range; Snowflake and BigQuery
+    /// name the values in a one-row `SELECT`.
     fn merge(self, table: &str, columns: &[&str], keys: &[&str], rest: &[&str]) -> String {
         let q = |c: &&str| self.quote(c);
         let list = |f: &dyn Fn(&&str) -> String, of: &[&str], sep: &str| {
             of.iter().map(f).collect::<Vec<_>>().join(sep)
         };
         let on = list(&|k| format!("t.{0} = s.{0}", q(k)), keys, " AND ");
-        let mut sql = if self == Self::Snowflake {
+        let mut sql = if matches!(self, Self::Snowflake | Self::Bigquery) {
             let values = columns
                 .iter()
                 .enumerate()
@@ -219,7 +235,8 @@ impl Dialect {
     /// `table` is the unquoted name, `schema` its schema if any. Key
     /// columns get types the database can index (bounded text and bytes).
     /// ClickHouse tables are `MergeTree`s sorted by the keys (by nothing
-    /// without keys); they don't refuse a second row with the same key.
+    /// without keys); they don't refuse a second row with the same key,
+    /// nor do BigQuery tables (their keys are `NOT ENFORCED`).
     pub fn create_table(
         self,
         schema: Option<&str>,
@@ -234,18 +251,29 @@ impl Dialect {
         if self == Self::Clickhouse {
             return self.create_merge_tree(schema, table, columns, keys);
         }
-        if self == Self::Sqlserver {
+        if matches!(self, Self::Sqlserver | Self::Bigquery) {
             let mut parts: Vec<String> = columns
                 .iter()
                 .map(|c| {
                     let (n, ty, null) = def(c);
-                    let null = if null { "NULL" } else { "NOT NULL" };
-                    format!("{} {ty} {null}", self.quote(&n))
+                    let null = match (null, self) {
+                        // BigQuery columns are nullable unless told not to.
+                        (true, Self::Bigquery) => "",
+                        (true, _) => " NULL",
+                        (false, _) => " NOT NULL",
+                    };
+                    format!("{} {ty}{null}", self.quote(&n))
                 })
                 .collect();
             if !keys.is_empty() {
                 let k: Vec<String> = keys.iter().map(|k| self.quote(k)).collect();
-                parts.push(format!("PRIMARY KEY ({})", k.join(", ")));
+                // BigQuery keeps keys as a hint only.
+                let enforced = if self == Self::Bigquery {
+                    " NOT ENFORCED"
+                } else {
+                    ""
+                };
+                parts.push(format!("PRIMARY KEY ({}){enforced}", k.join(", ")));
             }
             return format!(
                 "CREATE TABLE {} ({})",

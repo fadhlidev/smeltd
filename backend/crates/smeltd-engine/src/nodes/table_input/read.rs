@@ -89,6 +89,7 @@ impl Reader {
             }
             Pool::Clickhouse(c) => super::clickhouse::read(c, sql, io).await,
             Pool::Snowflake(c) => super::snowflake::read(c, sql, io).await,
+            Pool::Bigquery(c) => super::bigquery::read(c, sql, io).await,
         }
     }
 }

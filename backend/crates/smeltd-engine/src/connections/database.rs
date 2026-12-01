@@ -11,6 +11,7 @@ use sqlx::postgres::{PgConnectOptions, PgPool, PgSslMode};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePool};
 use sqlx::{ConnectOptions as _, Database as SqlxDatabase};
 
+use super::bigquery;
 use super::clickhouse;
 use super::config::{Connection, Driver, PoolConfig, SslMode};
 use super::snowflake;
@@ -32,6 +33,8 @@ pub enum Pool {
     Clickhouse(Box<::clickhouse::Client>),
     /// Snowflake: the client pools its HTTP connections itself.
     Snowflake(Box<snowflake::Client>),
+    /// BigQuery: the client pools its HTTP connections itself.
+    Bigquery(Box<bigquery::Client>),
 }
 
 /// An opened connection: its pool plus what messages need.
@@ -89,6 +92,7 @@ impl Database {
             Driver::Sqlserver => Pool::Sqlserver(sqlserver::pool(c)?),
             Driver::Clickhouse => Pool::Clickhouse(Box::new(clickhouse::client(c)?)),
             Driver::Snowflake => Pool::Snowflake(Box::new(snowflake::client(c)?)),
+            Driver::Bigquery => Pool::Bigquery(Box::new(bigquery::client(c)?)),
         };
         Ok(Self {
             pool,
@@ -113,7 +117,7 @@ impl Database {
             Pool::Sqlite(p) => p.close().await,
             // bb8 and the HTTP clients close their connections when the
             // last handle drops.
-            Pool::Sqlserver(_) | Pool::Clickhouse(_) | Pool::Snowflake(_) => {}
+            Pool::Sqlserver(_) | Pool::Clickhouse(_) | Pool::Snowflake(_) | Pool::Bigquery(_) => {}
         }
     }
 }

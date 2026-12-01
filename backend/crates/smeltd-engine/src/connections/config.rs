@@ -8,6 +8,10 @@ use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::de::{self, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 
+/// Host of BigQuery's public API, used when a bigquery connection gives
+/// no `host`.
+pub const BIGQUERY_HOST: &str = "bigquery.googleapis.com";
+
 /// Kind of database a connection reaches.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
@@ -26,6 +30,8 @@ pub enum Driver {
     Clickhouse,
     /// Snowflake, over its SQL REST API.
     Snowflake,
+    /// BigQuery, over its REST API.
+    Bigquery,
 }
 
 impl Driver {
@@ -39,6 +45,7 @@ impl Driver {
             Self::Sqlserver => "sqlserver",
             Self::Clickhouse => "clickhouse",
             Self::Snowflake => "snowflake",
+            Self::Bigquery => "bigquery",
         }
     }
 
@@ -50,7 +57,7 @@ impl Driver {
             Self::Mysql | Self::Mariadb => Some(3306),
             Self::Sqlserver => Some(1433),
             Self::Clickhouse => Some(8123),
-            Self::Snowflake => Some(443),
+            Self::Snowflake | Self::Bigquery => Some(443),
             Self::Sqlite => None,
         }
     }
@@ -133,19 +140,22 @@ pub struct Connection {
     /// Kind of database.
     #[serde(rename = "type")]
     pub driver: Driver,
-    /// Host name or address of the server. Not used by SQLite.
+    /// Host name or address of the server. Not used by SQLite; BigQuery's
+    /// public API when a bigquery connection leaves it out.
     #[serde(default)]
     pub host: Option<String>,
     /// Port the server listens on; the usual one of the type when left out.
     #[serde(default)]
     pub port: Option<u16>,
     /// Database to use. For SQLite, the database file (relative names start
-    /// at the project folder).
+    /// at the project folder); for BigQuery, the project.
     pub database: String,
-    /// User to log in as. Not used by SQLite.
+    /// User to log in as. Not used by SQLite or BigQuery.
     #[serde(default)]
     pub user: Option<String>,
-    /// Password of `user`. Give it as `${secret:NAME}`, never as plain text.
+    /// Password of `user`; for Snowflake a private key (PEM) or access
+    /// token, for BigQuery a service account key (JSON) or access token.
+    /// Give it as `${secret:NAME}`, never as plain text.
     #[serde(default)]
     pub password: Option<String>,
     /// Whether and how the connection is encrypted. Not used by SQLite.
@@ -157,7 +167,8 @@ pub struct Connection {
     /// `trust_cert` (`"true"` to accept any certificate), ClickHouse
     /// settings (`max_execution_time`), Snowflake `account` (the account
     /// identifier, when the host doesn't start with it), `schema`, `warehouse`
-    /// and `role`.
+    /// and `role`, BigQuery `dataset` (the dataset unqualified tables are
+    /// in) and `location` (where jobs run).
     #[serde(default)]
     pub options: BTreeMap<String, String>,
     /// Connection pool limits.
@@ -193,15 +204,21 @@ impl Connection {
         }
     }
 
+    /// The server to reach: `host`, trimmed; BigQuery's public API when a
+    /// bigquery connection leaves it out.
+    pub fn host_name(&self) -> &str {
+        match self.host.as_deref().map(str::trim) {
+            Some(h) if !h.is_empty() => h,
+            _ if self.driver == Driver::Bigquery => BIGQUERY_HOST,
+            _ => "",
+        }
+    }
+
     /// `host:port`, or the file for SQLite; for messages.
     pub fn address(&self) -> String {
         match self.driver.default_port() {
             None => self.database.clone(),
-            Some(p) => format!(
-                "{}:{}",
-                self.host.as_deref().unwrap_or_default(),
-                self.port.unwrap_or(p)
-            ),
+            Some(p) => format!("{}:{}", self.host_name(), self.port.unwrap_or(p)),
         }
     }
 }

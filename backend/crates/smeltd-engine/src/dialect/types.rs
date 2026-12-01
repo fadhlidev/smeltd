@@ -14,6 +14,7 @@ impl Dialect {
         let ty = match (self, t) {
             (Self::Clickhouse, _) => clickhouse_type(t),
             (Self::Snowflake, _) => snowflake_type(t),
+            (Self::Bigquery, _) => bigquery_type(t),
             (_, ValueType::Integer) => "BIGINT",
             (Self::Postgres, ValueType::Number) => "DOUBLE PRECISION",
             (Self::Sqlserver, ValueType::Number) => "FLOAT",
@@ -50,6 +51,7 @@ impl Dialect {
         match self {
             Self::Clickhouse => return clickhouse_value_type(type_name),
             Self::Snowflake => return snowflake_value_type(type_name),
+            Self::Bigquery => return bigquery_value_type(type_name),
             _ => {}
         }
         let upper = type_name.trim().to_ascii_uppercase();
@@ -156,6 +158,46 @@ pub(crate) fn snowflake_value_type(type_name: &str) -> Option<ValueType> {
         "BINARY" | "VARBINARY" => ValueType::Binary,
         "TEXT" | "VARCHAR" | "STRING" | "CHAR" | "CHARACTER" | "NCHAR" | "NVARCHAR"
         | "NVARCHAR2" | "CHAR VARYING" | "NCHAR VARYING" | "TIME" => ValueType::String,
+        _ => return None,
+    })
+}
+
+/// The BigQuery column type for values of type `t`. Big numbers keep
+/// smeltd's 38 digits and scale, which `NUMERIC` (scale 9) can't hold.
+/// BigQuery doesn't enforce keys, so text and bytes need no bound.
+const fn bigquery_type(t: ValueType) -> &'static str {
+    match t {
+        ValueType::Integer => "INT64",
+        ValueType::Number => "FLOAT64",
+        ValueType::BigNumber => "BIGNUMERIC(38, 10)",
+        ValueType::Boolean => "BOOL",
+        ValueType::Date => "DATE",
+        ValueType::Timestamp => "TIMESTAMP",
+        ValueType::Json => "JSON",
+        ValueType::String => "STRING",
+        ValueType::Binary => "BYTES",
+    }
+}
+
+/// The smeltd type a BigQuery column of type `type_name` (as SQL or the
+/// REST API names it) is read as, or `None` when it has none. `DATETIME`
+/// (no zone) reads as a timestamp in UTC; `TIME`, `GEOGRAPHY` and
+/// `INTERVAL` as text; arrays and records as JSON.
+pub(crate) fn bigquery_value_type(type_name: &str) -> Option<ValueType> {
+    let upper = type_name.trim().to_ascii_uppercase();
+    let base = upper.split(['(', '<']).next().unwrap_or_default().trim();
+    Some(match base {
+        "INT64" | "INTEGER" | "INT" | "BIGINT" | "SMALLINT" | "TINYINT" | "BYTEINT" => {
+            ValueType::Integer
+        }
+        "FLOAT64" | "FLOAT" => ValueType::Number,
+        "NUMERIC" | "DECIMAL" | "BIGNUMERIC" | "BIGDECIMAL" => ValueType::BigNumber,
+        "BOOL" | "BOOLEAN" => ValueType::Boolean,
+        "DATE" => ValueType::Date,
+        "TIMESTAMP" | "DATETIME" => ValueType::Timestamp,
+        "JSON" | "ARRAY" | "STRUCT" | "RECORD" => ValueType::Json,
+        "BYTES" => ValueType::Binary,
+        "STRING" | "TIME" | "GEOGRAPHY" | "INTERVAL" => ValueType::String,
         _ => return None,
     })
 }

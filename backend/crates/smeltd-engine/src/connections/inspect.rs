@@ -5,9 +5,11 @@ use smeltd_core::Diagnostic;
 use sqlx::AssertSqlSafe;
 
 use super::database::{Database, Pool};
-use super::probe::{DEADLOCK_RERUNS, clickhouse_failed, connect_or, rerunnable, snowflake_failed};
+use super::probe::{
+    DEADLOCK_RERUNS, bigquery_failed, clickhouse_failed, connect_or, rerunnable, snowflake_failed,
+};
 use super::sqlserver::SqlServerClient;
-use super::{clickhouse, snowflake};
+use super::{bigquery, clickhouse, snowflake};
 use crate::dialect::Dialect;
 
 /// The query counting tables or views named by parameter 1 in the schema
@@ -37,6 +39,13 @@ pub(super) fn exists_sql(dialect: Dialect) -> &'static str {
         Dialect::Snowflake => {
             "SELECT COUNT(*) FROM information_schema.tables \
              WHERE table_name = ? AND table_schema = COALESCE(?, current_schema())"
+        }
+        // Tables are looked up through BigQuery's API (see
+        // `Database::table_exists`), which every server answers; this is
+        // the same question in SQL for the connection's dataset.
+        Dialect::Bigquery => {
+            "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES \
+             WHERE table_name = ? AND table_schema = COALESCE(?, table_schema)"
         }
     }
 }
@@ -78,6 +87,19 @@ impl Database {
         schema: Option<&str>,
         table: &str,
     ) -> Result<bool, Diagnostic> {
+        if let Pool::Bigquery(c) = &self.pool {
+            return c
+                .table(schema, table)
+                .await
+                .map(|t| t.is_some())
+                .map_err(|e| {
+                    bigquery_failed(
+                        &e,
+                        |e| self.fail("Could not connect to the database", e),
+                        |e| self.fail("The database refused the query", e),
+                    )
+                });
+        }
         let binds = [Some(table.to_owned()), schema.map(str::to_owned)];
         Ok(self.scalar(exists_sql(self.dialect), &binds).await? > 0)
     }
@@ -145,6 +167,12 @@ impl Database {
                 let rows = snowflake::text_rows(c, sql, binds, 1)
                     .await
                     .map_err(|e| snowflake_failed(&e, connect, failed))?;
+                first_number(&rows).map_err(|e| failed(&e))?
+            }
+            Pool::Bigquery(c) => {
+                let rows = bigquery::text_rows(c, sql, binds, 1)
+                    .await
+                    .map_err(|e| bigquery_failed(&e, connect, failed))?;
                 first_number(&rows).map_err(|e| failed(&e))?
             }
         };

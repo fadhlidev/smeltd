@@ -1,6 +1,7 @@
 //! Tests of `execute_sql_script` through a `connection` on databases other
 //! than PostgreSQL: SQLite files here, and the same runs on MySQL, MariaDB,
-//! SQL Server, ClickHouse and Snowflake (fakesnow).
+//! SQL Server, ClickHouse, Snowflake (fakesnow) and BigQuery (the BigQuery
+//! emulator).
 
 use std::sync::Arc;
 
@@ -13,7 +14,7 @@ use super::ExecuteSqlScript;
 use crate::nodes::postgres::testdb;
 use crate::nodes::testing::{collect, config};
 use crate::nodes::testservers::{
-    LiteFile, Server, clickhouse, mariadb, mysql, setup, snowflake, sqlserver, texts,
+    LiteFile, Server, bigquery, clickhouse, mariadb, mysql, setup, snowflake, sqlserver, texts,
 };
 use crate::registry::NodeSpec;
 
@@ -407,8 +408,86 @@ async fn runs_on_snowflake() {
 /// The `?` of a Snowflake statement, outside strings and names.
 #[test]
 fn counts_snowflake_params() {
-    use super::sql::snowflake_params as n;
+    use datafusion::sql::sqlparser::dialect::SnowflakeDialect;
+    let n = |sql: &str| super::sql::question_params(&SnowflakeDialect {}, sql);
     assert_eq!(n("SELECT 1"), Some(0));
     assert_eq!(n("SELECT ?, '?', \"?\", ?"), Some(2));
+    assert_eq!(n("SELECT 'open"), None);
+}
+
+/// BigQuery runs scripts once (statement by statement) and per record
+/// with `?` parameters bound as text; with no transactions, rows before a
+/// failure stay. Too few fields for the parameters fail at `params`.
+#[tokio::test]
+async fn runs_on_bigquery() {
+    let server = bigquery();
+    setup(
+        server,
+        "DROP TABLE IF EXISTS e2e_es_notes; CREATE TABLE e2e_es_notes (n INT64, note STRING)",
+    )
+    .await;
+    let count = "SELECT CAST(COUNT(*) AS STRING) FROM e2e_es_notes";
+    let once = "INSERT INTO e2e_es_notes (n) VALUES (1);
+        INSERT INTO e2e_es_notes (n) VALUES (2);";
+    run(
+        script(server, once, json!({})),
+        vec![notes(&[Some(7)], &[None])],
+    )
+    .await
+    .expect("once");
+    assert_eq!(texts(server, count).await, ["2"]);
+
+    let insert = "INSERT INTO e2e_es_notes (n, note) VALUES (CAST(? AS INT64), ?)";
+    let each = json!({ "each_record": true, "params": [{ "name": "id" }, { "name": "note" }] });
+    run(
+        script(server, insert, each),
+        vec![notes(&[Some(10), Some(11)], &[Some("it's"), None])],
+    )
+    .await
+    .expect("each");
+    assert_eq!(
+        texts(
+            server,
+            "SELECT COALESCE(note, 'NULL') FROM e2e_es_notes WHERE n >= 10 ORDER BY n"
+        )
+        .await,
+        ["it's", "NULL"]
+    );
+
+    // A note that isn't a number fails its record; earlier ones stay.
+    let twice = json!({ "each_record": true, "params": [{ "name": "note" }, { "name": "note" }] });
+    let d = run(
+        script(server, insert, twice),
+        vec![notes(&[None, None], &[Some("20"), Some("x")])],
+    )
+    .await
+    .expect_err("not a number");
+    assert_eq!(d.summary, "Running the SQL for record 2 of a batch failed.");
+    assert_eq!(texts(server, count).await, ["5"]);
+
+    let one = json!({ "each_record": true, "params": [{ "name": "id" }] });
+    let d = run(
+        script(server, insert, one),
+        vec![notes(&[Some(1)], &[None])],
+    )
+    .await
+    .expect_err("count");
+    assert_eq!(
+        d.summary,
+        "The SQL has 2 parameter(s) but \"params\" lists 1 field(s)."
+    );
+    let d = run(script(server, "SELEC 1", json!({})), vec![])
+        .await
+        .expect_err("syntax");
+    assert_eq!(d.summary, "Running the SQL failed.");
+}
+
+/// The `?` of a BigQuery statement, outside strings and names.
+#[test]
+fn counts_bigquery_params() {
+    use datafusion::sql::sqlparser::dialect::BigQueryDialect;
+    let n = |sql: &str| super::sql::question_params(&BigQueryDialect {}, sql);
+    assert_eq!(n("SELECT 1"), Some(0));
+    assert_eq!(n("SELECT ?, '?', `?`, \"?\", ?"), Some(2));
     assert_eq!(n("SELECT 'open"), None);
 }

@@ -1,6 +1,6 @@
 //! Tests of `upsert`, `update` and `delete` through a `connection` to real
-//! MySQL, MariaDB, SQL Server, ClickHouse, Snowflake (fakesnow) and
-//! PostgreSQL servers (the shared reusable
+//! MySQL, MariaDB, SQL Server, ClickHouse, Snowflake (fakesnow), BigQuery
+//! (the BigQuery emulator) and PostgreSQL servers (the shared reusable
 //! containers). Tables are named `e2e_kc_*`, unused by any other test, and
 //! dropped before they are made.
 
@@ -8,7 +8,9 @@ use serde_json::{Value, json};
 
 use super::keyed_tests::{by_id, people, rows, run};
 use crate::nodes::postgres::testdb;
-use crate::nodes::testservers::{Server, clickhouse, mariadb, mysql, setup, snowflake, sqlserver};
+use crate::nodes::testservers::{
+    Server, bigquery, bigquery_tables, clickhouse, mariadb, mysql, setup, snowflake, sqlserver,
+};
 
 /// Upserts (last record of a key winning), updates, deletes, and a
 /// `missing: fail` undoing everything, on `table` of `server`; `make`
@@ -162,4 +164,19 @@ async fn keyed_on_snowflake() {
     )
     .await;
     assert_eq!(left, ["0"]);
+}
+
+/// Every action on BigQuery, through stage tables; none is left behind.
+#[tokio::test]
+async fn keyed_on_bigquery() {
+    every_action(
+        bigquery(),
+        "e2e_kc_bq",
+        "DROP TABLE IF EXISTS e2e_kc_bq;
+         CREATE TABLE e2e_kc_bq (id INT64, name STRING(10), note STRING(5) DEFAULT 'kept');
+         INSERT INTO e2e_kc_bq (id, name) VALUES (1, 'a'), (2, 'b')",
+    )
+    .await;
+    let left = bigquery_tables(&["smeltd_stage", "smeltd_last"]).await;
+    assert!(left.is_empty(), "{left:?}");
 }

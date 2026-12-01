@@ -22,13 +22,14 @@ impl Connection {
         let blank = |s: &Option<String>| s.as_deref().is_none_or(|s| s.trim().is_empty());
         let kind = self.driver.name();
         if self.driver != Driver::Sqlite {
-            if blank(&self.host) {
+            if blank(&self.host) && self.driver != Driver::Bigquery {
                 push(
                     "host",
                     format!("A {kind} connection needs \"host\": the server to connect to."),
                 );
             }
-            if blank(&self.user) {
+            // BigQuery signs in with a key or token and has one host.
+            if blank(&self.user) && self.driver != Driver::Bigquery {
                 push(
                     "user",
                     format!("A {kind} connection needs \"user\": who to log in as."),
@@ -43,6 +44,26 @@ impl Connection {
                 "password",
                 "A snowflake connection needs \"password\": the user's private key (PEM) or \
                  an access token, given as ${secret:NAME}."
+                    .to_owned(),
+            );
+        }
+        if self.driver == Driver::Bigquery && blank(&self.password) {
+            push(
+                "password",
+                "A bigquery connection needs \"password\": a service account key (JSON) or \
+                 an access token, given as ${secret:NAME}."
+                    .to_owned(),
+            );
+        }
+        if self.driver == Driver::Bigquery
+            && self
+                .options
+                .get("dataset")
+                .is_none_or(|d| d.trim().is_empty())
+        {
+            push(
+                "options.dataset",
+                "A bigquery connection needs \"options.dataset\": the dataset tables are in."
                     .to_owned(),
             );
         }
@@ -130,6 +151,7 @@ mod tests {
             Driver::Sqlserver,
             Driver::Clickhouse,
             Driver::Snowflake,
+            Driver::Bigquery,
         ]
         .map(Driver::default_port)
         .into();
@@ -142,10 +164,12 @@ mod tests {
                 None,
                 Some(1433),
                 Some(8123),
+                Some(443),
                 Some(443)
             ]
         );
         assert_eq!(Driver::Snowflake.name(), "snowflake");
+        assert_eq!(Driver::Bigquery.name(), "bigquery");
         let c = conn(
             json!({ "type": "sqlserver", "host": "h", "port": 14330, "database": "d", "user": "u" }),
         );
@@ -194,6 +218,21 @@ mod tests {
             keys(
                 json!({ "type": "snowflake", "host": "h", "database": "d", "user": "u",
                 "password": "k" })
+            )
+            .is_empty()
+        );
+        let p = conn(json!({ "type": "bigquery", "host": "h", "database": "d" })).problems();
+        assert_eq!(p.len(), 2);
+        assert!(
+            p[0].message.contains("service account key"),
+            "{}",
+            p[0].message
+        );
+        assert_eq!(p[1].key, "options.dataset");
+        assert!(
+            keys(
+                json!({ "type": "bigquery", "host": "h", "database": "d", "password": "t",
+                "options": { "dataset": "ds" } })
             )
             .is_empty()
         );

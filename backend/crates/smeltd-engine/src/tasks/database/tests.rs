@@ -9,7 +9,7 @@ use super::*;
 use crate::connections::Database;
 use crate::nodes::postgres::testdb;
 use crate::nodes::testservers::{
-    LiteFile, Server, clickhouse, mariadb, mysql, setup, snowflake, sqlserver,
+    LiteFile, Server, bigquery, clickhouse, mariadb, mysql, setup, snowflake, sqlserver,
 };
 use crate::tasks::testing::{error, problem, project, run};
 use crate::{Registry, RunContext, RunReport, RunStatus};
@@ -244,4 +244,16 @@ async fn questions_on_snowflake() {
     )
     .await;
     questions(&snowflake().connection, "PUBLIC").await;
+}
+
+/// Every question works on BigQuery, where a schema is a dataset.
+#[tokio::test]
+async fn questions_on_bigquery() {
+    setup(
+        bigquery(),
+        "DROP TABLE IF EXISTS e2e_ce_rows; CREATE TABLE e2e_ce_rows (n INT64);
+         INSERT INTO e2e_ce_rows VALUES (1), (2), (3)",
+    )
+    .await;
+    questions(&bigquery().connection, "test").await;
 }

@@ -1,5 +1,5 @@
 //! `table_input`: reads the records a SQL query returns from a database:
-//! PostgreSQL, MySQL, MariaDB, SQLite, SQL Server, ClickHouse or Snowflake.
+//! PostgreSQL, MySQL, MariaDB, SQLite, SQL Server, ClickHouse, Snowflake or BigQuery.
 //!
 //! ```yaml
 //! - id: orders
@@ -43,6 +43,7 @@
 //! copies would each run the query and repeat its records.
 
 mod batch;
+mod bigquery;
 pub(crate) mod clickhouse;
 #[cfg(test)]
 mod connection_tests;
@@ -68,6 +69,7 @@ use crate::registry::{Category, NodeSpec};
 use read::Reader;
 
 pub(crate) use batch::Sink;
+pub(crate) use bigquery::read as read_bigquery;
 pub(crate) use clickhouse::read as read_clickhouse;
 pub(crate) use mssql::read as read_sqlserver;
 pub(crate) use snowflake::read as read_snowflake;

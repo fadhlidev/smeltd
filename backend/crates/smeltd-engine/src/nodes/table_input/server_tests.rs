@@ -1,5 +1,5 @@
 //! Tests of `table_input` against real MySQL, MariaDB, SQL Server,
-//! ClickHouse and Snowflake (fakesnow) servers: one reusable container each, shared by the test binary and
+//! ClickHouse, Snowflake (fakesnow) and BigQuery (its emulator) servers: one reusable container each, shared by the test binary and
 //! started on first use. Tables are named `e2e_ti_*`, unused by any other
 //! test, and dropped before they are made.
 
@@ -14,7 +14,9 @@ use smeltd_core::ValueType;
 use super::*;
 use crate::connections::Database;
 use crate::nodes::testing::{collect, config};
-use crate::nodes::testservers::{Server, clickhouse, mariadb, mysql, setup, snowflake, sqlserver};
+use crate::nodes::testservers::{
+    Server, bigquery, clickhouse, mariadb, mysql, setup, snowflake, sqlserver,
+};
 use crate::types::value_type;
 
 /// Reads `sql` from `server` with `table_input`.
@@ -334,6 +336,85 @@ async fn snowflake_refuses_lossy_reads() {
         collect(node, Vec::new())
     };
     let d = fail("SELECT 1.123456789012::number(20, 12) AS d")
+        .await
+        .expect_err("lossy");
+    assert!(!d.summary.is_empty());
+    let d = fail("SELEC 1").await.expect_err("syntax");
+    assert!(!d.summary.is_empty());
+}
+
+/// BigQuery values arrive as their smeltd types, across batches too.
+#[tokio::test]
+async fn reads_bigquery() {
+    setup(
+        bigquery(),
+        "DROP TABLE IF EXISTS e2e_ti_types;
+         CREATE TABLE e2e_ti_types (id INT64, i INT64, f FLOAT64, d NUMERIC(10, 2), b BOOL,
+             s STRING(10), dt DATE, ts TIMESTAMP);
+         INSERT INTO e2e_ti_types VALUES
+             (1, 7, 1.5, 12.34, TRUE, 'x', '2024-02-29', '2024-02-29 10:11:12.5+00'),
+             (2, NULL, NULL, NULL, NULL, NULL, NULL, NULL)",
+    )
+    .await;
+    check_rows(&read(bigquery(), MY_READ).await);
+    let node = TableInput::build(config(json!({ "connection": bigquery().connection,
+        "sql": "SELECT n FROM UNNEST(GENERATE_ARRAY(1, 25000)) AS n" })))
+    .expect("build");
+    let out = collect(node, Vec::new()).await.expect("read");
+    let rows: usize = out.iter().map(RecordBatch::num_rows).sum();
+    assert_eq!(rows, 25_000, "every row");
+}
+
+/// BigQuery types beyond the common ones: JSON, bytes, time, civil
+/// datetimes, lists and records.
+#[tokio::test]
+async fn reads_bigquery_wide_types() {
+    let b = read(
+        bigquery(),
+        "SELECT JSON '{\"k\": 1}' AS v, FROM_HEX('00ff') AS bin, TIME '01:02:03' AS t, \
+         DATETIME '2024-01-02 03:04:05' AS dt, [1, 2] AS a, STRUCT(1 AS x, 'y' AS s) AS r",
+    )
+    .await;
+    use ValueType as T;
+    assert_eq!(
+        types(&b),
+        [
+            T::Json,
+            T::Binary,
+            T::String,
+            T::Timestamp,
+            T::Json,
+            T::Json
+        ]
+    );
+    let json = |i: usize| -> serde_json::Value {
+        serde_json::from_str(b.column(i).as_string::<i32>().value(0)).expect("json")
+    };
+    assert_eq!(json(0), json!({ "k": 1 }));
+    assert_eq!(b.column(1).as_binary::<i32>().value(0), [0, 255]);
+    assert_eq!(b.column(2).as_string::<i32>().value(0), "01:02:03");
+    assert_eq!(
+        b.column(3)
+            .as_primitive::<TimestampMicrosecondType>()
+            .value(0),
+        1_704_164_645_000_000
+    );
+    assert_eq!(json(4), json!(["1", "2"]));
+    assert_eq!(json(5), json!({ "x": "1", "s": "y" }));
+}
+
+/// BigQuery values smeltd can't keep exactly fail the node; bad SQL fails
+/// before reading.
+#[tokio::test]
+async fn bigquery_refuses_lossy_reads() {
+    let fail = |sql: &str| {
+        let node = TableInput::build(config(
+            json!({ "connection": bigquery().connection, "sql": sql }),
+        ))
+        .expect("build");
+        collect(node, Vec::new())
+    };
+    let d = fail("SELECT CAST('1.12345678901' AS BIGNUMERIC) AS d")
         .await
         .expect_err("lossy");
     assert!(!d.summary.is_empty());

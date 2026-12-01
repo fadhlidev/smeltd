@@ -156,6 +156,47 @@ fn snowflake_statements() {
     assert!(a.starts_with("x_") && a.len() == 34, "{a}");
 }
 
+/// BigQuery stages in plain tables, updates and deletes with `MERGE`, and
+/// aliases the tables so columns named `t` or `s` don't shadow them.
+#[test]
+fn bigquery_statements() {
+    let cols = ["id".to_owned(), "t".to_owned()];
+    let stage = Table::new(None, "st_1");
+    let last = Table::new(None, "la_1");
+    let s = Statements::new(Dialect::Bigquery, "`t`", &cols, 1, &stage, &last);
+    let made = s.create_temps();
+    assert_eq!(made[0], "DROP TABLE IF EXISTS `st_1`");
+    assert!(
+        made.iter().any(|m| m
+            == "CREATE TABLE `st_1` AS SELECT `id`, `t`, CAST(0 AS INT64) AS `smeltd_seq` \
+                FROM `t` WHERE FALSE"),
+        "{made:?}"
+    );
+    let up = s.apply(Action::Upsert { update: true });
+    assert_eq!(
+        up[0],
+        "MERGE `t` AS smeltd_t USING `la_1` AS smeltd_s ON smeltd_t.`id` = smeltd_s.`id` \
+         WHEN MATCHED THEN UPDATE SET `t` = smeltd_s.`t`"
+    );
+    assert_eq!(
+        up[1],
+        "INSERT INTO `t` (`id`, `t`) SELECT smeltd_s.`id`, smeltd_s.`t` FROM `la_1` AS smeltd_s \
+         WHERE NOT EXISTS (SELECT 1 FROM `t` AS smeltd_t WHERE smeltd_t.`id` = smeltd_s.`id`)"
+    );
+    assert_eq!(
+        s.apply(Action::Delete(Missing::Ignore))[0],
+        "MERGE `t` AS smeltd_t USING `la_1` AS smeltd_s ON smeltd_t.`id` = smeltd_s.`id` \
+         WHEN MATCHED THEN DELETE"
+    );
+    assert!(
+        s.missing()
+            .contains("FROM `la_1` AS smeltd_s WHERE NOT EXISTS")
+    );
+    assert_eq!(empty_temp(Dialect::Bigquery, "`x`"), "TRUNCATE TABLE `x`");
+    let a = temp_name(Dialect::Bigquery, "x");
+    assert!(a.starts_with("x_") && a.len() == 34, "{a}");
+}
+
 /// Temporary names, emptying and literals per dialect.
 #[test]
 fn temp_helpers() {

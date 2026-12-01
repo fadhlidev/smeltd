@@ -29,18 +29,28 @@ use crate::types::DECIMAL_PRECISION;
 pub(crate) const ROWS_PER_STATEMENT: usize = 1000;
 
 /// Most parameters one statement of `dialect` may carry: 2100 for SQL
-/// Server (one is kept back), 32766 for SQLite, 65535 for the others.
+/// Server (one is kept back), 32766 for SQLite, 10000 for BigQuery, 65535
+/// for the others.
 pub(crate) const fn max_params(dialect: Dialect) -> usize {
     match dialect {
         Dialect::Sqlserver => 2099,
         Dialect::Sqlite => 32766,
+        Dialect::Bigquery => 10_000,
         Dialect::Mysql | Dialect::Postgres | Dialect::Clickhouse | Dialect::Snowflake => 65535,
     }
 }
 
+/// Most rows one BigQuery insert carries: its rows are a `UNION ALL` of
+/// selects, and the local test server hangs on much more than 200 of them.
+const BIGQUERY_ROWS: usize = 200;
+
 /// Rows of `width` columns that fit one statement of `dialect`.
 pub(crate) fn rows_per_statement(dialect: Dialect, width: usize) -> usize {
-    (max_params(dialect) / width.max(1)).clamp(1, ROWS_PER_STATEMENT)
+    let most = match dialect {
+        Dialect::Bigquery => BIGQUERY_ROWS,
+        _ => ROWS_PER_STATEMENT,
+    };
+    (max_params(dialect) / width.max(1)).clamp(1, most)
 }
 
 /// `INSERT INTO table (columns) VALUES (...), ...` for `rows` rows, with
@@ -72,7 +82,9 @@ pub(crate) fn insert_sql(dialect: Dialect, table: &str, columns: &[String], rows
                 Dialect::Clickhouse => {
                     let _ = write!(sql, "{{p{n}:String}}");
                 }
-                Dialect::Mysql | Dialect::Sqlite | Dialect::Snowflake => sql.push('?'),
+                Dialect::Mysql | Dialect::Sqlite | Dialect::Snowflake | Dialect::Bigquery => {
+                    sql.push('?');
+                }
             }
         }
         sql.push(')');
@@ -216,8 +228,8 @@ impl Col<'_> {
 }
 
 impl Col<'_> {
-    /// The value at `row` as the text a Snowflake binding takes, `None`
-    /// when null: as [`Col::text`], but timestamps in ISO form with their
+    /// The value at `row` as the text a Snowflake binding (or a BigQuery
+    /// parameter) takes, `None` when null: as [`Col::text`], but timestamps in ISO form with their
     /// offset (`2024-02-03T04:05:06.123456+00:00`) and bytes as hex.
     ///
     /// # Errors
@@ -325,6 +337,8 @@ pub(crate) struct InsertCache {
     pub clickhouse: Option<(ClickhouseKey, String, bool)>,
     /// The last Snowflake insert.
     pub snowflake: Option<super::snowflake::Insert>,
+    /// The last BigQuery insert.
+    pub bigquery: Option<super::bigquery::Insert>,
 }
 
 /// What a ClickHouse insert statement is made for: quoted target, column

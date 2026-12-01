@@ -1,7 +1,7 @@
 //! Tests of `database_lookup` through a `connection` on databases other
 //! than PostgreSQL: runs against a real SQLite file here, and the same
-//! lookups against MySQL, MariaDB, SQL Server, ClickHouse and Snowflake
-//! (fakesnow).
+//! lookups against MySQL, MariaDB, SQL Server, ClickHouse, Snowflake
+//! (fakesnow) and BigQuery (the BigQuery emulator).
 
 use std::sync::Arc;
 
@@ -15,7 +15,8 @@ use super::DatabaseLookup;
 use crate::nodes::postgres::testdb;
 use crate::nodes::testing::{collect, config};
 use crate::nodes::testservers::{
-    LiteFile, Server, clickhouse, mariadb, mysql, setup, snowflake, sqlserver,
+    LiteFile, Server, bigquery, bigquery_tables, clickhouse, mariadb, mysql, setup, snowflake,
+    sqlserver,
 };
 use crate::registry::NodeSpec;
 
@@ -280,4 +281,21 @@ async fn looks_up_in_snowflake() {
     )
     .await;
     assert_eq!(left, ["0"]);
+}
+
+/// Every lookup on BigQuery, twice: the key table of a run doesn't stay
+/// behind.
+#[tokio::test]
+async fn looks_up_in_bigquery() {
+    for _ in 0..2 {
+        every_lookup(
+            bigquery(),
+            "e2e_lk_people",
+            "DROP TABLE IF EXISTS e2e_lk_people; CREATE TABLE e2e_lk_people
+             (id INT64, region STRING, name STRING, score NUMERIC(6, 2))",
+        )
+        .await;
+    }
+    let left = bigquery_tables(&["smeltd_keys"]).await;
+    assert!(left.is_empty(), "{left:?}");
 }

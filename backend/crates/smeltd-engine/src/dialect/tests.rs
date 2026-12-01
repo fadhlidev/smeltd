@@ -6,13 +6,14 @@ use super::{ColumnSpec, Dialect};
 use crate::connections::Driver;
 
 /// Every dialect.
-const ALL: [Dialect; 6] = [
+const ALL: [Dialect; 7] = [
     Dialect::Postgres,
     Dialect::Mysql,
     Dialect::Sqlite,
     Dialect::Sqlserver,
     Dialect::Clickhouse,
     Dialect::Snowflake,
+    Dialect::Bigquery,
 ];
 
 /// MySQL and MariaDB speak one SQL.
@@ -25,6 +26,7 @@ fn maps_drivers() {
     assert_eq!(Dialect::from(Driver::Sqlserver), Dialect::Sqlserver);
     assert_eq!(Dialect::from(Driver::Clickhouse), Dialect::Clickhouse);
     assert_eq!(Dialect::from(Driver::Snowflake), Dialect::Snowflake);
+    assert_eq!(Dialect::from(Driver::Bigquery), Dialect::Bigquery);
 }
 
 /// Names keep their case; inner closing quotes are doubled.
@@ -39,9 +41,11 @@ fn quotes_names() {
             "\"Or\"\"de`r]s\"",
             "[Or\"de`r]]s]",
             "`Or\"de``r]s`",
-            "\"Or\"\"de`r]s\""
+            "\"Or\"\"de`r]s\"",
+            "`Or\"de\\`r]s`"
         ]
     );
+    assert_eq!(Dialect::Bigquery.quote("a\\b"), "`a\\\\b`");
     assert_eq!(Dialect::Mysql.table(Some("s"), "t"), "`s`.`t`");
     assert_eq!(Dialect::Sqlserver.table(None, "t"), "[t]");
 }
@@ -50,7 +54,7 @@ fn quotes_names() {
 #[test]
 fn numbers_parameters() {
     let got: Vec<String> = ALL.iter().map(|d| d.placeholder(3)).collect();
-    assert_eq!(got, ["$3", "?", "?", "@P3", "{p3:String}", "?"]);
+    assert_eq!(got, ["$3", "?", "?", "@P3", "{p3:String}", "?", "?"]);
 }
 
 /// Pages: `LIMIT`/`OFFSET`, or `OFFSET ... FETCH` for SQL Server; a
@@ -81,6 +85,7 @@ fn selects_first_rows() {
             "SELECT TOP (5) * FROM t",
             "SELECT * FROM t LIMIT 5",
             "SELECT * FROM t LIMIT 5",
+            "SELECT * FROM t LIMIT 5",
         ]
     );
 }
@@ -109,6 +114,10 @@ fn upserts() {
     assert_eq!(
         Dialect::Snowflake.upsert("\"t\"", &cols, &["id"]),
         "MERGE INTO \"t\" AS t USING (SELECT ? AS \"id\", ? AS \"name\", ? AS \"qty\") AS s ON t.\"id\" = s.\"id\" WHEN MATCHED THEN UPDATE SET t.\"name\" = s.\"name\", t.\"qty\" = s.\"qty\" WHEN NOT MATCHED THEN INSERT (\"id\", \"name\", \"qty\") VALUES (s.\"id\", s.\"name\", s.\"qty\")"
+    );
+    assert_eq!(
+        Dialect::Bigquery.upsert("`t`", &cols, &["id"]),
+        "MERGE INTO `t` AS t USING (SELECT ? AS `id`, ? AS `name`, ? AS `qty`) AS s ON t.`id` = s.`id` WHEN MATCHED THEN UPDATE SET t.`name` = s.`name`, t.`qty` = s.`qty` WHEN NOT MATCHED THEN INSERT (`id`, `name`, `qty`) VALUES (s.`id`, s.`name`, s.`qty`)"
     );
 }
 
@@ -190,6 +199,12 @@ fn creates_tables() {
         Dialect::Snowflake.create_table(Some("s"), "t", &columns(), &["id"]),
         "CREATE TABLE \"s\".\"t\" ( \"id\" TEXT NOT NULL, \"total\" NUMBER(38, 10) NULL, \"at\" TIMESTAMP_TZ(6) NOT NULL, PRIMARY KEY (\"id\") )"
     );
+    assert_eq!(
+        Dialect::Bigquery.create_table(Some("s"), "t", &columns(), &["id"]),
+        "CREATE TABLE `s`.`t` (`id` STRING NOT NULL, `total` BIGNUMERIC(38, 10), `at` TIMESTAMP NOT NULL, PRIMARY KEY (`id`) NOT ENFORCED)"
+    );
+    let bq = Dialect::Bigquery.create_table(None, "t", &columns(), &[]);
+    assert!(!bq.contains("PRIMARY"), "{bq}");
 }
 
 /// Every smeltd type has a column type in every dialect, which reads
@@ -255,4 +270,16 @@ fn reads_driver_types() {
     assert_eq!(s.value_type("TIME"), Some(ValueType::String));
     assert_eq!(s.value_type("VARBINARY"), Some(ValueType::Binary));
     assert_eq!(s.value_type("GEOGRAPHY"), None);
+    let b = Dialect::Bigquery;
+    assert_eq!(b.value_type("INTEGER"), Some(ValueType::Integer));
+    assert_eq!(b.value_type("float"), Some(ValueType::Number));
+    assert_eq!(b.value_type("NUMERIC(10, 2)"), Some(ValueType::BigNumber));
+    assert_eq!(b.value_type("BOOLEAN"), Some(ValueType::Boolean));
+    assert_eq!(b.value_type("DATETIME"), Some(ValueType::Timestamp));
+    assert_eq!(b.value_type("ARRAY<INT64>"), Some(ValueType::Json));
+    assert_eq!(b.value_type("RECORD"), Some(ValueType::Json));
+    assert_eq!(b.value_type("STRING(20)"), Some(ValueType::String));
+    assert_eq!(b.value_type("TIME"), Some(ValueType::String));
+    assert_eq!(b.value_type("BYTES"), Some(ValueType::Binary));
+    assert_eq!(b.value_type("RANGE<DATE>"), None);
 }

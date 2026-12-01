@@ -1,5 +1,5 @@
 //! The statements changing rows by key on MySQL, MariaDB, SQLite, SQL
-//! Server, ClickHouse and Snowflake.
+//! Server, ClickHouse, Snowflake and BigQuery.
 //!
 //! Every record of a run goes into a temporary stage table with its
 //! arrival number; the last record of each key is then copied into a
@@ -18,6 +18,12 @@
 //! Snowflake's SQL API opens a session per statement, so its temporary
 //! tables are transient tables of the connection's schema with a unique
 //! name, dropped when the run ends.
+//!
+//! BigQuery has no session either: its temporary tables are plain tables
+//! of the connection's dataset with a unique name, dropped when the run
+//! ends. It updates and deletes through `MERGE`, and names the changed
+//! table and the source `smeltd_t` and `smeltd_s`: a column named `t` or
+//! `s` would otherwise shadow the alias in a correlated subquery.
 
 use super::conn::Table;
 use crate::dialect::Dialect;
@@ -27,12 +33,12 @@ use crate::nodes::postgres::keyed::Action;
 pub(crate) const SEQ: &str = "smeltd_seq";
 
 /// Name of the temporary table `name`: a `#` makes it one on SQL Server;
-/// ClickHouse's and Snowflake's are plain tables, so a unique suffix keeps
-/// runs apart.
+/// ClickHouse's, Snowflake's and BigQuery's are plain tables, so a unique
+/// suffix keeps runs apart.
 pub(crate) fn temp_name(dialect: Dialect, name: &str) -> String {
     match dialect {
         Dialect::Sqlserver => format!("#{name}"),
-        Dialect::Clickhouse | Dialect::Snowflake => {
+        Dialect::Clickhouse | Dialect::Snowflake | Dialect::Bigquery => {
             format!("{name}_{}", uuid::Uuid::now_v7().simple())
         }
         _ => name.to_owned(),
@@ -40,10 +46,10 @@ pub(crate) fn temp_name(dialect: Dialect, name: &str) -> String {
 }
 
 /// Empties temporary table `name` (quoted): ClickHouse's `Memory` tables
-/// take no `DELETE`.
+/// take no `DELETE`, and BigQuery's needs a `WHERE`.
 pub(crate) fn empty_temp(dialect: Dialect, name: &str) -> String {
     match dialect {
-        Dialect::Clickhouse => format!("TRUNCATE TABLE {name}"),
+        Dialect::Clickhouse | Dialect::Bigquery => format!("TRUNCATE TABLE {name}"),
         _ => format!("DELETE FROM {name}"),
     }
 }
@@ -58,9 +64,11 @@ pub(crate) fn drop_temp(dialect: Dialect, name: &str) -> String {
     match dialect {
         Dialect::Mysql => format!("DROP TEMPORARY TABLE IF EXISTS {name}"),
         Dialect::Sqlite => format!("DROP TABLE IF EXISTS temp.{name}"),
-        Dialect::Sqlserver | Dialect::Postgres | Dialect::Clickhouse | Dialect::Snowflake => {
-            format!("DROP TABLE IF EXISTS {name}")
-        }
+        Dialect::Sqlserver
+        | Dialect::Postgres
+        | Dialect::Clickhouse
+        | Dialect::Snowflake
+        | Dialect::Bigquery => format!("DROP TABLE IF EXISTS {name}"),
     }
 }
 
@@ -72,6 +80,7 @@ pub(crate) const fn int_type(dialect: Dialect) -> &'static str {
         Dialect::Sqlserver | Dialect::Postgres => "BIGINT",
         Dialect::Clickhouse => "Int64",
         Dialect::Snowflake => "NUMBER(38, 0)",
+        Dialect::Bigquery => "INT64",
     }
 }
 
@@ -80,7 +89,7 @@ pub(crate) const fn int_type(dialect: Dialect) -> &'static str {
 /// (the `UNION` drops SQL Server's identity property), plus `extra`
 /// (`, <expr> AS <name>`). No `ALTER TABLE` after: MySQL commits the
 /// transaction on one. ClickHouse keeps it in memory; Snowflake's is
-/// transient (no fail-safe storage).
+/// transient (no fail-safe storage); BigQuery's is a plain table.
 pub(crate) fn empty_copy(
     dialect: Dialect,
     table: &str,
@@ -108,6 +117,9 @@ pub(crate) fn empty_copy(
         }
         Dialect::Snowflake => {
             format!("CREATE TRANSIENT TABLE {name} AS SELECT {cols}{extra} FROM {t} WHERE 1 = 0")
+        }
+        Dialect::Bigquery => {
+            format!("CREATE TABLE {name} AS SELECT {cols}{extra} FROM {t} WHERE FALSE")
         }
     }
 }
@@ -171,11 +183,21 @@ impl Statements {
         &self.all[self.keys..]
     }
 
-    /// The match of table `t` and source `s` on every key.
+    /// The aliases of the changed table and of the source: BigQuery's
+    /// can't be a column's name (see the module doc).
+    const fn aliases(&self) -> (&'static str, &'static str) {
+        match self.dialect {
+            Dialect::Bigquery => ("smeltd_t", "smeltd_s"),
+            _ => ("t", "s"),
+        }
+    }
+
+    /// The match of the changed table and the source on every key.
     fn on(&self) -> String {
+        let (t, s) = self.aliases();
         self.all[..self.keys]
             .iter()
-            .map(|k| format!("t.{k} = s.{k}"))
+            .map(|k| format!("{t}.{k} = {s}.{k}"))
             .collect::<Vec<_>>()
             .join(" AND ")
     }
@@ -268,8 +290,9 @@ impl Statements {
                 self.new_keys()
             );
         }
+        let (t, s) = self.aliases();
         format!(
-            "SELECT COUNT(*) FROM {} AS s WHERE NOT EXISTS (SELECT 1 FROM {} AS t WHERE {})",
+            "SELECT COUNT(*) FROM {} AS {s} WHERE NOT EXISTS (SELECT 1 FROM {} AS {t} WHERE {})",
             self.last,
             self.table,
             self.on()
@@ -296,6 +319,18 @@ impl Statements {
             }
             Dialect::Sqlite | Dialect::Postgres | Dialect::Snowflake => {
                 format!("UPDATE {t} AS t SET {} FROM {s} AS s WHERE {on}", set(""))
+            }
+            Dialect::Bigquery => {
+                let set: Vec<String> = self
+                    .rest()
+                    .iter()
+                    .map(|c| format!("{c} = smeltd_s.{c}"))
+                    .collect();
+                format!(
+                    "MERGE {t} AS smeltd_t USING {s} AS smeltd_s ON {on} \
+                     WHEN MATCHED THEN UPDATE SET {}",
+                    set.join(", ")
+                )
             }
             Dialect::Clickhouse => {
                 let key = self.key_text();
@@ -325,10 +360,11 @@ impl Statements {
                 self.new_keys()
             );
         }
-        let source: Vec<String> = self.all.iter().map(|c| format!("s.{c}")).collect();
+        let (ta, sa) = self.aliases();
+        let source: Vec<String> = self.all.iter().map(|c| format!("{sa}.{c}")).collect();
         format!(
-            "INSERT INTO {t} ({cols}) SELECT {source} FROM {s} AS s \
-             WHERE NOT EXISTS (SELECT 1 FROM {t} AS t WHERE {on})",
+            "INSERT INTO {t} ({cols}) SELECT {source} FROM {s} AS {sa} \
+             WHERE NOT EXISTS (SELECT 1 FROM {t} AS {ta} WHERE {on})",
             t = self.table,
             cols = self.all.join(", "),
             source = source.join(", "),
@@ -348,6 +384,9 @@ impl Statements {
                 format!("DELETE FROM {t} AS t WHERE EXISTS (SELECT 1 FROM {s} AS s WHERE {on})")
             }
             Dialect::Snowflake => format!("DELETE FROM {t} AS t USING {s} AS s WHERE {on}"),
+            Dialect::Bigquery => format!(
+                "MERGE {t} AS smeltd_t USING {s} AS smeltd_s ON {on} WHEN MATCHED THEN DELETE"
+            ),
             Dialect::Clickhouse => format!(
                 "ALTER TABLE {t} DELETE WHERE {} SETTINGS mutations_sync = 2",
                 self.kept()

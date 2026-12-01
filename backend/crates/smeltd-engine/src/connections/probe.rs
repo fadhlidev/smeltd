@@ -8,7 +8,7 @@ use sqlx::AssertSqlSafe;
 
 use super::database::{Database, Pool};
 use super::sqlserver::SqlServerClient;
-use super::{clickhouse, snowflake};
+use super::{bigquery, clickhouse, snowflake};
 use crate::dialect::Dialect;
 
 /// One column of a table, as the database describes it.
@@ -65,6 +65,13 @@ pub(super) fn columns_sql(dialect: Dialect) -> &'static str {
              FROM information_schema.columns WHERE table_schema = current_schema() \
              ORDER BY table_name, ordinal_position"
         }
+        // What BigQuery holds is read through its API (see
+        // `Database::columns`), which every server answers; this is the
+        // same question in SQL.
+        Dialect::Bigquery => {
+            "SELECT table_schema, table_name, column_name, data_type \
+             FROM INFORMATION_SCHEMA.COLUMNS ORDER BY table_name, ordinal_position"
+        }
     }
 }
 
@@ -77,6 +84,8 @@ pub(super) fn version_sql(dialect: Dialect) -> &'static str {
         Dialect::Sqlserver => "SELECT CAST(@@VERSION AS NVARCHAR(4000))",
         Dialect::Clickhouse => "SELECT version()",
         Dialect::Snowflake => "SELECT current_version()",
+        // BigQuery has no version to ask; see `Database::version`.
+        Dialect::Bigquery => "SELECT 'BigQuery'",
     }
 }
 
@@ -86,6 +95,14 @@ impl Database {
     /// # Errors
     /// The database can't be reached or refuses the login.
     pub async fn version(&self) -> Result<String, Diagnostic> {
+        if let Pool::Bigquery(c) = &self.pool {
+            // No version to ask: reading the dataset proves the project,
+            // the dataset and the credentials.
+            c.check_dataset()
+                .await
+                .map_err(|e| self.bigquery_failed(&e))?;
+            return Ok("BigQuery".to_owned());
+        }
         let rows = self.text_rows(version_sql(self.dialect), 1).await?;
         let v = rows.into_iter().next().and_then(|r| r.into_iter().next());
         Ok(v.unwrap_or_default()
@@ -101,6 +118,9 @@ impl Database {
     /// # Errors
     /// The database can't be reached or refuses the query.
     pub async fn columns(&self) -> Result<Vec<ColumnInfo>, Diagnostic> {
+        if let Pool::Bigquery(c) = &self.pool {
+            return self.bigquery_columns(c).await;
+        }
         let rows = self.text_rows(columns_sql(self.dialect), 4).await?;
         Ok(rows
             .into_iter()
@@ -199,7 +219,64 @@ impl Database {
             Pool::Snowflake(c) => snowflake::text_rows(c, sql.0, &[], width)
                 .await
                 .map_err(|e| snowflake_failed(&e, connect, failed)),
+            Pool::Bigquery(c) => bigquery::text_rows(c, sql.0, &[], width)
+                .await
+                .map_err(|e| bigquery_failed(&e, connect, failed)),
         }
+    }
+
+    /// The problem for a failed BigQuery catalog request.
+    fn bigquery_failed(&self, e: &bigquery::Error) -> Diagnostic {
+        bigquery_failed(
+            e,
+            |e| self.fail("Could not connect to the database", e),
+            |e| self.fail("The database refused the query", e),
+        )
+    }
+
+    /// Every column of the tables and views of the connection's dataset,
+    /// through the API: tables in listed order, columns in table order.
+    ///
+    /// # Errors
+    /// The server can't be reached or refuses a request.
+    async fn bigquery_columns(&self, c: &bigquery::Client) -> Result<Vec<ColumnInfo>, Diagnostic> {
+        let mut out = Vec::new();
+        let tables = c.tables(None).await.map_err(|e| self.bigquery_failed(&e))?;
+        for table in tables {
+            // A table dropped between the list and the look is skipped.
+            let Some(info) = c
+                .table(None, &table)
+                .await
+                .map_err(|e| self.bigquery_failed(&e))?
+            else {
+                continue;
+            };
+            for f in info.columns() {
+                let type_name = f.sql_type();
+                out.push(ColumnInfo {
+                    schema: c.dataset().to_owned(),
+                    table: table.clone(),
+                    column: f.name.clone(),
+                    value_type: self.dialect.value_type(&type_name),
+                    type_name,
+                });
+            }
+        }
+        Ok(out)
+    }
+}
+
+/// `connect` for a BigQuery API that couldn't be reached, `failed` for
+/// the rest.
+pub(crate) fn bigquery_failed(
+    e: &bigquery::Error,
+    connect: impl Fn(&dyn std::fmt::Display) -> Diagnostic,
+    failed: impl Fn(&dyn std::fmt::Display) -> Diagnostic,
+) -> Diagnostic {
+    if bigquery::unreachable(e) {
+        connect(e)
+    } else {
+        failed(e)
     }
 }
 

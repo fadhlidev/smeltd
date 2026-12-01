@@ -58,6 +58,12 @@ services:
     ports:
       - "127.0.0.1:${SMELTD_TEST_SNOWFLAKE_PORT:-54616}:64616"
 
+  bigquery:
+    image: ghcr.io/goccy/bigquery-emulator:0.8.1
+    command: ["--project=smeltd", "--dataset=test"]
+    ports:
+      - "127.0.0.1:${SMELTD_TEST_BIGQUERY_PORT:-59050}:9050"
+
   mailpit:
     image: docker.io/axllent/mailpit:v1.29
     environment:

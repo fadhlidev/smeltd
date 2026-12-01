@@ -7,8 +7,13 @@ use super::config::{Connection, Driver, PoolConfig, SslMode};
 use super::database::{Database, Pool};
 use crate::dialect::Dialect;
 
-/// A connection of `driver` to `database` on `localhost` as `etl`.
+/// A connection of `driver` to `database` on `localhost` as `etl`
+/// (BigQuery's in dataset `sales`, which it needs).
 fn conn(driver: Driver, database: &str) -> Connection {
+    let mut options = BTreeMap::new();
+    if driver == Driver::Bigquery {
+        options.insert("dataset".into(), "sales".into());
+    }
     Connection {
         name: Some("shop".into()),
         driver,
@@ -18,7 +23,7 @@ fn conn(driver: Driver, database: &str) -> Connection {
         user: Some("etl".into()),
         password: Some("dummy-pass".into()),
         sslmode: SslMode::default(),
-        options: BTreeMap::new(),
+        options,
         pool: PoolConfig::default(),
     }
 }
@@ -33,6 +38,7 @@ async fn opens_lazily() {
         (Driver::Sqlserver, Dialect::Sqlserver, "localhost:1433"),
         (Driver::Clickhouse, Dialect::Clickhouse, "localhost:8123"),
         (Driver::Snowflake, Dialect::Snowflake, "localhost:443"),
+        (Driver::Bigquery, Dialect::Bigquery, "localhost:443"),
     ] {
         let db = Database::open(&conn(d, "shop")).expect("test value");
         assert_eq!(db.dialect, want);
@@ -61,6 +67,7 @@ async fn maps_every_sslmode() {
             Driver::Sqlserver,
             Driver::Clickhouse,
             Driver::Snowflake,
+            Driver::Bigquery,
         ] {
             let mut c = conn(d, "shop");
             c.sslmode = mode;
@@ -86,6 +93,9 @@ async fn checks_options() {
     for k in ["account", "schema", "warehouse", "role"] {
         assert!(with(Driver::Snowflake, k).is_ok(), "{k}");
     }
+    for k in ["dataset", "location"] {
+        assert!(with(Driver::Bigquery, k).is_ok(), "{k}");
+    }
     for (d, k) in [
         (Driver::Mysql, "bogus"),
         (Driver::Sqlserver, "bogus"),
@@ -93,6 +103,7 @@ async fn checks_options() {
         (Driver::Sqlite, ""),
         (Driver::Clickhouse, "a&b"),
         (Driver::Snowflake, "bogus"),
+        (Driver::Bigquery, "bogus"),
     ] {
         let e = with(d, k).expect_err("should fail");
         assert!(e.summary.contains("isn't known"), "{}", e.summary);

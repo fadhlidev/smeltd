@@ -150,10 +150,13 @@ clickhouse = { version = "0.15.3", default-features = false, features = ["lz4", 
 # ClickHouse queries and inserts as Arrow record batches (ArrowStream), so
 # rows never pass through per-row structs. Same authors as `clickhouse`.
 clickhouse-ext-arrow = "0.2.0"
-# HTTP client for Snowflake's SQL API v2 (connections of type `snowflake`);
-# same rustls build opendal already pulls in.
-reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "json", "http2", "gzip"] }
-# Key-pair JWTs signing Snowflake SQL API requests (RS256), pure Rust crypto.
+# HTTP client for Snowflake's SQL API v2 and BigQuery's REST API v2
+# (connections of type `snowflake`, `bigquery`); same rustls build opendal
+# already pulls in. `query`/`form` build BigQuery URLs and its token
+# exchange (serde_urlencoded, already in the tree through axum).
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "json", "http2", "gzip", "query", "form"] }
+# Key-pair JWTs signing Snowflake SQL API requests and BigQuery service
+# account token exchanges (RS256), pure Rust crypto.
 jsonwebtoken = { version = "12.0.0", default-features = false, features = ["use_pem", "rust_crypto"] }
 # Reads Snowflake key-pair private keys (PKCS#8 / PKCS#1 PEM) to derive the
 # public key fingerprint the JWT issuer names; same version jsonwebtoken uses.

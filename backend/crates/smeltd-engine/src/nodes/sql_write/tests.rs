@@ -42,6 +42,10 @@ fn rows_per_statement_limits() {
     assert_eq!(rows_per_statement(Dialect::Sqlserver, 5000), 1);
     assert!(max_params(Dialect::Sqlite) < max_params(Dialect::Mysql));
     assert_eq!(max_params(Dialect::Clickhouse), 65_535);
+    assert_eq!(max_params(Dialect::Bigquery), 10_000);
+    assert_eq!(rows_per_statement(Dialect::Bigquery, 20), 200);
+    assert_eq!(rows_per_statement(Dialect::Bigquery, 1), 200);
+    assert_eq!(rows_per_statement(Dialect::Bigquery, 100), 100);
 }
 
 /// Negative scales fold into the value; overflow gives `None`.
@@ -172,4 +176,5 @@ fn column_types() {
     assert_eq!(empty_sql(Dialect::Mysql, "t"), "DELETE FROM t");
     assert_eq!(empty_sql(Dialect::Sqlserver, "t"), "TRUNCATE TABLE t");
     assert_eq!(empty_sql(Dialect::Clickhouse, "t"), "TRUNCATE TABLE t");
+    assert_eq!(empty_sql(Dialect::Bigquery, "t"), "TRUNCATE TABLE t");
 }

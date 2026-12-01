@@ -5,7 +5,7 @@
 //! ```yaml
 //! # connections/shop.yaml
 //! type: postgres            # postgres, mysql, mariadb, sqlite, sqlserver,
-//!                           # clickhouse, snowflake
+//!                           # clickhouse, snowflake, bigquery
 //! host: db.internal
 //! port: 5432                # default per type
 //! database: shop            # for sqlite: the database file
@@ -27,6 +27,7 @@
 //! secret values are hidden from every message. A node then gets the whole
 //! connection under its `connection` key.
 
+pub(crate) mod bigquery;
 mod check;
 pub(crate) mod clickhouse;
 mod config;
