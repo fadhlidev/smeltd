@@ -363,6 +363,7 @@ mod tests {
                 "get_system_info",
                 "get_variables",
                 "group_by",
+                "identify_last_record_in_a_stream",
                 "if_null",
                 "json_input",
                 "json_output",

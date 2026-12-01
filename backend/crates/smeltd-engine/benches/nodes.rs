@@ -129,6 +129,10 @@ fn transforms() -> Vec<Case> {
             json!({ "fields": [{ "name": "qty", "order": "descending" }, { "name": "price" }] }),
         ),
         case("blocking", json!({})),
+        case(
+            "identify_last_record_in_a_stream",
+            json!({ "field": "is_last" }),
+        ),
         // Run on its own there is nothing to wait for: the pass-through cost.
         case("wait_for_nodes", json!({ "nodes": ["a"] })),
         case(

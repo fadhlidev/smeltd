@@ -104,6 +104,21 @@ proptest! {
         prop_assert_eq!(ids(&d.batches), ids(&input).last().copied().into_iter().collect::<Vec<_>>());
     }
 
+    /// `identify_last_record_in_a_stream` sends every record once, in
+    /// order, flagging exactly the last one.
+    #[test]
+    fn last_record_is_flagged(rows in rows(), sizes in sizes()) {
+        let input = batches(&rows, &sizes);
+        let ty = "identify_last_record_in_a_stream";
+        let d = run(ty, json!({ "field": "last" }), Some(&input), Vec::new(), &[])?;
+        conserved(ty, &d, &input, 0)?;
+        in_order(ty, &d.batches)?;
+        let flags: Vec<Option<i64>> = column(&d.batches, "last");
+        let n = flags.len();
+        let want: Vec<Option<i64>> = (0..n).map(|i| Some(i64::from(i + 1 == n))).collect();
+        prop_assert_eq!(flags, want);
+    }
+
     /// Both group-bys fold every record into exactly one group: one record
     /// per distinct key, and the row counts add up to the input.
     #[test]

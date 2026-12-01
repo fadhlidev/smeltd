@@ -31,6 +31,7 @@ pub mod generate_records;
 pub mod get_system_info;
 pub mod get_variables;
 pub mod group_by;
+pub mod identify_last_record_in_a_stream;
 pub mod if_null;
 pub mod json_input;
 pub mod json_output;
@@ -110,6 +111,7 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<executor::PipelineExecutor>()
         .register_node::<blocking::Blocking>()
         .register_node::<wait_for_nodes::WaitForNodes>()
+        .register_node::<identify_last_record_in_a_stream::IdentifyLastRecordInAStream>()
         .register_node::<executor::WorkflowExecutor>()
         .register_node::<sub_pipeline::SubPipelineInput>()
         .register_node::<sub_pipeline::SubPipelineOutput>()
