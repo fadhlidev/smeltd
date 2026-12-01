@@ -13,9 +13,10 @@ use criterion::{BatchSize, Criterion, Throughput, criterion_group, criterion_mai
 use serde_json::{Value, json};
 use smeltd_engine::Registry;
 use smeltd_engine::pipeline::{
-    BATCH_ROWS, Node, run_detached, run_detached_after, run_detached_info,
+    BATCH_ROWS, Node, run_detached, run_detached_after, run_detached_in_task, run_detached_info,
 };
 use smeltd_engine::registry::ConfigMap;
+use smeltd_engine::result::TaskResult;
 use tokio::runtime::Runtime;
 
 /// Batches per run: enough that per-batch work dominates node start-up.
@@ -280,8 +281,9 @@ fn bench_joins(c: &mut Criterion) {
 
 /// Measures `append_streams` (both halves of the bench records, one per
 /// input) and the in-memory sources `data_grid` (grid parsed and sent;
-/// parsing happens at build, so build is timed) and `from_result` (the
-/// previous task's records sent on).
+/// parsing happens at build, so build is timed), `from_result` (the
+/// previous task's records sent on) and `get_files_from_result` (one record
+/// per previous file).
 fn bench_streams(c: &mut Criterion) {
     let rt = runtime();
     let input = vec![batch(BATCH_ROWS); BATCHES];
@@ -338,6 +340,24 @@ fn bench_streams(c: &mut Criterion) {
         b.iter_batched(
             || (build("from_result", &json!({})), input.clone()),
             |(node, input)| black_box(rt.block_on(run_detached_after(node, input, &[]))),
+            BatchSize::SmallInput,
+        );
+    });
+    let files: Vec<std::path::PathBuf> = (0..BATCH_ROWS * BATCHES)
+        .map(|i| format!("/data/in/part-{i}.csv").into())
+        .collect();
+    let previous = || TaskResult {
+        files: files.clone(),
+        ..TaskResult::default()
+    };
+    let listed = |node, previous| rt.block_on(run_detached_in_task(node, None, previous, &[]));
+    let done = listed(build("get_files_from_result", &json!({})), previous())
+        .expect("get_files_from_result");
+    assert_eq!(done.0.rows(), BATCH_ROWS * BATCHES, "every previous file");
+    group.bench_function("get_files_from_result", |b| {
+        b.iter_batched(
+            || (build("get_files_from_result", &json!({})), previous()),
+            |(node, previous)| black_box(listed(node, previous)),
             BatchSize::SmallInput,
         );
     });

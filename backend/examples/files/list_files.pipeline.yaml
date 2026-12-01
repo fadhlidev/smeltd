@@ -1,0 +1,15 @@
+apiVersion: smeltd/v1
+kind: Pipeline
+name: list_files
+description: Logs the files the previous workflow task found
+tags: [example]
+nodes:
+  - id: files
+    type: get_files_from_result
+  - id: log
+    type: write_to_log
+links:
+  - { from: files, to: log }
+layout:
+  files: [80, 120]
+  log: [300, 120]

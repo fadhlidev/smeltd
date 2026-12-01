@@ -2,12 +2,14 @@
 //! settings or files hold, writers send on what they wrote, and a file
 //! written then read back holds every record once.
 
+use arrow_array::cast::AsArray;
 use proptest::prelude::*;
 use serde_json::{Value, json};
 
 use super::{batches, block_on, config, conserved, count, ids, node, rows, run, scratch, sizes};
 use crate::nodes::file_read::tests::text;
-use crate::pipeline::run_detached_after;
+use crate::pipeline::{run_detached_after, run_detached_in_task};
+use crate::result::TaskResult;
 
 /// Fields of the generated records, as file readers declare them.
 fn fields() -> Value {
@@ -75,5 +77,23 @@ proptest! {
             .map_err(|e| TestCaseError::fail(e.to_string()))?;
         prop_assert_eq!(ids(&d.batches), ids(&input));
         prop_assert_eq!(d.records_out, count(&input));
+    }
+
+    /// `get_files_from_result` sends one record per previous file, in the
+    /// order the previous task listed them.
+    #[test]
+    fn previous_files_each_become_one_record(n in 0_usize..3_000) {
+        let files: Vec<std::path::PathBuf> = (0..n).map(|i| format!("/f/{i}.csv").into()).collect();
+        let previous = TaskResult { files: files.clone(), ..TaskResult::default() };
+        let (d, _) = block_on(run_detached_in_task(
+            node("get_files_from_result", json!({})), None, previous, &[],
+        ))
+        .map_err(|e| TestCaseError::fail(e.to_string()))?;
+        prop_assert_eq!(d.records_out, n as u64);
+        let paths: Vec<String> = d.batches.iter()
+            .flat_map(|b| b.column(0).as_string::<i32>().iter().map(|s| s.unwrap_or_default().to_owned()).collect::<Vec<_>>())
+            .collect();
+        let want: Vec<String> = files.iter().map(|f| f.display().to_string()).collect();
+        prop_assert_eq!(paths, want);
     }
 }

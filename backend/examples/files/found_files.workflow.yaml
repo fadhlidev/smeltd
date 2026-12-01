@@ -1,0 +1,16 @@
+apiVersion: smeltd/v1
+kind: Workflow
+name: found_files
+description: Finds the example pipelines, then logs each one found
+tags: [example]
+tasks:
+  - { id: start, type: start }
+  - id: found
+    type: files_exist
+    files: ["*.pipeline.yaml"]
+  - { id: list, type: run_pipeline, pipeline: list_files.pipeline.yaml }
+  - { id: done, type: success }
+edges:
+  - { from: start, to: found }
+  - { from: found, to: list, when: on_success }
+  - { from: list, to: done, when: on_success }

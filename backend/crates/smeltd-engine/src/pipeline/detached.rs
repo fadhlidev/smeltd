@@ -90,12 +90,34 @@ pub async fn run_detached_after(
     previous: Vec<RecordBatch>,
     ports: &[&str],
 ) -> Result<Detached, Diagnostic> {
-    let previous = Arc::new(TaskResult {
+    let previous = TaskResult {
         records: previous,
         ..TaskResult::default()
-    });
-    let result = Arc::new(ResultIo::new(previous));
-    detached(node, None, Vec::new(), result, ports, false).await
+    };
+    Ok(run_detached_in_task(node, None, previous, ports).await?.0)
+}
+
+/// [`run_detached`] as part of a workflow task: `previous` is what the task
+/// before handed on (records and files). Also returns what the node added
+/// to this task's result, with only `records` and `files` filled.
+///
+/// # Errors
+/// The node's own failure.
+pub async fn run_detached_in_task(
+    node: Box<dyn Node>,
+    input: Option<Vec<RecordBatch>>,
+    previous: TaskResult,
+    ports: &[&str],
+) -> Result<(Detached, TaskResult), Diagnostic> {
+    let result = Arc::new(ResultIo::new(Arc::new(previous)));
+    let done = detached(node, input, Vec::new(), Arc::clone(&result), ports, false).await?;
+    let (records, files) = result.take();
+    let added = TaskResult {
+        records,
+        files,
+        ..TaskResult::default()
+    };
+    Ok((done, added))
 }
 
 /// Wires `node` to in-memory inputs and collecting outputs, with `result`
@@ -300,5 +322,34 @@ mod tests {
             .await
             .expect("runs");
         assert_eq!(d.rows(), 0);
+    }
+
+    /// In a task the node sees the previous files and what it adds comes
+    /// back; records it keeps are returned too.
+    #[tokio::test]
+    async fn returns_what_the_task_added() {
+        let previous = TaskResult {
+            files: vec!["/a".into(), "/b".into()],
+            ..TaskResult::default()
+        };
+        let (d, added) = run_detached_in_task(
+            node("get_files_from_result", json!({})),
+            None,
+            previous,
+            &[],
+        )
+        .await
+        .expect("runs");
+        assert_eq!(d.rows(), 2);
+        assert!(added.files.is_empty() && added.records.is_empty());
+        let (d, added) = run_detached_in_task(
+            node("to_result", json!({})),
+            Some(vec![batch(&[1, 2])]),
+            TaskResult::default(),
+            &[],
+        )
+        .await
+        .expect("runs");
+        assert_eq!((d.rows(), added.records.len()), (2, 1));
     }
 }

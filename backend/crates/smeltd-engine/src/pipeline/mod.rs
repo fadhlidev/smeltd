@@ -39,7 +39,8 @@ use tokio::task::JoinSet;
 use tracing::Instrument;
 
 pub use detached::{
-    Detached, run_detached, run_detached_after, run_detached_info, run_detached_rejecting,
+    Detached, run_detached, run_detached_after, run_detached_in_task, run_detached_info,
+    run_detached_rejecting,
 };
 pub use env::{NodeEnv, SubPorts};
 pub use finished::Finished;

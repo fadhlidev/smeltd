@@ -361,6 +361,7 @@ mod tests {
                 "formula",
                 "from_result",
                 "generate_records",
+                "get_files_from_result",
                 "get_system_info",
                 "get_variables",
                 "group_by",

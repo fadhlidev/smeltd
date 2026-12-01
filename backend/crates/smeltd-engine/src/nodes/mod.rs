@@ -29,6 +29,7 @@ pub mod filter_records;
 pub mod formula;
 pub mod from_result;
 pub mod generate_records;
+pub mod get_files_from_result;
 pub mod get_system_info;
 pub mod get_variables;
 pub mod group_by;
@@ -92,6 +93,7 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<formula::Formula>()
         .register_node::<from_result::FromResult>()
         .register_node::<generate_records::GenerateRecords>()
+        .register_node::<get_files_from_result::GetFilesFromResult>()
         .register_node::<get_system_info::GetSystemInfo>()
         .register_node::<get_variables::GetVariables>()
         .register_node::<group_by::GroupBy>()
