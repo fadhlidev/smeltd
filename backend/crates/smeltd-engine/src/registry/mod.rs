@@ -382,6 +382,7 @@ mod tests {
                 "sub_pipeline",
                 "sub_pipeline_input",
                 "sub_pipeline_output",
+                "sub_pipeline_simple",
                 "switch",
                 "table_input",
                 "table_output",

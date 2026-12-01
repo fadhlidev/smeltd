@@ -12,7 +12,7 @@ use crate::registry::{Registry, test_steps};
 use crate::{RunContext, RunReport, RunStatus};
 
 /// A fresh temp folder for one test.
-fn dir(name: &str) -> PathBuf {
+pub(super) fn dir(name: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("smeltd-sub-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).expect("dir");
@@ -20,7 +20,7 @@ fn dir(name: &str) -> PathBuf {
 }
 
 /// Writes a pipeline file named `name` in `d`.
-fn file(d: &Path, name: &str, nodes: &str, links: &str) {
+pub(super) fn file(d: &Path, name: &str, nodes: &str, links: &str) {
     std::fs::write(
         d.join(name),
         format!("apiVersion: smeltd/v1\nkind: Pipeline\nname: c\nparams: {{ ADD: {{ type: string, default: x }} }}\nnodes: {nodes}\nlinks: {links}\n"),
@@ -29,7 +29,7 @@ fn file(d: &Path, name: &str, nodes: &str, links: &str) {
 }
 
 /// The child most tests use: adds a constant from `ADD`, then hands back.
-fn adder(d: &Path) {
+pub(super) fn adder(d: &Path) {
     file(
         d,
         "add.pipeline.yaml",
@@ -41,7 +41,7 @@ fn adder(d: &Path) {
 }
 
 /// Runs the parent pipeline YAML (nodes, links) from folder `d`.
-async fn run(d: &Path, nodes: &str, links: &str) -> RunReport {
+pub(super) async fn run(d: &Path, nodes: &str, links: &str) -> RunReport {
     let mut r = Registry::builtin();
     test_steps::register(&mut r);
     test_steps::register_extra(&mut r);

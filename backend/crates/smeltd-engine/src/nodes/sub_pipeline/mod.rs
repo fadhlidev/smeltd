@@ -15,11 +15,14 @@
 //! with its problem; the child's steps show under this node in the report.
 //!
 //! [`input`] and [`output`] are the two interface nodes, [`interface`] the
-//! field checks they share.
+//! field checks they share. [`simple`] is `sub_pipeline_simple`, which also
+//! renames fields on the way in and out with [`rename`].
 
 pub mod input;
 mod interface;
 pub mod output;
+mod rename;
+pub mod simple;
 
 use std::sync::Arc;
 
@@ -38,6 +41,9 @@ use crate::vars::{Prepared, RunContext};
 
 pub use input::SubPipelineInput;
 pub use output::SubPipelineOutput;
+pub use simple::SubPipelineSimple;
+
+use rename::Renamer;
 
 /// Node type marker.
 pub struct SubPipeline;
@@ -66,31 +72,38 @@ impl NodeSpec for SubPipeline {
     THRESHOLD: 10
 "#;
 
-    /// Checks the parameter names; the file is read when the node runs.
-    ///
-    /// Field values are refused: one child run serves every record, so
-    /// there is no single record to read them from.
+    /// Checks the parameter names and refuses field values (see
+    /// [`fixed_params`]); the file is read when the node runs.
     fn build(c: SubPipelineConfig) -> Result<Box<dyn Node>, Diagnostic> {
         if c.pipeline.trim().is_empty() {
             return Err(Diagnostic::error("Say which pipeline file to run.")
                 .at_path(KeyPath::root().key("pipeline")));
         }
-        params::check(&c.params)?;
-        if let Some(name) = c
-            .params
-            .iter()
-            .find_map(|(n, v)| matches!(v, ParamValue::Field { .. }).then_some(n))
-        {
-            return Err(Diagnostic::error(format!(
-                "Parameter \"{name}\" can't read a field here: the sub-pipeline runs once for all records. Use pipeline_executor to run it per record."
-            ))
-            .at_path(KeyPath::root().key("params").key(name)));
-        }
+        fixed_params(&c.params)?;
         Ok(Box::new(Running {
             file: c.pipeline.into(),
             params: c.params,
         }))
     }
+}
+
+/// Checks `params` names and refuses field values: one child run serves
+/// every record, so there is no single record to read them from.
+///
+/// # Errors
+/// A bad name, or the first parameter that reads a field, at its key path.
+fn fixed_params(params: &Params) -> Result<(), Diagnostic> {
+    params::check(params)?;
+    if let Some(name) = params
+        .iter()
+        .find_map(|(n, v)| matches!(v, ParamValue::Field { .. }).then_some(n))
+    {
+        return Err(Diagnostic::error(format!(
+            "Parameter \"{name}\" can't read a field here: the sub-pipeline runs once for all records. Use pipeline_executor to run it per record."
+        ))
+        .at_path(KeyPath::root().key("params").key(name)));
+    }
+    Ok(())
 }
 
 /// Runnable [`SubPipeline`].
@@ -131,6 +144,7 @@ impl Node for Running {
                 file: &self.file,
                 ready: &ready,
                 ctx,
+                renames: Renames::default(),
             };
             fed.run(&mut io, true).await
         })
@@ -148,6 +162,17 @@ pub(crate) struct Fed<'a> {
     pub ready: &'a Prepared,
     /// What the child runs under.
     pub ctx: RunContext,
+    /// Fields renamed on the way in and out; none for most callers.
+    pub renames: Renames,
+}
+
+/// Field renames applied to the records a [`Fed`] child gets and gives back.
+#[derive(Debug, Default)]
+pub(crate) struct Renames {
+    /// Applied to each batch before the child reads it.
+    pub into: Option<Renamer>,
+    /// Applied to each batch the child hands back.
+    pub back: Option<Renamer>,
 }
 
 impl Fed<'_> {
@@ -155,9 +180,12 @@ impl Fed<'_> {
     /// `sub_pipeline_input` gets nothing) and sending on what reaches its
     /// `sub_pipeline_output` nodes. The child's steps show under the node.
     ///
+    /// A rename that fails (a listed field is missing, a new name clashes)
+    /// cancels the child and fails the node with that problem.
+    ///
     /// # Errors
-    /// The child can't be built, one of its nodes failed, or it was
-    /// cancelled while this run goes on.
+    /// The child can't be built, one of its nodes failed, a rename failed,
+    /// or it was cancelled while this run goes on.
     pub async fn run(self, io: &mut NodeIo, feed: bool) -> Result<(), Diagnostic> {
         let Definition::Pipeline(p) = &self.ready.def else {
             unreachable!("only pipelines are fed")
@@ -165,11 +193,12 @@ impl Fed<'_> {
         let parent = Arc::clone(&io.env);
         let (in_tx, in_rx) = async_channel::bounded::<RecordBatch>(LINK_CAPACITY);
         let (out_tx, out_rx) = async_channel::bounded::<RecordBatch>(LINK_CAPACITY);
+        let stop = parent.cancel.child_token();
         let env = Arc::new(
             NodeEnv::new(
                 Arc::clone(&parent.registry),
                 Arc::new(self.ctx),
-                parent.cancel.child_token(),
+                stop.clone(),
             )
             .with_sub(SubPorts::new(in_rx, out_tx)),
         );
@@ -181,35 +210,55 @@ impl Fed<'_> {
             crate::run_pipeline(p, ready, &result, &env, &crate::observe::Quiet, None).await
         };
         let (input, output) = (&mut io.input, &mut io.output);
+        let Renames { mut into, mut back } = self.renames;
+        let feed_stop = stop.clone();
         let feed = async move {
             if !feed {
-                return;
+                return None;
             }
             while let Some(batch) = input.recv().await {
+                let batch = match into.as_mut().map(|r| r.apply(&batch)) {
+                    None => batch,
+                    Some(Ok(b)) => b,
+                    Some(Err(e)) => {
+                        feed_stop.cancel();
+                        return Some(e);
+                    }
+                };
                 if in_tx.send(batch).await.is_err() {
                     break;
                 }
             }
+            None
         };
         let back = async move {
-            let mut listening = true;
+            let (mut listening, mut failed) = (true, None);
             while let Ok(batch) = out_rx.recv().await {
                 // Keep draining once nobody listens, so the child can end.
-                if listening {
-                    listening = output.send(batch).await;
+                if !listening {
+                    continue;
+                }
+                match back.as_mut().map(|r| r.apply(&batch)) {
+                    None => listening = output.send(batch).await,
+                    Some(Ok(b)) => listening = output.send(b).await,
+                    Some(Err(e)) => {
+                        stop.cancel();
+                        (listening, failed) = (false, Some(e));
+                    }
                 }
             }
+            failed
         };
-        let steps = {
-            let both = async { tokio::join!(work, back).0 };
+        let (steps, renamed) = {
+            let both = async { tokio::join!(work, back) };
             tokio::pin!(both, feed);
-            let mut fed = false;
+            let (mut fed, mut failed) = (false, None);
             // The child may end without reading everything (it failed,
             // or has no input node); feeding then stops with it.
             loop {
                 tokio::select! {
-                    steps = &mut both => break steps,
-                    () = &mut feed, if !fed => fed = true,
+                    (steps, back) = &mut both => break (steps, failed.or(back)),
+                    e = &mut feed, if !fed => (fed, failed) = (true, e),
                 }
             }
         };
@@ -220,6 +269,9 @@ impl Fed<'_> {
                 .with_detail(detail)
         })?;
         io.children().add(steps.clone());
+        if let Some(e) = renamed {
+            return Err(e);
+        }
         outcome(title, file, &steps, &parent)
     }
 }
@@ -248,5 +300,7 @@ fn outcome(
     Ok(())
 }
 
+#[cfg(test)]
+mod simple_tests;
 #[cfg(test)]
 mod tests;

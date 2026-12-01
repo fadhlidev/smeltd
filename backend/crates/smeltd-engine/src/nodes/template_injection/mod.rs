@@ -31,7 +31,7 @@ use smeltd_spec::Definition;
 
 use crate::child::params::{self, Params};
 use crate::child::{Child, Kind};
-use crate::nodes::sub_pipeline::Fed;
+use crate::nodes::sub_pipeline::{Fed, Renames};
 use crate::pipeline::{Node, NodeFuture, NodeIo};
 use crate::registry::{Category, NodeSpec};
 
@@ -165,6 +165,7 @@ impl Node for Running {
                 file: &self.file,
                 ready: &ready,
                 ctx,
+                renames: Renames::default(),
             };
             fed.run(&mut io, false).await
         })

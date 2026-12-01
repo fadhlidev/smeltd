@@ -1,0 +1,29 @@
+apiVersion: smeltd/v1
+kind: Pipeline
+name: sub_pipeline_simple
+description: Sends records through a reusable sub-pipeline, renaming fields to and from its names, and logs them
+tags: [example]
+nodes:
+  - id: gen
+    type: generate_records
+    limit: 3
+    fields:
+      - { name: order_id, type: integer, value: 1 }
+  - id: tag
+    type: sub_pipeline_simple
+    pipeline: sub/tag.pipeline.yaml
+    params:
+      TAG: nightly
+    inputs:
+      - { field: order_id, as: id }
+    outputs:
+      - { field: id, as: order_id }
+  - id: log
+    type: write_to_log
+links:
+  - { from: gen, to: tag }
+  - { from: tag, to: log }
+layout:
+  gen: [80, 120]
+  tag: [300, 120]
+  log: [520, 120]

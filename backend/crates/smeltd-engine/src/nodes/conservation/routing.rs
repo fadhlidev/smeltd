@@ -185,6 +185,24 @@ proptest! {
         prop_assert_eq!(count(&d.batches), 0);
     }
 
+    /// `sub_pipeline_simple` hands every record through the same kind of
+    /// child, in order, with `id` renamed on the way in and back again.
+    #[test]
+    fn sub_pipeline_simple_keeps_each_record(rows in rows(), sizes in sizes()) {
+        let input = batches(&rows, &sizes);
+        let dir = scratch("sub-simple");
+        let child = dir.join("child.pipeline.yaml");
+        std::fs::write(&child, "apiVersion: smeltd/v1\nkind: Pipeline\nname: c\nnodes:\n  - { id: i, type: sub_pipeline_input, fields: [{ name: key, type: integer }] }\n  - { id: d, type: dummy }\n  - { id: o, type: sub_pipeline_output }\nlinks: [{ from: i, to: d }, { from: d, to: o }]\n").expect("child");
+        let cfg = json!({
+            "pipeline": child.to_string_lossy(),
+            "inputs": [{ "field": "id", "as": "key" }],
+            "outputs": [{ "field": "key", "as": "id" }],
+        });
+        let d = run("sub_pipeline_simple", cfg, Some(&input), Vec::new(), &[])?;
+        conserved("sub_pipeline_simple", &d, &input, 0)?;
+        in_order("sub_pipeline_simple", &d.batches)?;
+    }
+
     /// `template_injection` reads every record as metadata and sends none
     /// of them on: only what the template hands back comes out, and nothing
     /// is rejected.

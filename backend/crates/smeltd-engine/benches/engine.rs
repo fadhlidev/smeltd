@@ -117,13 +117,19 @@ fn bench_workflow(c: &mut Criterion) {
     group.finish();
 }
 
-/// Node types of the sub-pipeline bench: caller, child input, child output.
-const SUB: [&str; 3] = ["sub_pipeline", "sub_pipeline_input", "sub_pipeline_output"];
+/// Node types of the sub-pipeline bench: callers, child input, child output.
+const SUB: [&str; 4] = [
+    "sub_pipeline",
+    "sub_pipeline_simple",
+    "sub_pipeline_input",
+    "sub_pipeline_output",
+];
 
-/// The `chain(1, 1)` records sent through a `sub_pipeline` whose child is
-/// input, `dummy`, output: the cost of crossing into a child and back.
+/// The `chain(1, 1)` records sent through each caller whose child is input,
+/// `dummy`, output: the cost of crossing into a child and back. The
+/// `sub_pipeline_simple` caller also renames `id` on the way in and back.
 fn bench_sub_pipeline(c: &mut Criterion) {
-    let [caller, input, output] = SUB;
+    let [plain, simple, input, output] = SUB;
     let dir = std::env::temp_dir().join(format!("smeltd-bench-sub-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("bench dir");
     std::fs::write(
@@ -135,31 +141,38 @@ fn bench_sub_pipeline(c: &mut Criterion) {
         ),
     )
     .expect("child file");
-    let mut y = chain(1, 1);
-    y = y.replace(
-        "links:\n",
-        &format!("  - {{ id: s, type: {caller}, pipeline: child.pipeline.yaml }}\nlinks:\n  - {{ from: n1, to: s }}\n"),
-    );
-    let def = Definition::from_yaml(&y).expect("sub definition");
     let rt = runtime();
     let registry = Registry::builtin();
     let ctx = RunContext::new().with_definition_dir(&dir);
-    let go = || {
-        let report = rt
-            .block_on(smeltd_engine::run_with(
-                &registry,
-                &def,
-                &ctx,
-                &CancellationToken::new(),
-            ))
-            .expect("sub definition runs");
-        assert_eq!(report.status, RunStatus::Succeeded, "{report:?}");
-        black_box(report);
-    };
-    go();
     let mut group = c.benchmark_group("engine");
     group.throughput(Throughput::Elements(RECORDS));
-    group.bench_function("sub_pipeline", |b| b.iter(go));
+    for (caller, extra) in [
+        (plain, ""),
+        (
+            simple,
+            ", inputs: [{ field: id, as: key }], outputs: [{ field: key, as: id }]",
+        ),
+    ] {
+        let y = chain(1, 1).replace(
+            "links:\n",
+            &format!("  - {{ id: s, type: {caller}, pipeline: child.pipeline.yaml{extra} }}\nlinks:\n  - {{ from: n1, to: s }}\n"),
+        );
+        let def = Definition::from_yaml(&y).expect("sub definition");
+        let go = || {
+            let report = rt
+                .block_on(smeltd_engine::run_with(
+                    &registry,
+                    &def,
+                    &ctx,
+                    &CancellationToken::new(),
+                ))
+                .expect("sub definition runs");
+            assert_eq!(report.status, RunStatus::Succeeded, "{report:?}");
+            black_box(report);
+        };
+        go();
+        group.bench_function(caller, |b| b.iter(go));
+    }
     group.finish();
 }
 

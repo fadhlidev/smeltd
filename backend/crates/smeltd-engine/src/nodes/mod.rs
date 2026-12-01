@@ -117,6 +117,7 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<executor::WorkflowExecutor>()
         .register_node::<sub_pipeline::SubPipelineInput>()
         .register_node::<sub_pipeline::SubPipelineOutput>()
+        .register_node::<sub_pipeline::SubPipelineSimple>()
         .register_node::<switch::Switch>()
         .register_node::<template_injection::TemplateInjection>()
         .register_node::<table_input::TableInput>()

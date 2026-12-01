@@ -1,7 +1,7 @@
 apiVersion: smeltd/v1
 kind: Pipeline
 name: tag
-description: Adds a tag to every record it is given; run by sub_pipeline
+description: Adds a tag to every record it is given; run by sub_pipeline and sub_pipeline_simple
 tags: [example]
 params:
   TAG: { type: string, default: none }
