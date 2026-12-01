@@ -129,6 +129,7 @@ fn transforms() -> Vec<Case> {
             json!({ "fields": [{ "name": "qty", "order": "descending" }, { "name": "price" }] }),
         ),
         case("blocking", json!({})),
+        case("detect_empty_stream", json!({})),
         case(
             "identify_last_record_in_a_stream",
             json!({ "field": "is_last" }),

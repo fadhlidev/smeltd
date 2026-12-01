@@ -15,6 +15,7 @@ pub mod data_grid;
 pub mod database_lookup;
 mod db_source;
 pub mod delete;
+pub mod detect_empty_stream;
 pub mod dummy;
 pub mod excel_input;
 pub mod excel_output;
@@ -112,6 +113,7 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<blocking::Blocking>()
         .register_node::<wait_for_nodes::WaitForNodes>()
         .register_node::<identify_last_record_in_a_stream::IdentifyLastRecordInAStream>()
+        .register_node::<detect_empty_stream::DetectEmptyStream>()
         .register_node::<executor::WorkflowExecutor>()
         .register_node::<sub_pipeline::SubPipelineInput>()
         .register_node::<sub_pipeline::SubPipelineOutput>()

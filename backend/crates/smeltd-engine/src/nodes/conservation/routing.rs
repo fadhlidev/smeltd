@@ -104,6 +104,22 @@ proptest! {
         prop_assert_eq!(ids(&d.batches), ids(&input).last().copied().into_iter().collect::<Vec<_>>());
     }
 
+    /// `detect_empty_stream` sends nothing when any record came, else one
+    /// all-null record with the input's fields.
+    #[test]
+    fn empty_stream_is_detected(rows in rows(), sizes in sizes()) {
+        let input = batches(&rows, &sizes);
+        let ty = "detect_empty_stream";
+        let d = run(ty, json!({}), Some(&input), Vec::new(), &[])?;
+        if rows.is_empty() {
+            prop_assert_eq!(d.batches.iter().map(|b| b.num_rows()).sum::<usize>(), 1);
+            let b = &d.batches[0];
+            prop_assert!(b.columns().iter().all(|c| c.null_count() == 1));
+        } else {
+            prop_assert!(d.batches.is_empty());
+        }
+    }
+
     /// `identify_last_record_in_a_stream` sends every record once, in
     /// order, flagging exactly the last one.
     #[test]

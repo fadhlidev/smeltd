@@ -352,6 +352,7 @@ mod tests {
                 "data_grid",
                 "database_lookup",
                 "delete",
+                "detect_empty_stream",
                 "dummy",
                 "excel_input",
                 "excel_output",
