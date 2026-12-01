@@ -282,8 +282,8 @@ fn bench_joins(c: &mut Criterion) {
 /// Measures `append_streams` (both halves of the bench records, one per
 /// input) and the in-memory sources `data_grid` (grid parsed and sent;
 /// parsing happens at build, so build is timed), `from_result` (the
-/// previous task's records sent on) and `get_files_from_result` (one record
-/// per previous file).
+/// previous task's records sent on), `get_files_from_result` (one record
+/// per previous file) and `set_files_in_result` (one file added per record).
 fn bench_streams(c: &mut Criterion) {
     let rt = runtime();
     let input = vec![batch(BATCH_ROWS); BATCHES];
@@ -358,6 +358,34 @@ fn bench_streams(c: &mut Criterion) {
         b.iter_batched(
             || (build("get_files_from_result", &json!({})), previous()),
             |(node, previous)| black_box(listed(node, previous)),
+            BatchSize::SmallInput,
+        );
+    });
+    let named: Vec<RecordBatch> = files
+        .chunks(BATCH_ROWS)
+        .map(|c| {
+            let path: ArrayRef = Arc::new(StringArray::from_iter_values(
+                c.iter().map(|p| p.display().to_string()),
+            ));
+            RecordBatch::try_from_iter([("path", path)]).expect("batch")
+        })
+        .collect();
+    let set = json!({ "field": "path" });
+    let kept = |node, input| {
+        rt.block_on(run_detached_in_task(
+            node,
+            Some(input),
+            TaskResult::default(),
+            &[],
+        ))
+    };
+    let done =
+        kept(build("set_files_in_result", &set), named.clone()).expect("set_files_in_result");
+    assert_eq!(done.1.files.len(), BATCH_ROWS * BATCHES, "every file added");
+    group.bench_function("set_files_in_result", |b| {
+        b.iter_batched(
+            || (build("set_files_in_result", &set), named.clone()),
+            |(node, input)| black_box(kept(node, input)),
             BatchSize::SmallInput,
         );
     });

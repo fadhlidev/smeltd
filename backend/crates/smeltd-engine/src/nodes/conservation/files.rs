@@ -2,6 +2,7 @@
 //! settings or files hold, writers send on what they wrote, and a file
 //! written then read back holds every record once.
 
+use arrow_array::RecordBatch;
 use arrow_array::cast::AsArray;
 use proptest::prelude::*;
 use serde_json::{Value, json};
@@ -96,4 +97,43 @@ proptest! {
         let want: Vec<String> = files.iter().map(|f| f.display().to_string()).collect();
         prop_assert_eq!(paths, want);
     }
+
+    /// `set_files_in_result` passes on every record once, in order, and
+    /// adds exactly the named files, in record order.
+    #[test]
+    fn set_files_keeps_each_record(rows in rows(), sizes in sizes()) {
+        let input: Vec<RecordBatch> = batches(&rows, &sizes).iter().map(named).collect();
+        let (d, added) = block_on(run_detached_in_task(
+            node("set_files_in_result", json!({ "field": "s" })), Some(input.clone()), TaskResult::default(), &[],
+        ))
+        .map_err(|e| TestCaseError::fail(e.to_string()))?;
+        conserved("set_files_in_result", &d, &input, 0)?;
+        prop_assert_eq!(ids(&d.batches), ids(&input));
+        let want: Vec<std::path::PathBuf> = input.iter()
+            .flat_map(|b| b.column(2).as_string::<i32>().iter().flatten().filter(|s| !s.is_empty()).map(std::path::PathBuf::from).collect::<Vec<_>>())
+            .collect();
+        prop_assert_eq!(added.files, want);
+    }
+}
+
+/// `b` with its text `s` turned into absolute file names (`/f/<s>`), nulls
+/// and empty text kept as they are.
+fn named(b: &RecordBatch) -> RecordBatch {
+    let s: arrow_array::StringArray = b
+        .column(2)
+        .as_string::<i32>()
+        .iter()
+        .map(|v| {
+            v.map(|t| {
+                if t.is_empty() {
+                    String::new()
+                } else {
+                    format!("/f/{t}")
+                }
+            })
+        })
+        .collect();
+    let mut cols = b.columns().to_vec();
+    cols[2] = std::sync::Arc::new(s);
+    RecordBatch::try_new(b.schema(), cols).expect("same shape")
 }

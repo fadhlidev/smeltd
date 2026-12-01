@@ -375,6 +375,7 @@ mod tests {
                 "pipeline_executor",
                 "replace_in_string",
                 "select_values",
+                "set_files_in_result",
                 "set_variables",
                 "sort",
                 "split_fields",

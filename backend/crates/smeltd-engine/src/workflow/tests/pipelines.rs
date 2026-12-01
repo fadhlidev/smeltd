@@ -245,6 +245,36 @@ async fn pipelines_pass_files_on() {
     assert_eq!(e.summary, "Expected 1 files, got 2.");
 }
 
+/// The built-in file nodes: `set_files_in_result` hands on the files named
+/// in records, the next task's `get_files_from_result` lists them back.
+#[tokio::test]
+async fn file_nodes_pass_files_between_pipelines() {
+    let dir = temp_dir("file-nodes");
+    pipeline_file(
+        &dir,
+        "set.pipeline.yaml",
+        "[{ id: g, type: generate_records, limit: 3, fields: [{ name: f, value: in/a.csv }] },
+          { id: k, type: set_files_in_result, field: f }]",
+        "[{ from: g, to: k }]",
+    );
+    pipeline_file(
+        &dir,
+        "get.pipeline.yaml",
+        "[{ id: r, type: get_files_from_result }, { id: l, type: write_to_log }]",
+        "[{ from: r, to: l }]",
+    );
+    let def = workflow(
+        "[{ id: s, type: start }, { id: a, type: run_pipeline, pipeline: set.pipeline.yaml },
+          { id: c, type: expect_files, count: 3 },
+          { id: b, type: run_pipeline, pipeline: get.pipeline.yaml }]",
+        "[{ from: s, to: a }, { from: a, to: c, when: on_success }, { from: a, to: b }]",
+    );
+    let r = go_with(&def, &ctx().with_definition_dir(&dir)).await;
+    assert_eq!(r.status, RunStatus::Succeeded, "{r:?}");
+    assert_eq!(steps(&r)[2].1, Succeeded, "3 files handed on");
+    assert_eq!(r.steps[3].records_in, 3, "listed by get_files_from_result");
+}
+
 /// A value set by one pipeline is read by the pipelines run after it, both
 /// as `${...}` in a config and through `get_variables`.
 #[tokio::test]
