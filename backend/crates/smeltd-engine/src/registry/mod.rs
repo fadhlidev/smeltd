@@ -373,6 +373,7 @@ mod tests {
                 "memory_group_by",
                 "merge_join",
                 "null_if",
+                "number_range",
                 "pipeline_executor",
                 "replace_in_string",
                 "select_values",

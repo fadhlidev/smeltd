@@ -41,6 +41,7 @@ pub mod json_output;
 mod keys;
 pub mod merge_join;
 pub mod null_if;
+pub mod number_range;
 mod plan_cache;
 pub(crate) mod postgres;
 pub mod replace_in_string;
@@ -106,6 +107,7 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<group_by::MemoryGroupBy>()
         .register_node::<merge_join::MergeJoin>()
         .register_node::<null_if::NullIf>()
+        .register_node::<number_range::NumberRange>()
         .register_node::<replace_in_string::ReplaceInString>()
         .register_node::<select_values::SelectValues>()
         .register_node::<set_files_in_result::SetFilesInResult>()

@@ -114,6 +114,14 @@ fn transforms() -> Vec<Case> {
             json!({ "target": "key", "fields": ["code", "id", "day"], "separator": "-" }),
         ),
         case(
+            "number_range",
+            json!({ "field": "price", "target": "band", "default": "other", "ranges": [
+                { "upper": 10, "value": "low" },
+                { "lower": 10, "upper": 100.5, "value": "mid" },
+                { "lower": 100.5, "upper": 1000, "value": "high" }
+            ] }),
+        ),
+        case(
             "split_fields",
             json!({ "field": "line", "separator": ";", "into": [
                 { "name": "part" },

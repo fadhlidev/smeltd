@@ -30,6 +30,13 @@ fn one_to_one() -> Vec<(&'static str, Value)> {
         ),
         ("dummy", json!({})),
         (
+            "number_range",
+            json!({ "field": "k", "target": "r", "default": "high", "ranges": [
+                { "upper": 2, "value": "low" },
+                { "lower": 2, "upper": 4, "value": "mid" }
+            ] }),
+        ),
+        (
             "formula",
             json!({ "fields": [
                 { "name": "twice", "expression": "k * 2" },

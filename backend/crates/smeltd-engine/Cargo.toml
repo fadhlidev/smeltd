@@ -42,6 +42,7 @@ md-5.workspace = true
 sha1.workspace = true
 crc32fast.workspace = true
 adler2.workspace = true
+bigdecimal.workspace = true
 dirs.workspace = true
 sysinfo.workspace = true
 arrow-csv.workspace = true
