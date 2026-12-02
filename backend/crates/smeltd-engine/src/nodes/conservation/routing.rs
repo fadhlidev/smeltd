@@ -176,6 +176,35 @@ proptest! {
         }
     }
 
+    /// `record_normaliser` makes one record per group and incoming record
+    /// (less the empty groups with `skip_empty`), each carrying its
+    /// record's id, and every source value turns up exactly once.
+    #[test]
+    fn record_normaliser_splits_every_record(rows in rows(), sizes in sizes()) {
+        let input = batches(&rows, &sizes);
+        for skip_empty in [false, true] {
+            let cfg = json!({ "type_field": "g", "skip_empty": skip_empty, "groups": [
+                { "value": "k", "fields": [{ "source": "k", "target": "key" }] },
+                { "value": "s", "fields": [{ "source": "s", "target": "text" }] },
+            ] });
+            let d = run("record_normaliser", cfg, Some(&input), Vec::new(), &[])?;
+            let mut want = Vec::new();
+            for (id, (k, s)) in ids(&input).into_iter().zip(&rows) {
+                for filled in [k.is_some(), s.is_some()] {
+                    if filled || !skip_empty {
+                        want.push(id);
+                    }
+                }
+            }
+            prop_assert_eq!(d.records_in, count(&input));
+            prop_assert_eq!(d.records_out, u64::try_from(want.len()).expect("fits"));
+            prop_assert_eq!(ids(&d.batches), want);
+            let keys: Vec<i64> = column(&d.batches, "key").into_iter().flatten().collect();
+            let want_keys: Vec<i64> = rows.iter().filter_map(|r| r.0).collect();
+            prop_assert_eq!(keys, want_keys);
+        }
+    }
+
     /// `set_variables` passes its one record on, and refuses more than one
     /// rather than pick one.
     #[test]

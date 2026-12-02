@@ -174,6 +174,19 @@ fn transforms() -> Vec<Case> {
                 { "name": "c", "key_value": "C", "value_field": "name" },
             ] }),
         ),
+        case(
+            "record_normaliser",
+            json!({ "type_field": "kind", "groups": [
+                { "value": "a", "fields": [
+                    { "source": "price", "target": "amount" },
+                    { "source": "name", "target": "text" },
+                ] },
+                { "value": "b", "fields": [
+                    { "source": "qty", "target": "count" },
+                    { "source": "line", "target": "text" },
+                ] },
+            ] }),
+        ),
     ]
 }
 

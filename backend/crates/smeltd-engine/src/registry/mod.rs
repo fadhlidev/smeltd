@@ -376,6 +376,7 @@ mod tests {
                 "number_range",
                 "pipeline_executor",
                 "record_denormaliser",
+                "record_normaliser",
                 "replace_in_string",
                 "select_values",
                 "set_files_in_result",

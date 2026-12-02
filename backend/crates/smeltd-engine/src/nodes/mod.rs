@@ -45,6 +45,7 @@ pub mod number_range;
 mod plan_cache;
 pub(crate) mod postgres;
 pub mod record_denormaliser;
+pub mod record_normaliser;
 pub mod replace_in_string;
 mod route;
 pub mod select_values;
@@ -110,6 +111,7 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<null_if::NullIf>()
         .register_node::<number_range::NumberRange>()
         .register_node::<record_denormaliser::RecordDenormaliser>()
+        .register_node::<record_normaliser::RecordNormaliser>()
         .register_node::<replace_in_string::ReplaceInString>()
         .register_node::<select_values::SelectValues>()
         .register_node::<set_files_in_result::SetFilesInResult>()
