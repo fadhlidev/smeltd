@@ -227,6 +227,7 @@ async fn scripts_on_snowflake() {
 /// transactions: statements before a failure stay either way.
 #[tokio::test]
 async fn scripts_on_bigquery() {
+    let _turn = crate::nodes::testservers::bigquery_turn().await;
     let server = bigquery();
     testservers::setup(
         server,

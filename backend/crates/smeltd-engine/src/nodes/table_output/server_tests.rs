@@ -305,6 +305,7 @@ async fn writes_to_snowflake() {
 /// stay: there is no transaction).
 #[tokio::test]
 async fn writes_to_bigquery() {
+    let _turn = crate::nodes::testservers::bigquery_turn().await;
     let server = bigquery();
     setup(
         server,

@@ -420,6 +420,7 @@ fn counts_snowflake_params() {
 /// failure stay. Too few fields for the parameters fail at `params`.
 #[tokio::test]
 async fn runs_on_bigquery() {
+    let _turn = crate::nodes::testservers::bigquery_turn().await;
     let server = bigquery();
     setup(
         server,

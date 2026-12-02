@@ -287,6 +287,7 @@ async fn looks_up_in_snowflake() {
 /// behind.
 #[tokio::test]
 async fn looks_up_in_bigquery() {
+    let _turn = crate::nodes::testservers::bigquery_turn().await;
     for _ in 0..2 {
         every_lookup(
             bigquery(),

@@ -249,6 +249,7 @@ async fn questions_on_snowflake() {
 /// Every question works on BigQuery, where a schema is a dataset.
 #[tokio::test]
 async fn questions_on_bigquery() {
+    let _turn = crate::nodes::testservers::bigquery_turn().await;
     setup(
         bigquery(),
         "DROP TABLE IF EXISTS e2e_ce_rows; CREATE TABLE e2e_ce_rows (n INT64);

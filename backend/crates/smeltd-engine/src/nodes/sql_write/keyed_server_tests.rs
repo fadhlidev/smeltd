@@ -169,6 +169,7 @@ async fn keyed_on_snowflake() {
 /// Every action on BigQuery, through stage tables; none is left behind.
 #[tokio::test]
 async fn keyed_on_bigquery() {
+    let _turn = crate::nodes::testservers::bigquery_turn().await;
     every_action(
         bigquery(),
         "e2e_kc_bq",

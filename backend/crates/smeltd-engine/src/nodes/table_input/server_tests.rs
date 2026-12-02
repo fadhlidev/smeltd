@@ -346,6 +346,7 @@ async fn snowflake_refuses_lossy_reads() {
 /// BigQuery values arrive as their smeltd types, across batches too.
 #[tokio::test]
 async fn reads_bigquery() {
+    let _turn = crate::nodes::testservers::bigquery_turn().await;
     setup(
         bigquery(),
         "DROP TABLE IF EXISTS e2e_ti_types;
@@ -369,6 +370,7 @@ async fn reads_bigquery() {
 /// datetimes, lists and records.
 #[tokio::test]
 async fn reads_bigquery_wide_types() {
+    let _turn = crate::nodes::testservers::bigquery_turn().await;
     let b = read(
         bigquery(),
         "SELECT JSON '{\"k\": 1}' AS v, FROM_HEX('00ff') AS bin, TIME '01:02:03' AS t, \
@@ -407,6 +409,7 @@ async fn reads_bigquery_wide_types() {
 /// before reading.
 #[tokio::test]
 async fn bigquery_refuses_lossy_reads() {
+    let _turn = crate::nodes::testservers::bigquery_turn().await;
     let fail = |sql: &str| {
         let node = TableInput::build(config(
             json!({ "connection": bigquery().connection, "sql": sql }),

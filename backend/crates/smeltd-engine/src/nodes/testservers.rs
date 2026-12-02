@@ -291,6 +291,16 @@ pub(crate) fn snowflake() -> &'static Server {
     })
 }
 
+/// A turn on the BigQuery test server: held for a whole test so BigQuery
+/// tests run one at a time. The emulator serves one request at a time
+/// and drops a request whose body it hasn't read within 15 s, so a
+/// request queued behind another test's long write fails with an i/o
+/// timeout.
+pub(crate) async fn bigquery_turn() -> tokio::sync::MutexGuard<'static, ()> {
+    static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    TURN.lock().await
+}
+
 /// The BigQuery test server (the BigQuery emulator, project `smeltd`,
 /// dataset `test`), reached without TLS and with any token.
 /// `SMELTD_TEST_BIGQUERY` (`host:port`) points at a running one instead.
