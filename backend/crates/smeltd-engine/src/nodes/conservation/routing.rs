@@ -7,8 +7,8 @@ use proptest::prelude::*;
 use serde_json::json;
 
 use super::{
-    batches, batches_from, block_on, column, config, conserved, count, ids, in_order, node, rows,
-    run, scratch, sizes, sorted,
+    TEXTS, batches, batches_from, block_on, column, config, conserved, count, ids, in_order, node,
+    rows, run, scratch, sizes, sorted,
 };
 use crate::pipeline::run_detached_rejecting;
 
@@ -148,6 +148,31 @@ proptest! {
             prop_assert_eq!(d.records_out, u64::try_from(keys.len()).expect("fits"), "{}", ty);
             let folded: i64 = column(&d.batches, "n").into_iter().map(|n| n.expect("count")).sum();
             prop_assert_eq!(u64::try_from(folded).expect("positive"), count(&input), "{}", ty);
+        }
+    }
+
+    /// `record_denormaliser` (both modes) folds every record into exactly
+    /// one group, and each record with a key feeds exactly one target:
+    /// the per-key counts add up to the records with a key.
+    #[test]
+    fn record_denormaliser_folds_every_record(rows in rows(), sizes in sizes()) {
+        let keys: BTreeSet<_> = rows.iter().map(|r| r.0).collect();
+        let keyed = rows.iter().filter(|r| r.1.is_some()).count();
+        let names: Vec<String> = (0..TEXTS.len()).map(|i| format!("t{i}")).collect();
+        let targets: Vec<_> = TEXTS.iter().zip(&names).map(|(t, n)| {
+            json!({ "name": n, "key_value": t, "value_field": "id", "aggregate": "count" })
+        }).collect();
+        let input = batches(&sorted(rows), &sizes);
+        for sorted_input in [true, false] {
+            let cfg = json!({ "group": ["k"], "key_field": "s", "targets": targets, "sorted": sorted_input });
+            let d = run("record_denormaliser", cfg, Some(&input), Vec::new(), &[])?;
+            prop_assert_eq!(d.records_in, count(&input));
+            prop_assert_eq!(d.records_out, u64::try_from(keys.len()).expect("fits"));
+            let fed: i64 = names.iter()
+                .flat_map(|n| column(&d.batches, n))
+                .map(|c| c.expect("count"))
+                .sum();
+            prop_assert_eq!(usize::try_from(fed).expect("positive"), keyed);
         }
     }
 

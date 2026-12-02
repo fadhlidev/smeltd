@@ -166,6 +166,14 @@ fn transforms() -> Vec<Case> {
                 { "name": "n", "op": "count_rows" },
             ] }),
         ),
+        case(
+            "record_denormaliser",
+            json!({ "group": ["id"], "key_field": "code", "sorted": true, "targets": [
+                { "name": "a", "key_value": "A", "value_field": "qty", "type": "number" },
+                { "name": "b", "key_value": "B", "value_field": "price", "aggregate": "sum" },
+                { "name": "c", "key_value": "C", "value_field": "name" },
+            ] }),
+        ),
     ]
 }
 

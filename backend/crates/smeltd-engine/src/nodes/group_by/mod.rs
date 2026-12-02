@@ -28,6 +28,8 @@ mod run;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use run::{Finish, Grouping, Plan, aggregate, group_with, needs_number, op_name};
+
 use std::collections::HashSet;
 
 use schemars::JsonSchema;
@@ -40,7 +42,7 @@ use crate::pipeline::{Node, NodeFuture, NodeIo};
 use crate::registry::{Category, NodeSpec};
 
 /// Memory a grouping may hold before it spills, when the config doesn't say.
-const DEFAULT_MEMORY_MB: u32 = 256;
+pub(crate) const DEFAULT_MEMORY_MB: u32 = 256;
 
 /// Separator of `concat` when the config doesn't say.
 const DEFAULT_SEPARATOR: &str = ", ";

@@ -12,7 +12,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use arrow_array::{ArrayRef, UInt64Array};
+use arrow_array::{ArrayRef, RecordBatch, UInt64Array};
 use arrow_schema::{DataType, Field, Schema};
 use datafusion::catalog::streaming::StreamingTable;
 use datafusion::error::DataFusionError;
@@ -28,7 +28,7 @@ use datafusion::prelude::{SessionConfig, SessionContext, cast, ident, lit};
 use futures_util::StreamExt as _;
 use smeltd_core::{Diagnostic, KeyPath};
 
-use super::{Aggregate, DEFAULT_SEPARATOR, GroupConfig, Op};
+use super::{DEFAULT_SEPARATOR, GroupConfig, Op};
 use crate::nodes::feed::{self, Feed};
 use crate::nodes::keys::{KeyRows, find};
 use crate::pipeline::{BATCH_ROWS, NodeIo};
@@ -51,24 +51,99 @@ const RUN: &str = "\0run";
 /// A field is missing or of the wrong type, records change fields midway,
 /// a whole-number sum overflows, the grouping runs out of memory or disk.
 pub async fn group(
-    mut io: NodeIo,
+    io: NodeIo,
     config: &GroupConfig,
     sorted: bool,
     memory: usize,
     spill: Option<PathBuf>,
 ) -> Result<(), Diagnostic> {
+    let spec = Grouping {
+        group: &config.group,
+        sorted,
+        memory,
+        spill,
+    };
+    group_with(io, spec, |fields| {
+        Ok(Plan {
+            aggregates: aggregates(fields, config)?,
+            hidden: Vec::new(),
+            extra: None,
+            finish: None,
+        })
+    })
+    .await
+}
+
+/// How records are grouped, whatever is computed per group.
+pub(crate) struct Grouping<'a> {
+    /// Fields whose values make a group; empty: one group for everything.
+    pub group: &'a [String],
+    /// A group ends when the key changes (input sorted on the key).
+    pub sorted: bool,
+    /// Bytes the grouping may hold before spilling.
+    pub memory: usize,
+    /// Folder for spill files; the system temporary folder when `None`.
+    pub spill: Option<PathBuf>,
+}
+
+/// What a grouping computes, planned from the incoming fields.
+pub(crate) struct Plan {
+    /// The values per group, each aliased to its output name.
+    pub aggregates: Vec<Expr>,
+    /// Hidden fields the aggregates read, added after the incoming ones.
+    /// Names start with NUL so no definition can name them.
+    pub hidden: Vec<Field>,
+    /// Makes the `hidden` columns of each incoming batch.
+    pub extra: Option<feed::Extra>,
+    /// Applied to every outgoing batch of groups before it is sent.
+    pub finish: Option<Finish>,
+}
+
+/// Last change to each batch of groups (e.g. a type conversion).
+pub(crate) type Finish = Box<dyn FnMut(RecordBatch) -> Result<RecordBatch, Diagnostic> + Send>;
+
+/// Groups everything from `io.input` per `spec`, computing what `plan`
+/// returns for the incoming fields, and sends one record per group: the
+/// group fields, then the aggregates. Nothing comes out of no input.
+///
+/// # Errors
+/// What `plan` returns, a group field is missing, records change fields
+/// midway, the hidden columns can't be made, an aggregate fails, the
+/// grouping runs out of memory or disk.
+pub(crate) async fn group_with(
+    mut io: NodeIo,
+    spec: Grouping<'_>,
+    plan: impl FnOnce(&Schema) -> Result<Plan, Diagnostic>,
+) -> Result<(), Diagnostic> {
     let Some(first) = io.input.recv().await else {
         return Ok(());
     };
     let fields = first.schema();
-    let aggregates = aggregates(&fields, config)?;
-    let groups = groups(&fields, &config.group)?;
-    let runs = sorted && !config.group.is_empty();
-    let (hidden, extra) = hidden(runs, &config.group);
+    let Plan {
+        aggregates,
+        hidden: own,
+        extra: own_extra,
+        mut finish,
+    } = plan(&fields)?;
+    let groups = groups(&fields, spec.group)?;
+    let runs = spec.sorted && !spec.group.is_empty();
+    let (mut hidden, mut extra) = hidden(runs, spec.group);
+    if let Some(mut more) = own_extra {
+        hidden.extend(own);
+        extra = Box::new(move |b| {
+            let mut columns = extra(b)?;
+            columns.extend(more(b)?);
+            Ok(columns)
+        });
+    }
+    let (memory, spill) = (spec.memory, spec.spill);
     let (feed, wide, fault) = Feed::new(feed::from_input(io.input), first, hidden, extra);
     let mut out = execute(feed, wide, groups, aggregates, runs, memory, spill).await?;
     while let Some(b) = out.next().await {
-        let b = b.map_err(|e| fault.or(&e, failed))?;
+        let mut b = b.map_err(|e| fault.or(&e, failed))?;
+        if let Some(f) = finish.as_mut() {
+            b = f(b)?;
+        }
         if !io.output.send(b).await {
             break;
         }
@@ -187,18 +262,19 @@ fn aggregates(fields: &Schema, config: &GroupConfig) -> Result<Vec<Expr>, Diagno
                 ))
                 .at_path(at));
             }
-            Ok(expr(a, ty)?.alias(&a.name))
+            let arg = a.field.as_deref().map(ident);
+            Ok(aggregate(a.op, arg, ty, a.separator.as_deref())?.alias(&a.name))
         })
         .collect()
 }
 
 /// Ops that only work on numbers.
-fn needs_number(op: Op) -> bool {
+pub(crate) fn needs_number(op: Op) -> bool {
     matches!(op, Op::Sum | Op::Average | Op::Median | Op::StdDev)
 }
 
 /// The op as written in YAML.
-pub(super) fn op_name(op: Op) -> &'static str {
+pub(crate) fn op_name(op: Op) -> &'static str {
     match op {
         Op::Sum => "sum",
         Op::Average => "average",
@@ -215,12 +291,19 @@ pub(super) fn op_name(op: Op) -> &'static str {
     }
 }
 
-/// The DataFusion expression of `a` over a field of type `ty`.
-fn expr(a: &Aggregate, ty: Option<ValueType>) -> Result<Expr, Diagnostic> {
-    let arg = || ident(a.field.as_deref().unwrap_or_default());
+/// The DataFusion expression of `op` over `arg` (of type `ty`; `None`
+/// for `count_rows`). `separator` is for `concat`. `first`, `last` and
+/// `concat` follow arrival order.
+pub(crate) fn aggregate(
+    op: Op,
+    arg: Option<Expr>,
+    ty: Option<ValueType>,
+    separator: Option<&str>,
+) -> Result<Expr, Diagnostic> {
+    let arg = || arg.clone().unwrap_or_else(|| lit(1));
     let arrival = || vec![Sort::new(ident(SEQ), true, false)];
     let built = |e: datafusion::error::Result<Expr>| e.map_err(|e| failed(&e));
-    Ok(match a.op {
+    Ok(match op {
         // DataFusion's whole-number sum wraps on overflow; summing as a
         // 38-digit decimal and casting back fails instead.
         Op::Sum if ty == Some(ValueType::Integer) => cast(
@@ -251,7 +334,7 @@ fn expr(a: &Aggregate, ty: Option<ValueType>) -> Result<Expr, Diagnostic> {
         Op::CountDistinct => count_distinct(arg()),
         Op::CountRows => count(lit(1)),
         Op::Concat => {
-            let sep = a.separator.as_deref().unwrap_or(DEFAULT_SEPARATOR);
+            let sep = separator.unwrap_or(DEFAULT_SEPARATOR);
             let text = cast(arg(), DataType::Utf8);
             let joined = built(
                 string_agg_udaf()

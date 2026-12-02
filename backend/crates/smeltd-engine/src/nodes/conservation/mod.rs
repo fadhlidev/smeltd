@@ -37,7 +37,7 @@ const DEFAULT_CASES: u32 = 32;
 
 /// Text values the generated `s` field takes: numbers, words and blanks, so
 /// typing nodes both convert and reject.
-const TEXTS: [&str; 7] = ["1", "2", "42", "-7", "x", "", "a b"];
+pub(super) const TEXTS: [&str; 7] = ["1", "2", "42", "-7", "x", "", "a b"];
 
 /// One generated record before it gets its id: key `k` and text `s`.
 pub(super) type Row = (Option<i64>, Option<&'static str>);
