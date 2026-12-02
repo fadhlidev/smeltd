@@ -52,6 +52,7 @@ pub mod select_values;
 pub mod set_files_in_result;
 pub mod set_variables;
 pub mod sort;
+pub mod split_field_to_records;
 pub mod split_fields;
 mod spool;
 mod sql_write;
@@ -117,6 +118,7 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<set_files_in_result::SetFilesInResult>()
         .register_node::<set_variables::SetVariables>()
         .register_node::<sort::Sort>()
+        .register_node::<split_field_to_records::SplitFieldToRecords>()
         .register_node::<split_fields::SplitFields>()
         .register_node::<stream_lookup::StreamLookup>()
         .register_node::<string_operations::StringOperations>()

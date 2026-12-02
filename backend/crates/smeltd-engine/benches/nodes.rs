@@ -130,6 +130,10 @@ fn transforms() -> Vec<Case> {
             ] }),
         ),
         case(
+            "split_field_to_records",
+            json!({ "field": "line", "separator": ";", "target": "part", "index_field": "n" }),
+        ),
+        case(
             "get_system_info",
             json!({ "fields": [{ "name": "at", "info": "now" }] }),
         ),

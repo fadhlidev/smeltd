@@ -382,6 +382,7 @@ mod tests {
                 "set_files_in_result",
                 "set_variables",
                 "sort",
+                "split_field_to_records",
                 "split_fields",
                 "stream_lookup",
                 "string_operations",

@@ -205,6 +205,28 @@ proptest! {
         }
     }
 
+    /// `split_field_to_records` makes one record per part of each record,
+    /// and at least one per record (a null field or one with only empty
+    /// parts under `skip_empty` gives one), each carrying its record's id.
+    #[test]
+    fn split_field_to_records_keeps_every_record(rows in rows(), sizes in sizes()) {
+        let input = batches(&rows, &sizes);
+        for skip_empty in [false, true] {
+            let cfg = json!({ "field": "s", "separator": " ", "target": "p", "skip_empty": skip_empty });
+            let d = run("split_field_to_records", cfg, Some(&input), Vec::new(), &[])?;
+            let mut want = Vec::new();
+            for (id, (_, s)) in ids(&input).into_iter().zip(&rows) {
+                let parts = s.map_or(1, |s| {
+                    s.split(' ').filter(|p| !skip_empty || !p.is_empty()).count().max(1)
+                });
+                want.extend(std::iter::repeat_n(id, parts));
+            }
+            prop_assert_eq!(d.records_in, count(&input));
+            prop_assert_eq!(d.records_out, u64::try_from(want.len()).expect("fits"));
+            prop_assert_eq!(ids(&d.batches), want);
+        }
+    }
+
     /// `set_variables` passes its one record on, and refuses more than one
     /// rather than pick one.
     #[test]
