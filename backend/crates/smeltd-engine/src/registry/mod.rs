@@ -373,6 +373,7 @@ mod tests {
                 "json_output",
                 "memory_group_by",
                 "merge_join",
+                "merge_records_diff",
                 "null_if",
                 "number_range",
                 "pipeline_executor",

@@ -41,6 +41,7 @@ pub mod json_input;
 pub mod json_output;
 mod keys;
 pub mod merge_join;
+pub mod merge_records_diff;
 pub mod null_if;
 pub mod number_range;
 mod plan_cache;
@@ -111,6 +112,7 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<json_output::JsonOutput>()
         .register_node::<group_by::MemoryGroupBy>()
         .register_node::<merge_join::MergeJoin>()
+        .register_node::<merge_records_diff::MergeRecordsDiff>()
         .register_node::<null_if::NullIf>()
         .register_node::<number_range::NumberRange>()
         .register_node::<record_denormaliser::RecordDenormaliser>()

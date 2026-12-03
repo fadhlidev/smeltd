@@ -20,6 +20,13 @@ fn per_key(rows: &[Row]) -> BTreeMap<i64, u64> {
     m
 }
 
+/// `rows` with each key once (the first record of it kept), ordered by key
+/// with nulls last: what `merge_records_diff` needs.
+fn unique_sorted(rows: Vec<Row>) -> Vec<Row> {
+    let mut seen = BTreeSet::new();
+    sorted(rows.into_iter().filter(|r| seen.insert(r.0)).collect())
+}
+
 /// Ids in field `name` of `batches`, nulls (the other side's padding) left out.
 fn side_ids(batches: &[RecordBatch], name: &str) -> Vec<i64> {
     let mut v: Vec<_> = column(batches, name).into_iter().flatten().collect();
@@ -92,5 +99,41 @@ proptest! {
         prop_assert_eq!(ids(&d.batches), want_main);
         let got_other: Vec<i64> = column(&d.batches, "o_id").into_iter().flatten().collect();
         prop_assert_eq!(got_other, want_other);
+    }
+
+    /// `merge_records_diff` sends every main record once and every
+    /// reference record whose key the main input lacks once; the rest are
+    /// only read. Each flag fits the keys and compared values.
+    #[test]
+    fn merge_records_diff_flags_every_record(main in rows(), reference in rows(), sizes in sizes()) {
+        let (main, reference) = (unique_sorted(main), unique_sorted(reference));
+        let m = batches(&main, &sizes);
+        let r = batches_from(&reference, &sizes, 1_000);
+        let cfg = json!({ "keys": ["k"], "values": ["s"] });
+        let d = run("merge_records_diff", cfg, Some(&m), vec![("reference", r.clone())], &[])?;
+        prop_assert_eq!(d.records_in, count(&m) + count(&r));
+        prop_assert_eq!(d.records_out, count(&d.batches));
+        let old: BTreeMap<Option<i64>, (i64, Option<&str>)> =
+            reference.iter().zip(1_000..).map(|(row, id)| (row.0, (id, row.1))).collect();
+        let new: BTreeSet<Option<i64>> = main.iter().map(|row| row.0).collect();
+        let mut want: Vec<(i64, &str)> = Vec::new();
+        for (row, id) in main.iter().zip(0..) {
+            let flag = match old.get(&row.0) {
+                None => "new",
+                Some((_, s)) if *s == row.1 => "identical",
+                Some(_) => "changed",
+            };
+            want.push((id, flag));
+        }
+        want.extend(old.iter().filter(|(k, _)| !new.contains(*k)).map(|(_, (id, _))| (*id, "deleted")));
+        want.sort_unstable();
+        let flags: Vec<String> = d.batches.iter().flat_map(|b| {
+            let c = b.column_by_name("flag").expect("flag");
+            let c = c.as_any().downcast_ref::<arrow_array::StringArray>().expect("text");
+            c.iter().map(|v| v.expect("flag set").to_owned()).collect::<Vec<_>>()
+        }).collect();
+        let mut got: Vec<(i64, &str)> = ids(&d.batches).into_iter().zip(flags.iter().map(String::as_str)).collect();
+        got.sort_unstable();
+        prop_assert_eq!(got, want);
     }
 }

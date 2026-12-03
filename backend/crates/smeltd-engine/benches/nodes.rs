@@ -262,8 +262,9 @@ fn bench_transforms(c: &mut Criterion) {
     group.finish();
 }
 
-/// Measures `merge_join` and `stream_lookup`: the bench records, numbered
-/// across batches, matched with as many keys, one match per record.
+/// Measures `merge_join`, `stream_lookup` and `merge_records_diff`: the
+/// bench records, numbered across batches, matched with as many keys, one
+/// match per record (the diff compares the records with themselves).
 fn bench_joins(c: &mut Criterion) {
     let rt = runtime();
     let base = batch(BATCH_ROWS);
@@ -310,6 +311,20 @@ fn bench_joins(c: &mut Criterion) {
         b.iter_batched(
             || build("stream_lookup", &lookup),
             |node| black_box(looked(node)),
+            BatchSize::SmallInput,
+        );
+    });
+    let diff = |node| {
+        let info = vec![("reference", left.clone())];
+        rt.block_on(run_detached_info(node, Some(left.clone()), info, &[]))
+    };
+    let diff_config = json!({ "keys": ["id"] });
+    let done = diff(build("merge_records_diff", &diff_config)).expect("merge_records_diff");
+    assert_eq!(done.rows(), BATCH_ROWS * BATCHES, "every record identical");
+    group.bench_function("merge_records_diff", |b| {
+        b.iter_batched(
+            || build("merge_records_diff", &diff_config),
+            |node| black_box(diff(node)),
             BatchSize::SmallInput,
         );
     });
