@@ -74,4 +74,23 @@ proptest! {
         }
         prop_assert_eq!(got, want);
     }
+
+    /// `join_records_cartesian_product` sends each main record once per
+    /// other record, main by main, the other records in arrival order.
+    #[test]
+    fn cartesian_product_pairs_all(main in rows(), other in rows(), sizes in sizes()) {
+        let m = batches(&main, &sizes);
+        let o = batches_from(&other, &sizes, 1_000);
+        let cfg = json!({ "other_prefix": "o_" });
+        let d = run("join_records_cartesian_product", cfg, Some(&m), vec![("other", o.clone())], &[])?;
+        prop_assert_eq!(d.records_in, count(&m) + count(&o));
+        prop_assert_eq!(d.records_out, count(&m) * count(&o));
+        prop_assert_eq!(d.records_out, count(&d.batches));
+        let (mi, oi) = (ids(&m), ids(&o));
+        let want_main: Vec<i64> = mi.iter().flat_map(|i| oi.iter().map(move |_| *i)).collect();
+        let want_other: Vec<i64> = mi.iter().flat_map(|_| oi.iter().copied()).collect();
+        prop_assert_eq!(ids(&d.batches), want_main);
+        let got_other: Vec<i64> = column(&d.batches, "o_id").into_iter().flatten().collect();
+        prop_assert_eq!(got_other, want_other);
+    }
 }

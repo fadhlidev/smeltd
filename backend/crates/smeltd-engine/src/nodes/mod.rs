@@ -36,6 +36,7 @@ pub mod get_variables;
 pub mod group_by;
 pub mod identify_last_record_in_a_stream;
 pub mod if_null;
+pub mod join_records_cartesian_product;
 pub mod json_input;
 pub mod json_output;
 mod keys;
@@ -105,6 +106,7 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<get_variables::GetVariables>()
         .register_node::<group_by::GroupBy>()
         .register_node::<if_null::IfNull>()
+        .register_node::<join_records_cartesian_product::JoinRecordsCartesianProduct>()
         .register_node::<json_input::JsonInput>()
         .register_node::<json_output::JsonOutput>()
         .register_node::<group_by::MemoryGroupBy>()

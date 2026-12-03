@@ -368,6 +368,7 @@ mod tests {
                 "group_by",
                 "identify_last_record_in_a_stream",
                 "if_null",
+                "join_records_cartesian_product",
                 "json_input",
                 "json_output",
                 "memory_group_by",

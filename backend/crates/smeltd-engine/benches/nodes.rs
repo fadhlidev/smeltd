@@ -314,6 +314,35 @@ fn bench_joins(c: &mut Criterion) {
         );
     });
     group.finish();
+    bench_cartesian(c, &rt, &left);
+}
+
+/// Measures `join_records_cartesian_product`: the bench records paired
+/// with four other records; throughput counts the records sent.
+fn bench_cartesian(c: &mut Criterion, rt: &Runtime, main: &[RecordBatch]) {
+    let sizes: ArrayRef = Arc::new(StringArray::from(vec!["s", "m", "l", "xl"]));
+    let other = vec![RecordBatch::try_from_iter([("size", sizes)]).expect("other batch")];
+    let pairs = |node| {
+        let info = vec![("other", other.clone())];
+        rt.block_on(run_detached_info(node, Some(main.to_vec()), info, &[]))
+    };
+    let ty = "join_records_cartesian_product";
+    let done = pairs(build(ty, &json!({}))).expect(ty);
+    assert_eq!(
+        done.rows(),
+        BATCH_ROWS * BATCHES * 4,
+        "four pairs per record"
+    );
+    let mut group = c.benchmark_group("join_cartesian");
+    group.throughput(Throughput::Elements((BATCH_ROWS * BATCHES * 4) as u64));
+    group.bench_function(ty, |b| {
+        b.iter_batched(
+            || build(ty, &json!({})),
+            |node| black_box(pairs(node)),
+            BatchSize::SmallInput,
+        );
+    });
+    group.finish();
 }
 
 /// Measures `append_streams` (both halves of the bench records, one per
