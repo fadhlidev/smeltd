@@ -4,6 +4,59 @@
  */
 
 export interface paths {
+    "/api/v1/alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** `GET /alerts`: lists all configured alerting rules. */
+        get: operations["list_alert_rules"];
+        put?: never;
+        /** `POST /alerts`: creates a new alerting rule. */
+        post: operations["create_alert_rule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/alerts/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** `GET /alerts/events`: lists recent triggered alert events. */
+        get: operations["list_alert_events"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/alerts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** `PUT /alerts/{id}`: replaces an existing alerting rule. */
+        put: operations["update_alert_rule"];
+        post?: never;
+        /** `DELETE /alerts/{id}`: deletes an alerting rule. */
+        delete: operations["delete_alert_rule"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/approvals": {
         parameters: {
             query?: never;
@@ -1486,6 +1539,77 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description Condition that triggers an [`AlertRule`] when a run finishes. */
+        AlertCondition: {
+            /**
+             * Format: int64
+             * @description Duration threshold in milliseconds.
+             */
+            threshold_ms: number;
+            /** @enum {string} */
+            type: "duration_ms_gt";
+        } | {
+            /** @enum {string} */
+            type: "records_out_eq_zero";
+        } | {
+            /**
+             * Format: double
+             * @description Error rate fraction in `0.0..=1.0`.
+             */
+            threshold: number;
+            /** @enum {string} */
+            type: "error_rate_gt";
+        } | {
+            /** @enum {string} */
+            type: "run_failed";
+        };
+        /** @description One triggered alert event stored in `.smeltd/alert-events.json`. */
+        AlertEvent: {
+            /** @description Definition name of the run. */
+            definition_name: string;
+            /** @description Unique event ID (UUIDv7). */
+            id: string;
+            /** @description Human-readable explanation of why the alert fired. */
+            message: string;
+            /** @description ID of the rule that fired. */
+            rule_id: string;
+            /** @description Name of the rule that fired. */
+            rule_name: string;
+            /** @description ID of the run that triggered the alert. */
+            run_id: string;
+            /** @description UTC timestamp when the alert fired (RFC 3339). */
+            triggered_at: string;
+        };
+        /** @description Answer of `GET /api/v1/alerts/events`. */
+        AlertEventList: {
+            /** @description Recent triggered alert events, newest first. */
+            events: components["schemas"]["AlertEvent"][];
+        };
+        /** @description Configured alerting rule stored in `.smeltd/alerts.json`. */
+        AlertRule: {
+            /** @description Trigger condition. */
+            condition: components["schemas"]["AlertCondition"];
+            /**
+             * Format: int64
+             * @description Minimum seconds between consecutive firings of this rule (default 0).
+             */
+            cooldown_secs?: number;
+            /** @description Optional glob matching definition name or path (e.g. `prod/**` or `orders_*`). */
+            definition_glob?: string | null;
+            /** @description Whether this rule is actively evaluated. */
+            enabled?: boolean;
+            /** @description Unique rule ID (UUIDv7). */
+            id: string;
+            /** @description Human-readable rule name. */
+            name: string;
+            /** @description Optional HTTP webhook URL notified when this rule fires. */
+            webhook_url?: string | null;
+        };
+        /** @description Answer of `GET /api/v1/alerts`. */
+        AlertRuleList: {
+            /** @description Configured alerting rules. */
+            rules: components["schemas"]["AlertRule"][];
+        };
         /**
          * @description Category of guarded production change.
          * @enum {string}
@@ -3061,6 +3185,24 @@ export interface components {
             /** @description What it is for. */
             name: string;
         };
+        /** @description Input payload for creating or updating an [`AlertRule`]. */
+        UpsertAlertRule: {
+            /** @description Trigger condition. */
+            condition: components["schemas"]["AlertCondition"];
+            /**
+             * Format: int64
+             * @description Cooldown in seconds between firings (default `0`).
+             */
+            cooldown_secs?: number;
+            /** @description Optional glob matching definition name or path. */
+            definition_glob?: string | null;
+            /** @description Whether this rule is active (default `true`). */
+            enabled?: boolean;
+            /** @description Human-readable rule name. */
+            name: string;
+            /** @description Optional webhook URL notified when triggered. */
+            webhook_url?: string | null;
+        };
         /** @description Answer of `POST /validate`. */
         Validation: {
             /** @description Every problem, each with summary, detail and location. */
@@ -3152,6 +3294,145 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    list_alert_rules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertRuleList"];
+                };
+            };
+        };
+    };
+    create_alert_rule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpsertAlertRule"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertRule"];
+                };
+            };
+            /** @description Invalid rule definition. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    list_alert_events: {
+        parameters: {
+            query?: {
+                /** @description Maximum number of recent events to return (default 50). */
+                limit?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertEventList"];
+                };
+            };
+        };
+    };
+    update_alert_rule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Alert rule id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpsertAlertRule"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertRule"];
+                };
+            };
+            /** @description Invalid rule definition. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Alert rule not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    delete_alert_rule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Alert rule id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Alert rule deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Alert rule not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     list_approvals: {
         parameters: {
             query?: {

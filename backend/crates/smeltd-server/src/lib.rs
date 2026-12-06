@@ -14,6 +14,7 @@
 //!
 //! Errors from every route go through [`error::ApiError`].
 
+pub mod alerts;
 pub mod approvals;
 pub mod audit;
 pub mod auth;
@@ -201,6 +202,8 @@ fn api(
     approvals: Arc<approvals::ApprovalStore>,
 ) -> OpenApiRouter {
     let promo_store = Arc::new(promotions::PromotionStore::new(&project.dir));
+    let alert_store = Arc::new(alerts::AlertStore::for_project(&project.dir));
+    runs.on_finish(alert_store.hook());
     let approval_state = approvals::ApprovalState {
         store: approvals,
         promotions: Arc::clone(&promo_store),
@@ -212,6 +215,7 @@ fn api(
         .merge(audit::routes(audit_log))
         .merge(tenants::routes(tenants))
         .merge(approvals::routes(approval_state))
+        .merge(alerts::routes(alert_store))
         .merge(catalog::routes())
         .merge(definitions::routes())
         .merge(project::routes(Arc::clone(&project)))

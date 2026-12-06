@@ -1,6 +1,206 @@
 {
   "components": {
     "schemas": {
+      "AlertCondition": {
+        "description": "Condition that triggers an [`AlertRule`] when a run finishes.",
+        "oneOf": [
+          {
+            "description": "Fires when the run's wall duration exceeds `threshold_ms` milliseconds.",
+            "properties": {
+              "threshold_ms": {
+                "description": "Duration threshold in milliseconds.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "type": {
+                "enum": [
+                  "duration_ms_gt"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "threshold_ms",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Fires when a succeeded run produced zero total output records.",
+            "properties": {
+              "type": {
+                "enum": [
+                  "records_out_eq_zero"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Fires when `records_error / (records_out + records_error)` exceeds `threshold` (`0.0..=1.0`).",
+            "properties": {
+              "threshold": {
+                "description": "Error rate fraction in `0.0..=1.0`.",
+                "format": "double",
+                "type": "number"
+              },
+              "type": {
+                "enum": [
+                  "error_rate_gt"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "threshold",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Fires when the run ended in `failed` or `error`.",
+            "properties": {
+              "type": {
+                "enum": [
+                  "run_failed"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "AlertEvent": {
+        "description": "One triggered alert event stored in `.smeltd/alert-events.json`.",
+        "properties": {
+          "definition_name": {
+            "description": "Definition name of the run.",
+            "type": "string"
+          },
+          "id": {
+            "description": "Unique event ID (UUIDv7).",
+            "type": "string"
+          },
+          "message": {
+            "description": "Human-readable explanation of why the alert fired.",
+            "type": "string"
+          },
+          "rule_id": {
+            "description": "ID of the rule that fired.",
+            "type": "string"
+          },
+          "rule_name": {
+            "description": "Name of the rule that fired.",
+            "type": "string"
+          },
+          "run_id": {
+            "description": "ID of the run that triggered the alert.",
+            "type": "string"
+          },
+          "triggered_at": {
+            "description": "UTC timestamp when the alert fired (RFC 3339).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "rule_id",
+          "rule_name",
+          "run_id",
+          "definition_name",
+          "triggered_at",
+          "message"
+        ],
+        "type": "object"
+      },
+      "AlertEventList": {
+        "description": "Answer of `GET /api/v1/alerts/events`.",
+        "properties": {
+          "events": {
+            "description": "Recent triggered alert events, newest first.",
+            "items": {
+              "$ref": "#/components/schemas/AlertEvent"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "events"
+        ],
+        "type": "object"
+      },
+      "AlertRule": {
+        "description": "Configured alerting rule stored in `.smeltd/alerts.json`.",
+        "properties": {
+          "condition": {
+            "$ref": "#/components/schemas/AlertCondition",
+            "description": "Trigger condition."
+          },
+          "cooldown_secs": {
+            "description": "Minimum seconds between consecutive firings of this rule (default 0).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "definition_glob": {
+            "description": "Optional glob matching definition name or path (e.g. `prod/**` or `orders_*`).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "enabled": {
+            "description": "Whether this rule is actively evaluated.",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "Unique rule ID (UUIDv7).",
+            "type": "string"
+          },
+          "name": {
+            "description": "Human-readable rule name.",
+            "type": "string"
+          },
+          "webhook_url": {
+            "description": "Optional HTTP webhook URL notified when this rule fires.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "condition"
+        ],
+        "type": "object"
+      },
+      "AlertRuleList": {
+        "description": "Answer of `GET /api/v1/alerts`.",
+        "properties": {
+          "rules": {
+            "description": "Configured alerting rules.",
+            "items": {
+              "$ref": "#/components/schemas/AlertRule"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "rules"
+        ],
+        "type": "object"
+      },
       "ApprovalKind": {
         "description": "Category of guarded production change.",
         "enum": [
@@ -4097,6 +4297,49 @@
         ],
         "type": "object"
       },
+      "UpsertAlertRule": {
+        "additionalProperties": false,
+        "description": "Input payload for creating or updating an [`AlertRule`].",
+        "properties": {
+          "condition": {
+            "$ref": "#/components/schemas/AlertCondition",
+            "description": "Trigger condition."
+          },
+          "cooldown_secs": {
+            "description": "Cooldown in seconds between firings (default `0`).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "definition_glob": {
+            "description": "Optional glob matching definition name or path.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "enabled": {
+            "description": "Whether this rule is active (default `true`).",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "Human-readable rule name.",
+            "type": "string"
+          },
+          "webhook_url": {
+            "description": "Optional webhook URL notified when triggered.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "condition"
+        ],
+        "type": "object"
+      },
       "Validation": {
         "description": "Answer of `POST /validate`.",
         "properties": {
@@ -4319,6 +4562,165 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/alerts": {
+      "get": {
+        "operationId": "list_alert_rules",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertRuleList"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`GET /alerts`: lists all configured alerting rules.",
+        "tags": [
+          "alerts"
+        ]
+      },
+      "post": {
+        "operationId": "create_alert_rule",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpsertAlertRule"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertRule"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid rule definition."
+          }
+        },
+        "summary": "`POST /alerts`: creates a new alerting rule.",
+        "tags": [
+          "alerts"
+        ]
+      }
+    },
+    "/api/v1/alerts/events": {
+      "get": {
+        "operationId": "list_alert_events",
+        "parameters": [
+          {
+            "description": "Maximum number of recent events to return (default 50).",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertEventList"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`GET /alerts/events`: lists recent triggered alert events.",
+        "tags": [
+          "alerts"
+        ]
+      }
+    },
+    "/api/v1/alerts/{id}": {
+      "delete": {
+        "operationId": "delete_alert_rule",
+        "parameters": [
+          {
+            "description": "Alert rule id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Alert rule deleted."
+          },
+          "404": {
+            "description": "Alert rule not found."
+          }
+        },
+        "summary": "`DELETE /alerts/{id}`: deletes an alerting rule.",
+        "tags": [
+          "alerts"
+        ]
+      },
+      "put": {
+        "operationId": "update_alert_rule",
+        "parameters": [
+          {
+            "description": "Alert rule id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpsertAlertRule"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertRule"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid rule definition."
+          },
+          "404": {
+            "description": "Alert rule not found."
+          }
+        },
+        "summary": "`PUT /alerts/{id}`: replaces an existing alerting rule.",
+        "tags": [
+          "alerts"
+        ]
+      }
+    },
     "/api/v1/approvals": {
       "get": {
         "operationId": "list_approvals",
@@ -7901,6 +8303,10 @@
     {
       "description": "Production deploy and schedule approval workflow.",
       "name": "approvals"
+    },
+    {
+      "description": "Alerting rules on run duration, zero records, error rate, and failures.",
+      "name": "alerts"
     },
     {
       "description": "Node and task types this build can run.",
