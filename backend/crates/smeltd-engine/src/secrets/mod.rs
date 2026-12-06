@@ -15,12 +15,20 @@
 //!
 //! `<config dir>` is the per-user config folder (`~/.config` on Linux).
 
+pub mod aws;
+pub mod azure;
+pub mod backend;
+#[cfg(test)]
+mod backend_tests;
+pub mod gcp;
 mod store;
+pub mod vault;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+pub use backend::{BACKEND_ENV, SecretBackend};
 pub use store::{MasterKey, SecretStore};
 
 /// Prefix of process variables that hold secrets.
@@ -54,6 +62,9 @@ pub enum SecretError {
     /// The value is longer than the cipher allows.
     #[error("secret `{0}` is too long to encrypt")]
     TooLong(String),
+    /// An external secret backend could not be configured or queried.
+    #[error("external secret backend error: {0}")]
+    Backend(String),
 }
 
 /// Where the local store and its master key are.
@@ -119,11 +130,16 @@ impl StoreLocation {
     }
 }
 
-/// Every provider of one run, in lookup order.
+/// Every provider of one run, in lookup order:
+/// 1. `SMELTD_SECRET_<NAME>` environment variables,
+/// 2. optional external secret backend (`SMELTD_SECRET_BACKEND`: Vault, AWS, Azure, GCP),
+/// 3. local encrypted store (`secrets.json`).
 #[derive(Debug, Clone, Default)]
 pub struct Secrets {
     /// `SMELTD_SECRET_<NAME>` process variables, by `NAME`.
     env: BTreeMap<String, String>,
+    /// Optional external secret backend (Vault, AWS, Azure, GCP).
+    backend: Option<Arc<dyn SecretBackend>>,
     /// The local store, if one is used.
     store: Option<Arc<SecretStore>>,
 }
@@ -140,19 +156,35 @@ impl Secrets {
             .filter_map(|(k, v)| Some((k.strip_prefix(ENV_PREFIX)?.to_owned(), v)))
             .filter(|(k, _)| !k.is_empty())
             .collect();
-        Self { env, store }
+        Self {
+            env,
+            backend: None,
+            store,
+        }
     }
 
-    /// Providers for a run: `SMELTD_SECRET_*` among `vars`, then the store
-    /// at `at` (read only; a missing store is empty).
+    /// Providers for a run: `SMELTD_SECRET_*` among `vars`, any configured
+    /// external backend (`SMELTD_SECRET_BACKEND`), then the store at `at`
+    /// (read only; a missing store is empty).
     ///
     /// # Errors
-    /// The store or its key can't be read.
+    /// The external backend configuration is invalid, or the store/key can't be read.
     pub fn for_run(
         vars: impl IntoIterator<Item = (String, String)>,
         at: &StoreLocation,
     ) -> Result<Self, SecretError> {
-        Ok(Self::new(vars, Some(Arc::new(at.open(false)?))))
+        let all: Vec<(String, String)> = vars.into_iter().collect();
+        let lookup: BTreeMap<&str, &str> =
+            all.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        let backend = backend::from_vars(|k| lookup.get(k).map(|v| (*v).to_owned()))?;
+        Ok(Self::new(all, Some(Arc::new(at.open(false)?))).with_backend(backend))
+    }
+
+    /// Same providers with `backend` as the external secret backend.
+    #[must_use]
+    pub fn with_backend(mut self, backend: Option<Arc<dyn SecretBackend>>) -> Self {
+        self.backend = backend;
+        self
     }
 
     /// Same providers with `store` as the local store.
@@ -165,10 +197,16 @@ impl Secrets {
     /// The value of secret `name`, or `None` if no provider has it.
     ///
     /// # Errors
-    /// The store has it but can't decrypt it (see [`SecretStore::get`]).
+    /// The external backend fails or the store has it but can't decrypt it
+    /// (see [`SecretStore::get`]).
     pub fn get(&self, name: &str) -> Result<Option<String>, SecretError> {
         if let Some(v) = self.env.get(name) {
             return Ok(Some(v.clone()));
+        }
+        if let Some(b) = &self.backend
+            && let Some(v) = b.get(name)?
+        {
+            return Ok(Some(v));
         }
         match &self.store {
             Some(s) => s.get(name),

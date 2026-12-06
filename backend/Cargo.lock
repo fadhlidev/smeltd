@@ -8193,6 +8193,7 @@ dependencies = [
  "globset",
  "hashbrown 0.17.1",
  "hex",
+ "hmac 0.13.0",
  "insta",
  "itoa",
  "jsonschema",

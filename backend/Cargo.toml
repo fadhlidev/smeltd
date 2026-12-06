@@ -197,6 +197,8 @@ headers = "0.4.2"
 gix = { version = "0.90.0", default-features = false, features = ["status", "revision", "sha1"] }
 # Content hash behind file ETags; also a checksum of `add_a_checksum`.
 sha2 = "0.11.1"
+# HMAC-SHA256 for AWS Signature Version 4 (external secret backend).
+hmac = { version = "0.13.0", default-features = false }
 # Record checksums of `add_a_checksum` (RustCrypto hashes, plus the zlib
 # family checksums already pulled in by flate2).
 md-5 = { version = "0.11.0", default-features = false }
