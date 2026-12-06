@@ -30,6 +30,7 @@ pub mod metrics;
 pub mod names;
 pub mod notifications;
 pub mod openapi;
+pub mod otel;
 pub mod project;
 pub mod promotions;
 pub mod runs;
@@ -271,6 +272,10 @@ pub async fn serve(cfg: ServerConfig) -> smeltd_core::Result<()> {
         .with_limits(cfg.limits)
         .with_on_finish(notifier.hook())
         .with_worker_token(cfg.worker_token);
+    if let Some(otel) = otel::OtlpExporter::from_env() {
+        tracing::info!(?otel, "OpenTelemetry OTLP exporter enabled");
+        runs.on_finish(otel.hook());
+    }
     let runs = Arc::new(runs);
     let stop = tokio_util::sync::CancellationToken::new();
     let reaper = workers::spawn_reaper(Arc::clone(&runs), stop.clone());
