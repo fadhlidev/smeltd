@@ -36,7 +36,7 @@ pub mod extract_to_records;
 mod feed;
 mod field_value;
 pub(crate) mod file_read;
-mod file_write;
+pub(crate) mod file_write;
 pub mod filter_records;
 pub mod fixed_file_input;
 pub mod formula;

@@ -1,8 +1,18 @@
 //! Built-in workflow task types.
 
+mod bulk_load_snowflake;
+mod columns_exist;
 mod database;
+mod file_mgmt;
+mod file_transfer;
 mod files_exist;
+mod files_metrics;
+mod folder_empty;
+mod get_mails;
+mod http;
+mod javascript;
 mod mail;
+mod pgp;
 mod run_pipeline;
 mod run_workflow;
 mod set_variables;
@@ -11,25 +21,51 @@ mod simple_evaluation;
 mod sql;
 #[cfg(test)]
 pub(crate) mod testing;
+mod utility;
 mod wait_for;
+mod webservice_available;
 
 use schemars::JsonSchema;
 use serde::Deserialize;
 use smeltd_core::Diagnostic;
 
+pub use bulk_load_snowflake::{BulkLoadIntoSnowflake, BulkLoadIntoSnowflakeConfig};
+pub use columns_exist::{ColumnsExistInTable, ColumnsExistInTableConfig};
 pub use database::{
     CheckConnections, CheckConnectionsConfig, EvaluateRecordsNumber, EvaluateRecordsNumberConfig,
     TableExists, TableExistsConfig,
 };
+pub use file_mgmt::{
+    AddFilenamesToResult, AddFilenamesToResultConfig, CopyFiles, CopyFilesConfig, CreateFile,
+    CreateFileConfig, CreateFolder, CreateFolderConfig, DeleteFile, DeleteFileConfig, DeleteFiles,
+    DeleteFilesConfig, DeleteFolders, DeleteFoldersConfig, MoveFiles, MoveFilesConfig,
+    ProcessResultFilenames, ProcessResultFilenamesConfig, UnzipFile, UnzipFileConfig, WaitForFile,
+    WaitForFileConfig, WriteToFile, WriteToFileConfig, ZipFileTask, ZipFileTaskConfig,
+};
+pub use file_transfer::{
+    GetFileWithFtp, GetFileWithSftp, PutFileWithFtp, PutFileWithSftp, RemoteTransferConfig,
+};
 pub use files_exist::{FileExists, FileExistsConfig, FilesExist, FilesExistConfig};
+pub use files_metrics::{EvaluateFilesMetrics, EvaluateFilesMetricsConfig};
+pub use folder_empty::{CheckIfFolderIsEmpty, CheckIfFolderIsEmptyConfig};
+pub use get_mails::{GetMailsPop3Imap, GetMailsPop3ImapConfig};
+pub use http::{HttpTask, HttpTaskConfig};
+pub use javascript::{JavaScriptTask, JavaScriptTaskConfig};
 pub use mail::{Mail, MailConfig, Security, SmtpServer, send_mail};
+pub use pgp::{
+    DecryptFilesWithPgp, DecryptFilesWithPgpConfig, EncryptFilesWithPgp, EncryptFilesWithPgpConfig,
+};
 pub use run_pipeline::{RunPipeline, RunPipelineConfig};
 pub use run_workflow::{RunWorkflow, RunWorkflowConfig};
 pub use set_variables::{SetVariables, SetVariablesConfig, Variable};
 pub use shell::{Shell, ShellConfig};
 pub use simple_evaluation::{SimpleEvaluation, SimpleEvaluationConfig};
 pub use sql::{Sql, SqlConfig};
+pub use utility::{
+    PingHost, PingHostConfig, TruncateTables, TruncateTablesConfig, WaitForSql, WaitForSqlConfig,
+};
 pub use wait_for::{WaitFor, WaitForConfig};
+pub use webservice_available::{CheckWebserviceAvailability, CheckWebserviceAvailabilityConfig};
 
 use crate::registry::{Category, Registry, TaskSpec};
 use crate::workflow::{Task, TaskContext, TaskFuture, TaskResult};
@@ -203,12 +239,36 @@ impl TaskSpec for Abort {
 /// Adds every built-in task type to `r`.
 pub(crate) fn register(r: &mut Registry) {
     r.register_task::<Abort>()
+        .register_task::<AddFilenamesToResult>()
+        .register_task::<BulkLoadIntoSnowflake>()
         .register_task::<CheckConnections>()
+        .register_task::<CheckIfFolderIsEmpty>()
+        .register_task::<CheckWebserviceAvailability>()
+        .register_task::<ColumnsExistInTable>()
+        .register_task::<CopyFiles>()
+        .register_task::<CreateFile>()
+        .register_task::<CreateFolder>()
+        .register_task::<DecryptFilesWithPgp>()
+        .register_task::<DeleteFile>()
+        .register_task::<DeleteFiles>()
+        .register_task::<DeleteFolders>()
         .register_task::<Dummy>()
+        .register_task::<EncryptFilesWithPgp>()
+        .register_task::<EvaluateFilesMetrics>()
         .register_task::<EvaluateRecordsNumber>()
         .register_task::<FileExists>()
         .register_task::<FilesExist>()
+        .register_task::<GetFileWithFtp>()
+        .register_task::<GetFileWithSftp>()
+        .register_task::<GetMailsPop3Imap>()
+        .register_task::<HttpTask>()
+        .register_task::<JavaScriptTask>()
         .register_task::<Mail>()
+        .register_task::<MoveFiles>()
+        .register_task::<PingHost>()
+        .register_task::<ProcessResultFilenames>()
+        .register_task::<PutFileWithFtp>()
+        .register_task::<PutFileWithSftp>()
         .register_task::<RunPipeline>()
         .register_task::<RunWorkflow>()
         .register_task::<SetVariables>()
@@ -218,5 +278,11 @@ pub(crate) fn register(r: &mut Registry) {
         .register_task::<Start>()
         .register_task::<Success>()
         .register_task::<TableExists>()
-        .register_task::<WaitFor>();
+        .register_task::<TruncateTables>()
+        .register_task::<UnzipFile>()
+        .register_task::<WaitFor>()
+        .register_task::<WaitForFile>()
+        .register_task::<WaitForSql>()
+        .register_task::<WriteToFile>()
+        .register_task::<ZipFileTask>();
 }
