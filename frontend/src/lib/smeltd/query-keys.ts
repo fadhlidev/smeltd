@@ -46,4 +46,6 @@ export const smeltdKeys = {
   me: () => [...smeltdKeys.all, "me"] as const,
   /** Studio's runtime settings (`/api/config`). */
   config: () => [...smeltdKeys.all, "config"] as const,
+  /** Operations dashboard summary (`GET /ops/summary?days=N`). */
+  opsSummary: (days: number) => [...smeltdKeys.all, "ops", "summary", days] as const,
 };

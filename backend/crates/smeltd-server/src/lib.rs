@@ -32,6 +32,7 @@ pub mod metrics;
 pub mod names;
 pub mod notifications;
 pub mod openapi;
+pub mod ops;
 pub mod otel;
 pub mod project;
 pub mod promotions;
@@ -215,7 +216,8 @@ fn api(
         .merge(audit::routes(audit_log))
         .merge(tenants::routes(tenants))
         .merge(approvals::routes(approval_state))
-        .merge(alerts::routes(alert_store))
+        .merge(alerts::routes(Arc::clone(&alert_store)))
+        .merge(ops::routes(Arc::clone(&runs), alert_store))
         .merge(catalog::routes())
         .merge(definitions::routes())
         .merge(project::routes(Arc::clone(&project)))

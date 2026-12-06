@@ -12,10 +12,12 @@ vi.mock("@/features/shell", () => ({
 vi.mock("@/features/schedules", () => ({ SchedulesPage: () => <p>schedules</p> }));
 vi.mock("@/features/notifications", () => ({ NotificationsPage: () => <p>notifications</p> }));
 vi.mock("@/features/run-history", () => ({ RunsPage: () => <p>runs</p> }));
+vi.mock("@/features/ops", () => ({ OpsPage: () => <p>ops</p> }));
 vi.mock("@/features/explorer", () => ({ ProjectWorkspace: () => <p>workspace</p> }));
 
 import ConnectionsPage from "@/app/(studio)/connections/page";
 import NotificationsPage from "@/app/(studio)/notifications/page";
+import OpsRoutePage from "@/app/(studio)/ops/page";
 import ProjectsPage from "@/app/(studio)/projects/page";
 import RunsPage from "@/app/(studio)/runs/page";
 import SchedulesPage from "@/app/(studio)/schedules/page";
@@ -24,6 +26,7 @@ import SettingsPage from "@/app/(studio)/settings/page";
 describe("Studio area pages", () => {
   it.each([
     [RunsPage, "runs"],
+    [OpsRoutePage, "ops"],
     [SchedulesPage, "schedules"],
     [NotificationsPage, "notifications"],
     [ConnectionsPage, "/connections:No connections"],

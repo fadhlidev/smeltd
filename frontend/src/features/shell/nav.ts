@@ -1,4 +1,5 @@
 import {
+  Activity,
   Bell,
   CalendarClock,
   FolderKanban,
@@ -15,6 +16,7 @@ export type NavItem = { href: string; label: string; icon: LucideIcon };
 export const NAV_ITEMS: readonly NavItem[] = [
   { href: "/projects", label: "Projects", icon: FolderKanban },
   { href: "/runs", label: "Runs", icon: Play },
+  { href: "/ops", label: "Ops", icon: Activity },
   { href: "/schedules", label: "Schedules", icon: CalendarClock },
   { href: "/notifications", label: "Notifications", icon: Bell },
   { href: "/connections", label: "Connections", icon: Plug },

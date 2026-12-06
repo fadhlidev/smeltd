@@ -1080,6 +1080,54 @@
         ],
         "type": "object"
       },
+      "DailyTrendPoint": {
+        "description": "Per-day run count and duration rollup for trend charts.",
+        "properties": {
+          "avg_duration_ms": {
+            "description": "Mean duration in milliseconds for runs with recorded duration on this date.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "date": {
+            "description": "Calendar date in UTC (`YYYY-MM-DD`).",
+            "type": "string"
+          },
+          "failed": {
+            "description": "Failed or errored runs started on this date.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "p95_duration_ms": {
+            "description": "95th percentile duration in milliseconds for runs with recorded duration on this date.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "succeeded": {
+            "description": "Succeeded runs started on this date.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "total": {
+            "description": "Total runs started on this date.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "date",
+          "total",
+          "succeeded",
+          "failed",
+          "avg_duration_ms",
+          "p95_duration_ms"
+        ],
+        "type": "object"
+      },
       "DecisionRequest": {
         "additionalProperties": false,
         "description": "Request body of `POST /api/v1/approvals/{id}/approve` and `/reject`.",
@@ -2323,6 +2371,120 @@
         "required": [
           "name",
           "start_url"
+        ],
+        "type": "object"
+      },
+      "OpsSla": {
+        "description": "Top-level SLA and health KPIs for the selected lookback window.",
+        "properties": {
+          "active_runs": {
+            "description": "Currently active runs (queued, running, paused, or cancelling).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "alert_count": {
+            "description": "Number of alert events triggered within the lookback window.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "cancelled": {
+            "description": "Runs that completed with `cancelled`.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "failed": {
+            "description": "Runs that completed with `failed` or `error`.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "p50_duration_ms": {
+            "description": "Median (p50) run duration in milliseconds across finished runs with a duration.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "p95_duration_ms": {
+            "description": "95th percentile (p95) run duration in milliseconds across finished runs with a duration.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "succeeded": {
+            "description": "Runs that completed with `succeeded`.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "success_rate": {
+            "description": "Percentage of finished runs that succeeded (`0.0`–`100.0`; `100.0` when none finished).",
+            "format": "double",
+            "type": "number"
+          },
+          "total_runs": {
+            "description": "Total runs started within the window.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total_runs",
+          "succeeded",
+          "failed",
+          "cancelled",
+          "active_runs",
+          "success_rate",
+          "p50_duration_ms",
+          "p95_duration_ms",
+          "alert_count"
+        ],
+        "type": "object"
+      },
+      "OpsSummary": {
+        "description": "Full operations dashboard summary returned by `GET /api/v1/ops/summary`.",
+        "properties": {
+          "daily_trends": {
+            "description": "Daily trend buckets in chronological order (oldest to today UTC).",
+            "items": {
+              "$ref": "#/components/schemas/DailyTrendPoint"
+            },
+            "type": "array"
+          },
+          "days": {
+            "description": "Effective lookback window in days (clamped to `1..=90`).",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "recent_alerts": {
+            "description": "Most recent alert events (newest first, up to 20).",
+            "items": {
+              "$ref": "#/components/schemas/AlertEvent"
+            },
+            "type": "array"
+          },
+          "sla": {
+            "$ref": "#/components/schemas/OpsSla",
+            "description": "SLA KPIs across the window."
+          },
+          "top_failures": {
+            "description": "Definitions with the highest failure counts in the window.",
+            "items": {
+              "$ref": "#/components/schemas/TopFailure"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "days",
+          "sla",
+          "daily_trends",
+          "top_failures",
+          "recent_alerts"
         ],
         "type": "object"
       },
@@ -4294,6 +4456,61 @@
           "id",
           "name",
           "created"
+        ],
+        "type": "object"
+      },
+      "TopFailure": {
+        "description": "Aggregated failure metrics for a single pipeline or workflow definition.",
+        "properties": {
+          "error_rate": {
+            "description": "Failure rate percentage (`0.0`–`100.0`).",
+            "format": "double",
+            "type": "number"
+          },
+          "failures": {
+            "description": "Number of failed/errored runs within the window.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "kind": {
+            "description": "`\"pipeline\"` or `\"workflow\"`.",
+            "type": "string"
+          },
+          "last_error": {
+            "description": "Error message from the most recent failed run, if available.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_failed_at": {
+            "description": "Timestamp of the most recent failed run (RFC 3339 UTC).",
+            "type": "string"
+          },
+          "last_run_id": {
+            "description": "Run ID of the most recent failed run.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Definition name.",
+            "type": "string"
+          },
+          "total": {
+            "description": "Total runs of this definition within the window.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "failures",
+          "total",
+          "error_rate",
+          "last_failed_at",
+          "last_run_id"
         ],
         "type": "object"
       },
@@ -6912,6 +7129,40 @@
         ]
       }
     },
+    "/api/v1/ops/summary": {
+      "get": {
+        "operationId": "summary",
+        "parameters": [
+          {
+            "description": "Lookback window in days (1–90, default 7).",
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsSummary"
+                }
+              }
+            },
+            "description": "Operations dashboard summary"
+          }
+        },
+        "summary": "`GET /api/v1/ops/summary` — SLA KPIs, daily duration trends, top failing\ndefinitions, and recent alert events.",
+        "tags": [
+          "ops"
+        ]
+      }
+    },
     "/api/v1/preview": {
       "post": {
         "description": "# Errors\nThose of `POST /runs` before running (400/404/422/500), 422 when the\ndefinition is a workflow or the node or port doesn't exist.",
@@ -8307,6 +8558,10 @@
     {
       "description": "Alerting rules on run duration, zero records, error rate, and failures.",
       "name": "alerts"
+    },
+    {
+      "description": "Operations dashboard summary (SLA, trends, top failures, alerts).",
+      "name": "ops"
     },
     {
       "description": "Node and task types this build can run.",

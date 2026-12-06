@@ -913,6 +913,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ops/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * `GET /api/v1/ops/summary` — SLA KPIs, daily duration trends, top failing
+         *     definitions, and recent alert events.
+         */
+        get: operations["summary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/preview": {
         parameters: {
             query?: never;
@@ -1917,6 +1937,36 @@ export interface components {
             /** @description Unique tenant ID (`[a-z0-9][a-z0-9_-]*`). */
             id: string;
         };
+        /** @description Per-day run count and duration rollup for trend charts. */
+        DailyTrendPoint: {
+            /**
+             * Format: int64
+             * @description Mean duration in milliseconds for runs with recorded duration on this date.
+             */
+            avg_duration_ms: number;
+            /** @description Calendar date in UTC (`YYYY-MM-DD`). */
+            date: string;
+            /**
+             * Format: int64
+             * @description Failed or errored runs started on this date.
+             */
+            failed: number;
+            /**
+             * Format: int64
+             * @description 95th percentile duration in milliseconds for runs with recorded duration on this date.
+             */
+            p95_duration_ms: number;
+            /**
+             * Format: int64
+             * @description Succeeded runs started on this date.
+             */
+            succeeded: number;
+            /**
+             * Format: int64
+             * @description Total runs started on this date.
+             */
+            total: number;
+        };
         /** @description Request body of `POST /api/v1/approvals/{id}/approve` and `/reject`. */
         DecisionRequest: {
             /** @description Optional reviewer note explaining the decision. */
@@ -2373,6 +2423,70 @@ export interface components {
             name: string;
             /** @description Relative URL that begins the OIDC authorization redirect. */
             start_url: string;
+        };
+        /** @description Top-level SLA and health KPIs for the selected lookback window. */
+        OpsSla: {
+            /**
+             * Format: int64
+             * @description Currently active runs (queued, running, paused, or cancelling).
+             */
+            active_runs: number;
+            /**
+             * Format: int64
+             * @description Number of alert events triggered within the lookback window.
+             */
+            alert_count: number;
+            /**
+             * Format: int64
+             * @description Runs that completed with `cancelled`.
+             */
+            cancelled: number;
+            /**
+             * Format: int64
+             * @description Runs that completed with `failed` or `error`.
+             */
+            failed: number;
+            /**
+             * Format: int64
+             * @description Median (p50) run duration in milliseconds across finished runs with a duration.
+             */
+            p50_duration_ms: number;
+            /**
+             * Format: int64
+             * @description 95th percentile (p95) run duration in milliseconds across finished runs with a duration.
+             */
+            p95_duration_ms: number;
+            /**
+             * Format: int64
+             * @description Runs that completed with `succeeded`.
+             */
+            succeeded: number;
+            /**
+             * Format: double
+             * @description Percentage of finished runs that succeeded (`0.0`–`100.0`; `100.0` when none finished).
+             */
+            success_rate: number;
+            /**
+             * Format: int64
+             * @description Total runs started within the window.
+             */
+            total_runs: number;
+        };
+        /** @description Full operations dashboard summary returned by `GET /api/v1/ops/summary`. */
+        OpsSummary: {
+            /** @description Daily trend buckets in chronological order (oldest to today UTC). */
+            daily_trends: components["schemas"]["DailyTrendPoint"][];
+            /**
+             * Format: int32
+             * @description Effective lookback window in days (clamped to `1..=90`).
+             */
+            days: number;
+            /** @description Most recent alert events (newest first, up to 20). */
+            recent_alerts: components["schemas"]["AlertEvent"][];
+            /** @description SLA KPIs across the window. */
+            sla: components["schemas"]["OpsSla"];
+            /** @description Definitions with the highest failure counts in the window. */
+            top_failures: components["schemas"]["TopFailure"][];
         };
         /**
          * @description What a due fire does while the schedule's previous run still goes.
@@ -3184,6 +3298,34 @@ export interface components {
             id: string;
             /** @description What it is for. */
             name: string;
+        };
+        /** @description Aggregated failure metrics for a single pipeline or workflow definition. */
+        TopFailure: {
+            /**
+             * Format: double
+             * @description Failure rate percentage (`0.0`–`100.0`).
+             */
+            error_rate: number;
+            /**
+             * Format: int64
+             * @description Number of failed/errored runs within the window.
+             */
+            failures: number;
+            /** @description `"pipeline"` or `"workflow"`. */
+            kind: string;
+            /** @description Error message from the most recent failed run, if available. */
+            last_error?: string | null;
+            /** @description Timestamp of the most recent failed run (RFC 3339 UTC). */
+            last_failed_at: string;
+            /** @description Run ID of the most recent failed run. */
+            last_run_id: string;
+            /** @description Definition name. */
+            name: string;
+            /**
+             * Format: int64
+             * @description Total runs of this definition within the window.
+             */
+            total: number;
         };
         /** @description Input payload for creating or updating an [`AlertRule`]. */
         UpsertAlertRule: {
@@ -4974,6 +5116,29 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    summary: {
+        parameters: {
+            query?: {
+                /** @description Lookback window in days (1–90, default 7). */
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Operations dashboard summary */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsSummary"];
+                };
             };
         };
     };
