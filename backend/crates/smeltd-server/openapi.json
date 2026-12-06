@@ -655,6 +655,38 @@
         ],
         "type": "object"
       },
+      "CreateReleaseRequest": {
+        "additionalProperties": false,
+        "description": "Request body of `POST /api/v1/releases`.",
+        "properties": {
+          "env_overrides": {
+            "additionalProperties": {
+              "additionalProperties": {},
+              "propertyNames": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "description": "Optional per-stage environment variable overrides.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "notes": {
+            "description": "Optional release notes.",
+            "type": "string"
+          },
+          "version": {
+            "description": "Release version label (e.g. `\"1.0.0\"`).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "type": "object"
+      },
       "CreateTenant": {
         "additionalProperties": false,
         "description": "Request body of `POST /tenants`.",
@@ -2121,6 +2153,83 @@
         ],
         "type": "object"
       },
+      "PromoteRequest": {
+        "additionalProperties": false,
+        "description": "Request body of `POST /api/v1/promotions`.",
+        "properties": {
+          "env_overrides": {
+            "additionalProperties": {},
+            "description": "Additional environment overrides merged into `env/<to_stage>.yaml`.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "from_stage": {
+            "$ref": "#/components/schemas/Stage",
+            "description": "Source stage (`dev` or `staging`)."
+          },
+          "to_stage": {
+            "$ref": "#/components/schemas/Stage",
+            "description": "Target stage (`staging` or `prod`)."
+          },
+          "version": {
+            "description": "Release version to promote.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "from_stage",
+          "to_stage"
+        ],
+        "type": "object"
+      },
+      "PromotionEvent": {
+        "description": "One completed stage promotion event.",
+        "properties": {
+          "env_applied": {
+            "description": "Environment file updated (e.g. `\"staging\"` or `\"prod\"`), if overrides existed.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "from_stage": {
+            "$ref": "#/components/schemas/Stage",
+            "description": "Source stage."
+          },
+          "id": {
+            "description": "Unique event ID (UUIDv7).",
+            "type": "string"
+          },
+          "promoted_at": {
+            "description": "UTC promotion timestamp (RFC 3339).",
+            "type": "string"
+          },
+          "promoted_by": {
+            "description": "Actor who executed (or approved) the promotion.",
+            "type": "string"
+          },
+          "to_stage": {
+            "$ref": "#/components/schemas/Stage",
+            "description": "Target stage."
+          },
+          "version": {
+            "description": "Promoted release version.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "from_stage",
+          "to_stage",
+          "promoted_by",
+          "promoted_at"
+        ],
+        "type": "object"
+      },
       "RbacPolicy": {
         "description": "Full RBAC policy document (stored as YAML and served by `/api/v1/auth/policies`).",
         "properties": {
@@ -2198,6 +2307,95 @@
         },
         "required": [
           "cancel"
+        ],
+        "type": "object"
+      },
+      "ReleaseOverview": {
+        "description": "Overview returned by `GET /api/v1/releases`.",
+        "properties": {
+          "history": {
+            "description": "Completed promotion history ordered newest first.",
+            "items": {
+              "$ref": "#/components/schemas/PromotionEvent"
+            },
+            "type": "array"
+          },
+          "releases": {
+            "description": "All cut releases sorted newest first.",
+            "items": {
+              "$ref": "#/components/schemas/ReleaseRecord"
+            },
+            "type": "array"
+          },
+          "stages": {
+            "$ref": "#/components/schemas/StageState",
+            "description": "Active version per stage."
+          }
+        },
+        "required": [
+          "stages",
+          "releases",
+          "history"
+        ],
+        "type": "object"
+      },
+      "ReleaseRecord": {
+        "description": "Immutable versioned release record stored under `.smeltd/releases/<version>/`.",
+        "properties": {
+          "created_at": {
+            "description": "UTC creation timestamp (RFC 3339).",
+            "type": "string"
+          },
+          "created_by": {
+            "description": "Actor who cut the release.",
+            "type": "string"
+          },
+          "env_overrides": {
+            "additionalProperties": {
+              "additionalProperties": {},
+              "propertyNames": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "description": "Per-stage environment variable overrides embedded in this release.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "file_count": {
+            "description": "Number of project files in the bundle.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "notes": {
+            "description": "Optional release notes.",
+            "type": "string"
+          },
+          "sha256": {
+            "description": "SHA-256 hex digest of the immutable `bundle.zip`.",
+            "type": "string"
+          },
+          "stages_promoted": {
+            "description": "Stages this version has reached.",
+            "items": {
+              "$ref": "#/components/schemas/Stage"
+            },
+            "type": "array"
+          },
+          "version": {
+            "description": "Release version label (e.g. `\"1.0.0\"`).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "created_at",
+          "created_by",
+          "sha256",
+          "file_count",
+          "stages_promoted"
         ],
         "type": "object"
       },
@@ -2880,6 +3078,42 @@
         "required": [
           "host"
         ],
+        "type": "object"
+      },
+      "Stage": {
+        "description": "Deployment lifecycle stage.",
+        "enum": [
+          "dev",
+          "staging",
+          "prod"
+        ],
+        "type": "string"
+      },
+      "StageState": {
+        "description": "Active version currently deployed to each stage.",
+        "properties": {
+          "dev": {
+            "description": "Active version in `dev`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "prod": {
+            "description": "Active version in `prod`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "staging": {
+            "description": "Active version in `staging`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
         "type": "object"
       },
       "Started": {
@@ -5854,6 +6088,96 @@
         ]
       }
     },
+    "/api/v1/promotions": {
+      "post": {
+        "operationId": "promote_release",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromoteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromotionEvent"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid stage transition or prerequisite stage not reached."
+          },
+          "404": {
+            "description": "Release version not found."
+          }
+        },
+        "summary": "`POST /promotions`: promotes a release `dev -> staging` or `staging -> prod`.",
+        "tags": [
+          "promotions"
+        ]
+      }
+    },
+    "/api/v1/releases": {
+      "get": {
+        "operationId": "list_releases",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseOverview"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`GET /releases`: lists releases, active versions per stage, and promotion history.",
+        "tags": [
+          "promotions"
+        ]
+      },
+      "post": {
+        "operationId": "create_release",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateReleaseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseRecord"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid version label."
+          },
+          "409": {
+            "description": "Release version already exists."
+          }
+        },
+        "summary": "`POST /releases`: cuts a new immutable versioned release bundle in `dev`.",
+        "tags": [
+          "promotions"
+        ]
+      }
+    },
     "/api/v1/restore/{path}": {
       "post": {
         "operationId": "restore_file",
@@ -7041,6 +7365,10 @@
     {
       "description": "Versioned project bundle export and import.",
       "name": "bundles"
+    },
+    {
+      "description": "Versioned releases and dev -> staging -> prod promotion.",
+      "name": "promotions"
     },
     {
       "description": "Node and task types this build can run.",

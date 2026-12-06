@@ -30,6 +30,7 @@ pub mod names;
 pub mod notifications;
 pub mod openapi;
 pub mod project;
+pub mod promotions;
 pub mod runs;
 pub mod schedules;
 pub mod secrets;
@@ -171,6 +172,9 @@ fn api(
         .merge(definitions::routes())
         .merge(project::routes(Arc::clone(&project)))
         .merge(bundles::routes(Arc::clone(&project)))
+        .merge(promotions::routes(Arc::new(
+            promotions::PromotionStore::new(&project.dir),
+        )))
         .merge(files::routes(Arc::clone(&files)))
         .merge(git::routes(git))
         .merge(environments::routes(Arc::clone(&files)))

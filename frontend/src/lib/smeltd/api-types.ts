@@ -829,6 +829,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/promotions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** `POST /promotions`: promotes a release `dev -> staging` or `staging -> prod`. */
+        post: operations["promote_release"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/releases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** `GET /releases`: lists releases, active versions per stage, and promotion history. */
+        get: operations["list_releases"];
+        put?: never;
+        /** `POST /releases`: cuts a new immutable versioned release bundle in `dev`. */
+        post: operations["create_release"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/restore/{path}": {
         parameters: {
             query?: never;
@@ -1579,6 +1614,19 @@ export interface components {
             /** @description Its version, when it answered. */
             version?: string | null;
         };
+        /** @description Request body of `POST /api/v1/releases`. */
+        CreateReleaseRequest: {
+            /** @description Optional per-stage environment variable overrides. */
+            env_overrides?: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            };
+            /** @description Optional release notes. */
+            notes?: string;
+            /** @description Release version label (e.g. `"1.0.0"`). */
+            version: string;
+        };
         /** @description Request body of `POST /tenants`. */
         CreateTenant: {
             /** @description Optional human-readable workspace display name. */
@@ -2110,6 +2158,36 @@ export interface components {
             /** @description Project name: `name` in `smeltd.yaml`, else the folder name. */
             name: string;
         };
+        /** @description Request body of `POST /api/v1/promotions`. */
+        PromoteRequest: {
+            /** @description Additional environment overrides merged into `env/<to_stage>.yaml`. */
+            env_overrides?: {
+                [key: string]: unknown;
+            };
+            /** @description Source stage (`dev` or `staging`). */
+            from_stage: components["schemas"]["Stage"];
+            /** @description Target stage (`staging` or `prod`). */
+            to_stage: components["schemas"]["Stage"];
+            /** @description Release version to promote. */
+            version: string;
+        };
+        /** @description One completed stage promotion event. */
+        PromotionEvent: {
+            /** @description Environment file updated (e.g. `"staging"` or `"prod"`), if overrides existed. */
+            env_applied?: string | null;
+            /** @description Source stage. */
+            from_stage: components["schemas"]["Stage"];
+            /** @description Unique event ID (UUIDv7). */
+            id: string;
+            /** @description UTC promotion timestamp (RFC 3339). */
+            promoted_at: string;
+            /** @description Actor who executed (or approved) the promotion. */
+            promoted_by: string;
+            /** @description Target stage. */
+            to_stage: components["schemas"]["Stage"];
+            /** @description Promoted release version. */
+            version: string;
+        };
         /** @description Full RBAC policy document (stored as YAML and served by `/api/v1/auth/policies`). */
         RbacPolicy: {
             /** @description Ordered list of allow/deny rules. */
@@ -2146,6 +2224,38 @@ export interface components {
         Relayed: {
             /** @description The run was cancelled and should stop. */
             cancel: boolean;
+        };
+        /** @description Overview returned by `GET /api/v1/releases`. */
+        ReleaseOverview: {
+            /** @description Completed promotion history ordered newest first. */
+            history: components["schemas"]["PromotionEvent"][];
+            /** @description All cut releases sorted newest first. */
+            releases: components["schemas"]["ReleaseRecord"][];
+            /** @description Active version per stage. */
+            stages: components["schemas"]["StageState"];
+        };
+        /** @description Immutable versioned release record stored under `.smeltd/releases/<version>/`. */
+        ReleaseRecord: {
+            /** @description UTC creation timestamp (RFC 3339). */
+            created_at: string;
+            /** @description Actor who cut the release. */
+            created_by: string;
+            /** @description Per-stage environment variable overrides embedded in this release. */
+            env_overrides?: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            };
+            /** @description Number of project files in the bundle. */
+            file_count: number;
+            /** @description Optional release notes. */
+            notes?: string;
+            /** @description SHA-256 hex digest of the immutable `bundle.zip`. */
+            sha256: string;
+            /** @description Stages this version has reached. */
+            stages_promoted: components["schemas"]["Stage"][];
+            /** @description Release version label (e.g. `"1.0.0"`). */
+            version: string;
         };
         /**
          * @description Optional glob scopes restricting where a rule applies. An empty list means
@@ -2448,6 +2558,20 @@ export interface components {
             timeout?: string | null;
             /** @description Login name; no login without it. */
             user?: string | null;
+        };
+        /**
+         * @description Deployment lifecycle stage.
+         * @enum {string}
+         */
+        Stage: "dev" | "staging" | "prod";
+        /** @description Active version currently deployed to each stage. */
+        StageState: {
+            /** @description Active version in `dev`. */
+            dev?: string | null;
+            /** @description Active version in `prod`. */
+            prod?: string | null;
+            /** @description Active version in `staging`. */
+            staging?: string | null;
         };
         /** @description Short JSON form of a run, the answer to `POST /runs`. */
         Started: {
@@ -4265,6 +4389,99 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Project"];
                 };
+            };
+        };
+    };
+    promote_release: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PromoteRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromotionEvent"];
+                };
+            };
+            /** @description Invalid stage transition or prerequisite stage not reached. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Release version not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    list_releases: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReleaseOverview"];
+                };
+            };
+        };
+    };
+    create_release: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateReleaseRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReleaseRecord"];
+                };
+            };
+            /** @description Invalid version label. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Release version already exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
