@@ -11,6 +11,7 @@ pub mod append_streams;
 pub mod blocking;
 pub mod calculator;
 pub mod call_db_procedure;
+pub mod cdc;
 pub mod clone_record;
 pub mod combination_lookup_update;
 pub mod concat_fields;
@@ -175,6 +176,8 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<mqtt::MqttConsumer>()
         .register_node::<mqtt::MqttProducer>()
         .register_node::<mysql_bulk_loader::MysqlBulkLoader>()
+        .register_node::<cdc::MysqlCdc>()
+        .register_node::<cdc::PostgresCdc>()
         .register_node::<null_if::NullIf>()
         .register_node::<number_range::NumberRange>()
         .register_node::<parquet_input::ParquetInput>()

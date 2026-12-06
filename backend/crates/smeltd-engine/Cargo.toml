@@ -76,6 +76,7 @@ clickhouse-ext-arrow.workspace = true
 reqwest.workspace = true
 rskafka.workspace = true
 rumqttc.workspace = true
+mysql_cdc.workspace = true
 jsonwebtoken.workspace = true
 rsa.workspace = true
 futures-util.workspace = true
