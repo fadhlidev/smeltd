@@ -1,0 +1,54 @@
+{{- if .Values.worker.enabled -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "smeltd.fullname" . }}-worker
+  labels:
+    {{- include "smeltd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: worker
+spec:
+  {{- if and (not .Values.worker.autoscaling.enabled) (not .Values.worker.keda.enabled) }}
+  replicas: {{ .Values.worker.replicas }}
+  {{- end }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "smeltd.name" . }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: worker
+  template:
+    metadata:
+      labels:
+        {{- include "smeltd.labels" . | nindent 8 }}
+        app.kubernetes.io/component: worker
+    spec:
+      serviceAccountName: {{ include "smeltd.serviceAccountName" . }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+      containers:
+        - name: worker
+          image: "{{ .Values.worker.image.repository }}:{{ .Values.worker.image.tag }}"
+          imagePullPolicy: {{ .Values.worker.image.pullPolicy }}
+          args:
+            - "serve"
+            - "--worker"
+            - "http://{{ include "smeltd.fullname" . }}-control-plane:{{ .Values.controlPlane.service.port }}"
+            - "--label"
+            - {{ .Values.worker.labels | quote }}
+          env:
+            - name: SMELTD_FLIGHT_ENDPOINT
+              value: "http://{{ include "smeltd.fullname" . }}-control-plane:{{ .Values.controlPlane.service.flightPort }}"
+            {{- if .Values.controlPlane.workerTokenSecret }}
+            - name: SMELTD_WORKER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.controlPlane.workerTokenSecret }}
+                  key: token
+            {{- end }}
+          resources:
+            {{- toYaml .Values.worker.resources | nindent 12 }}
+{{- end }}

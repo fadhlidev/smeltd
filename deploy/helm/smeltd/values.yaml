@@ -1,0 +1,100 @@
+# Default values for smeltd Helm chart.
+# All container images use fully-qualified OCI references.
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+controlPlane:
+  replicas: 2
+  image:
+    repository: docker.io/smeltd/smeltd
+    tag: "0.1.0"
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 8080
+    flightPort: 50051
+  pdb:
+    enabled: true
+    minAvailable: 1
+  # Set to a PostgreSQL DSN for multi-replica HA leader election.
+  clusterDbUrl: ""
+  workerTokenSecret: ""
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+    limits:
+      cpu: "2"
+      memory: 2Gi
+
+jobRunner:
+  # When true, grants RBAC to spawn ephemeral Kubernetes batch/v1 Jobs per run.
+  enabled: true
+  ttlSecondsAfterFinished: 300
+  activeDeadlineSeconds: 3600
+
+worker:
+  enabled: true
+  replicas: 2
+  labels: "default"
+  image:
+    repository: docker.io/smeltd/smeltd
+    tag: "0.1.0"
+    pullPolicy: IfNotPresent
+  resources:
+    requests:
+      cpu: 500m
+      memory: 512Mi
+    limits:
+      cpu: "4"
+      memory: 4Gi
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 20
+    targetCPUUtilizationPercentage: 70
+  keda:
+    # Optional KEDA ScaledObject scaling on Prometheus metric `smeltd_runs_queued`.
+    enabled: false
+    pollingInterval: 15
+    cooldownPeriod: 60
+    minReplicaCount: 1
+    maxReplicaCount: 30
+    prometheusServerAddress: "http://prometheus-server.monitoring.svc:9090"
+    queuedRunsThreshold: "2"
+
+studio:
+  enabled: true
+  replicas: 2
+  image:
+    repository: docker.io/smeltd/smeltd-studio
+    tag: "0.1.0"
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 3000
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts:
+    - host: studio.smeltd.local
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []

@@ -29,6 +29,7 @@ pub mod files;
 pub mod flight;
 pub mod git;
 pub mod import;
+pub mod k8s;
 pub mod lineage;
 pub mod metrics;
 pub mod names;

@@ -1,0 +1,13 @@
+apiVersion: v2
+name: smeltd
+description: Open-source high-performance ETL engine, HA control plane, autoscaling workers, and Smeltd Studio
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+keywords:
+  - etl
+  - data-pipeline
+  - rust
+  - arrow
+  - datafusion
+home: https://github.com/smeltd/smeltd

@@ -1,0 +1,80 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "smeltd.fullname" . }}-control-plane
+  labels:
+    {{- include "smeltd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: control-plane
+spec:
+  replicas: {{ .Values.controlPlane.replicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "smeltd.name" . }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: control-plane
+  template:
+    metadata:
+      labels:
+        {{- include "smeltd.labels" . | nindent 8 }}
+        app.kubernetes.io/component: control-plane
+    spec:
+      serviceAccountName: {{ include "smeltd.serviceAccountName" . }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+      containers:
+        - name: smeltd
+          image: "{{ .Values.controlPlane.image.repository }}:{{ .Values.controlPlane.image.tag }}"
+          imagePullPolicy: {{ .Values.controlPlane.image.pullPolicy }}
+          args: ["serve", "--host", "0.0.0.0", "--port", "{{ .Values.controlPlane.service.port }}"]
+          ports:
+            - name: http
+              containerPort: {{ .Values.controlPlane.service.port }}
+              protocol: TCP
+            - name: flight
+              containerPort: {{ .Values.controlPlane.service.flightPort }}
+              protocol: TCP
+          env:
+            - name: SMELTD_NODE_ID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: SMELTD_K8S_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: SMELTD_K8S_JOB_RUNNER
+              value: {{ .Values.jobRunner.enabled | quote }}
+            - name: SMELTD_K8S_JOB_IMAGE
+              value: "{{ .Values.controlPlane.image.repository }}:{{ .Values.controlPlane.image.tag }}"
+            - name: SMELTD_K8S_SERVICE_ACCOUNT
+              value: {{ include "smeltd.serviceAccountName" . | quote }}
+            {{- if .Values.controlPlane.clusterDbUrl }}
+            - name: SMELTD_CLUSTER_DB_URL
+              value: {{ .Values.controlPlane.clusterDbUrl | quote }}
+            {{- end }}
+            {{- if .Values.controlPlane.workerTokenSecret }}
+            - name: SMELTD_WORKER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.controlPlane.workerTokenSecret }}
+                  key: token
+            {{- end }}
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            {{- toYaml .Values.controlPlane.resources | nindent 12 }}

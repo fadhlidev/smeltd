@@ -1,0 +1,22 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "smeltd.fullname" . }}-control-plane
+  labels:
+    {{- include "smeltd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: control-plane
+spec:
+  type: {{ .Values.controlPlane.service.type }}
+  ports:
+    - port: {{ .Values.controlPlane.service.port }}
+      targetPort: http
+      protocol: TCP
+      name: http
+    - port: {{ .Values.controlPlane.service.flightPort }}
+      targetPort: flight
+      protocol: TCP
+      name: flight
+  selector:
+    app.kubernetes.io/name: {{ include "smeltd.name" . }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: control-plane

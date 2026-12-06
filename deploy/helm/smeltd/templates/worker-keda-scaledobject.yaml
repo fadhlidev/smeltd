@@ -1,0 +1,23 @@
+{{- if and .Values.worker.enabled .Values.worker.keda.enabled -}}
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ include "smeltd.fullname" . }}-worker
+  labels:
+    {{- include "smeltd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: worker
+spec:
+  scaleTargetRef:
+    name: {{ include "smeltd.fullname" . }}-worker
+  pollingInterval: {{ .Values.worker.keda.pollingInterval }}
+  cooldownPeriod: {{ .Values.worker.keda.cooldownPeriod }}
+  minReplicaCount: {{ .Values.worker.keda.minReplicaCount }}
+  maxReplicaCount: {{ .Values.worker.keda.maxReplicaCount }}
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: {{ .Values.worker.keda.prometheusServerAddress | quote }}
+        metricName: smeltd_runs_queued
+        query: sum(smeltd_runs_queued)
+        threshold: {{ .Values.worker.keda.queuedRunsThreshold | quote }}
+{{- end }}
