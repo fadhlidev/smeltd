@@ -630,6 +630,24 @@
         ],
         "type": "object"
       },
+      "CreateTenant": {
+        "additionalProperties": false,
+        "description": "Request body of `POST /tenants`.",
+        "properties": {
+          "display_name": {
+            "description": "Optional human-readable workspace display name.",
+            "type": "string"
+          },
+          "id": {
+            "description": "Unique tenant ID (`[a-z0-9][a-z0-9_-]*`).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
       "Detail": {
         "allOf": [
           {
@@ -3175,6 +3193,50 @@
         "required": [
           "connection",
           "tables"
+        ],
+        "type": "object"
+      },
+      "TenantInfo": {
+        "description": "Metadata persisted in `<tenants_dir>/<id>/.smeltd/tenant.yaml`.",
+        "properties": {
+          "created_at": {
+            "description": "UTC creation timestamp (RFC 3339).",
+            "type": "string"
+          },
+          "display_name": {
+            "description": "Human-readable workspace name.",
+            "type": "string"
+          },
+          "id": {
+            "description": "Unique tenant identifier (`[a-z0-9][a-z0-9_-]*`, max 64 chars).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "display_name",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "TenantList": {
+        "description": "Answer of `GET /tenants`.",
+        "properties": {
+          "enabled": {
+            "description": "Whether multi-tenant mode (`SMELTD_TENANTS_DIR`) is enabled.",
+            "type": "boolean"
+          },
+          "tenants": {
+            "description": "Provisioned tenant workspaces, sorted by ID.",
+            "items": {
+              "$ref": "#/components/schemas/TenantInfo"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "enabled",
+          "tenants"
         ],
         "type": "object"
       },
@@ -6310,6 +6372,123 @@
         ]
       }
     },
+    "/api/v1/tenants": {
+      "get": {
+        "operationId": "list_tenants",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantList"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`GET /tenants`: lists provisioned tenant workspaces.",
+        "tags": [
+          "tenants"
+        ]
+      },
+      "post": {
+        "operationId": "create_tenant",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTenant"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid tenant id."
+          },
+          "409": {
+            "description": "Tenant already exists or multi-tenant mode is disabled."
+          }
+        },
+        "summary": "`POST /tenants`: creates a new isolated tenant workspace.",
+        "tags": [
+          "tenants"
+        ]
+      }
+    },
+    "/api/v1/tenants/{id}": {
+      "delete": {
+        "operationId": "delete_tenant",
+        "parameters": [
+          {
+            "description": "Tenant workspace id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Tenant deleted."
+          },
+          "404": {
+            "description": "Tenant not found."
+          },
+          "409": {
+            "description": "Cannot delete default tenant."
+          }
+        },
+        "summary": "`DELETE /tenants/{id}`: deletes a tenant workspace (except `default`).",
+        "tags": [
+          "tenants"
+        ]
+      },
+      "get": {
+        "operationId": "get_tenant",
+        "parameters": [
+          {
+            "description": "Tenant workspace id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantInfo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Tenant not found."
+          }
+        },
+        "summary": "`GET /tenants/{id}`: fetches metadata for one tenant workspace.",
+        "tags": [
+          "tenants"
+        ]
+      }
+    },
     "/api/v1/validate": {
       "post": {
         "operationId": "validate",
@@ -6623,6 +6802,10 @@
     {
       "description": "Audit log of mutations and access denials.",
       "name": "audit"
+    },
+    {
+      "description": "Isolated multi-tenant workspaces.",
+      "name": "tenants"
     },
     {
       "description": "The project folder being served.",

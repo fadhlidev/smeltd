@@ -73,7 +73,12 @@ fn needs(method: &Method, path: &str) -> Option<Role> {
     if route.starts_with("/workers/") || (route == "/workers" && *method == Method::POST) {
         return None;
     }
-    if route == "/audit" || route.starts_with("/audit/") || route == "/auth/policies" {
+    if route == "/audit"
+        || route.starts_with("/audit/")
+        || route == "/auth/policies"
+        || route == "/tenants"
+        || route.starts_with("/tenants/")
+    {
         return Some(Role::Admin);
     }
     if read
@@ -118,6 +123,8 @@ fn classify_access<'a>(
         Permission::ViewAudit
     } else if route == "/auth/policies" {
         Permission::ManagePolicies
+    } else if route == "/tenants" || route.starts_with("/tenants/") {
+        Permission::Admin
     } else if route == "/secrets" && read {
         Permission::ViewSecret
     } else if route.starts_with("/secrets/") {

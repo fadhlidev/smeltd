@@ -35,6 +35,7 @@ pub mod secrets;
 pub mod shutdown;
 pub mod storages;
 pub mod system;
+pub mod tenants;
 pub mod workers;
 
 use std::net::SocketAddr;
@@ -98,6 +99,30 @@ pub fn router(
     auth: Arc<auth::Auth>,
     import: import::ImportLimits,
 ) -> Router {
+    router_with_tenants(
+        secrets,
+        project,
+        files,
+        git_bin,
+        runs,
+        auth,
+        import,
+        Arc::new(tenants::TenantManager::from_env()),
+    )
+}
+
+/// Like [`router`] with an explicit [`tenants::TenantManager`].
+#[allow(clippy::too_many_arguments)]
+pub fn router_with_tenants(
+    secrets: StoreLocation,
+    project: Arc<Project>,
+    files: Arc<files::Files>,
+    git_bin: PathBuf,
+    runs: Arc<runs::Runs>,
+    auth: Arc<auth::Auth>,
+    import: import::ImportLimits,
+    tenants: Arc<tenants::TenantManager>,
+) -> Router {
     let git = git::GitState {
         dir: project.dir.clone(),
         bin: git_bin,
@@ -108,8 +133,10 @@ pub fn router(
     let guard = axum::middleware::from_fn_with_state(Arc::clone(&auth), auth::guard);
     let audit_layer =
         axum::middleware::from_fn_with_state(Arc::clone(&audit_log), audit::middleware);
-    let (app, doc) =
-        api(secrets, project, files, git, runs, auth, import, audit_log).split_for_parts();
+    let (app, doc) = api(
+        secrets, project, files, git, runs, auth, import, audit_log, tenants,
+    )
+    .split_for_parts();
     Router::new()
         .merge(system::root_routes())
         .merge(ops)
@@ -132,11 +159,13 @@ fn api(
     auth: Arc<auth::Auth>,
     import: import::ImportLimits,
     audit_log: Arc<audit::AuditLog>,
+    tenants: Arc<tenants::TenantManager>,
 ) -> OpenApiRouter {
     let api = OpenApiRouter::new()
         .merge(system::api_routes())
         .merge(auth::routes(auth))
         .merge(audit::routes(audit_log))
+        .merge(tenants::routes(tenants))
         .merge(catalog::routes())
         .merge(definitions::routes())
         .merge(project::routes(Arc::clone(&project)))

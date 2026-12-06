@@ -1134,6 +1134,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** `GET /tenants`: lists provisioned tenant workspaces. */
+        get: operations["list_tenants"];
+        put?: never;
+        /** `POST /tenants`: creates a new isolated tenant workspace. */
+        post: operations["create_tenant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** `GET /tenants/{id}`: fetches metadata for one tenant workspace. */
+        get: operations["get_tenant"];
+        put?: never;
+        post?: never;
+        /** `DELETE /tenants/{id}`: deletes a tenant workspace (except `default`). */
+        delete: operations["delete_tenant"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/validate": {
         parameters: {
             query?: never;
@@ -1496,6 +1532,13 @@ export interface components {
             ok: boolean;
             /** @description Its version, when it answered. */
             version?: string | null;
+        };
+        /** @description Request body of `POST /tenants`. */
+        CreateTenant: {
+            /** @description Optional human-readable workspace display name. */
+            display_name?: string;
+            /** @description Unique tenant ID (`[a-z0-9][a-z0-9_-]*`). */
+            id: string;
         };
         /** @description A run with what every step did. */
         Detail: components["schemas"]["Summary"] & components["schemas"]["Asked"] & {
@@ -2522,6 +2565,22 @@ export interface components {
             connection: string;
             /** @description Tables and views, each with its columns. */
             tables: components["schemas"]["TableEntry"][];
+        };
+        /** @description Metadata persisted in `<tenants_dir>/<id>/.smeltd/tenant.yaml`. */
+        TenantInfo: {
+            /** @description UTC creation timestamp (RFC 3339). */
+            created_at: string;
+            /** @description Human-readable workspace name. */
+            display_name: string;
+            /** @description Unique tenant identifier (`[a-z0-9][a-z0-9_-]*`, max 64 chars). */
+            id: string;
+        };
+        /** @description Answer of `GET /tenants`. */
+        TenantList: {
+            /** @description Whether multi-tenant mode (`SMELTD_TENANTS_DIR`) is enabled. */
+            enabled: boolean;
+            /** @description Provisioned tenant workspaces, sorted by ID. */
+            tenants: components["schemas"]["TenantInfo"][];
         };
         /** @description Body of `POST /connections/test`: a saved connection or a draft. */
         TestBody: components["schemas"]["Values"] & {
@@ -4584,6 +4643,126 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["CatalogEntry"];
                 };
+            };
+        };
+    };
+    list_tenants: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantList"];
+                };
+            };
+        };
+    };
+    create_tenant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateTenant"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantInfo"];
+                };
+            };
+            /** @description Invalid tenant id. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Tenant already exists or multi-tenant mode is disabled. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_tenant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Tenant workspace id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantInfo"];
+                };
+            };
+            /** @description Tenant not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    delete_tenant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Tenant workspace id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Tenant deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Tenant not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Cannot delete default tenant. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
