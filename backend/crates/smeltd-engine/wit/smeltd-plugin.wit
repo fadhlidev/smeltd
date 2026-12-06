@@ -1,0 +1,26 @@
+package smeltd:plugin@0.1.0;
+
+/// Custom pipeline node interface implemented by WASM Component Model plugins
+/// written in Rust, Go (TinyGo), JavaScript (jco), or Python (componentize-py).
+interface node-plugin {
+  /// Transforms one JSON-encoded record using the node's JSON config.
+  /// Returns zero (filter), one (map), or many (flat-map) JSON records.
+  transform: func(record-json: string, config-json: string) -> result<list<string>, string>;
+}
+
+/// Custom workflow task interface implemented by WASM Component Model plugins.
+interface task-plugin {
+  /// Executes a workflow task using the task's JSON config and run context.
+  /// Returns an output JSON string on success or an error message on failure.
+  execute: func(config-json: string, context-json: string) -> result<string, string>;
+}
+
+/// World exported by a custom pipeline node plugin.
+world smeltd-node {
+  export node-plugin;
+}
+
+/// World exported by a custom workflow task plugin.
+world smeltd-task {
+  export task-plugin;
+}

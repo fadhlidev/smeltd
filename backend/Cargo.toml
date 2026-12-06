@@ -166,6 +166,8 @@ rskafka = { version = "0.6", default-features = false, features = ["compression-
 rumqttc = { version = "0.25", default-features = false }
 # Pure-Rust MySQL/MariaDB binlog CDC replication client (`mysql_cdc`).
 mysql_cdc = "0.2"
+# WebAssembly Component Model & core module runtime for sandboxed custom plugins (`wasm_node`, `wasm_task`).
+wasmtime = { version = "51", default-features = false, features = ["cranelift", "component-model", "wat", "runtime", "std"] }
 # Key-pair JWTs signing Snowflake SQL API requests and BigQuery service
 # account token exchanges (RS256), pure Rust crypto.
 jsonwebtoken = { version = "12.0.0", default-features = false, features = ["use_pem", "rust_crypto"] }

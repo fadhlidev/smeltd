@@ -18,6 +18,7 @@ pub mod dialect;
 pub mod nodes;
 pub mod observe;
 pub mod pipeline;
+pub mod plugins;
 pub mod preview;
 pub mod registry;
 pub mod report;

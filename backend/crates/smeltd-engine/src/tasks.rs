@@ -285,6 +285,7 @@ pub(crate) fn register(r: &mut Registry) {
         .register_task::<WaitFor>()
         .register_task::<WaitForFile>()
         .register_task::<WaitForSql>()
+        .register_task::<crate::plugins::WasmTask>()
         .register_task::<WriteToFile>()
         .register_task::<ZipFileTask>();
 }

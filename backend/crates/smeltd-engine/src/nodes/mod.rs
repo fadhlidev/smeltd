@@ -204,6 +204,7 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<executor::PipelineExecutor>()
         .register_node::<blocking::Blocking>()
         .register_node::<wait_for_nodes::WaitForNodes>()
+        .register_node::<crate::plugins::WasmNode>()
         .register_node::<identify_last_record_in_a_stream::IdentifyLastRecordInAStream>()
         .register_node::<detect_empty_stream::DetectEmptyStream>()
         .register_node::<executor::WorkflowExecutor>()
