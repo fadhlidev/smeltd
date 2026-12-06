@@ -16,6 +16,7 @@
 
 pub mod audit;
 pub mod auth;
+pub mod bundles;
 pub mod catalog;
 pub mod connections;
 pub mod definitions;
@@ -169,6 +170,7 @@ fn api(
         .merge(catalog::routes())
         .merge(definitions::routes())
         .merge(project::routes(Arc::clone(&project)))
+        .merge(bundles::routes(Arc::clone(&project)))
         .merge(files::routes(Arc::clone(&files)))
         .merge(git::routes(git))
         .merge(environments::routes(Arc::clone(&files)))

@@ -6,6 +6,7 @@
 //! pipelines, [`preview`] shows the records one node sends, [`report`] defines the run outcome types, [`script`] runs user scripts, [`vars`] gives
 //! `${...}` references their values, [`vfs`] reaches local and remote files, and this file holds the entry point.
 
+pub mod bundle;
 mod child;
 pub mod condition;
 pub mod connections;

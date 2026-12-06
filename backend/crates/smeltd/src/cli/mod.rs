@@ -50,6 +50,48 @@ pub struct Cli {
     pub command: Command,
 }
 
+/// `smeltd bundle` actions: export, inspect, and import versioned project bundles.
+#[derive(Debug, Subcommand)]
+pub enum BundleCommand {
+    /// Package a project folder into a verified ZIP bundle (excluding secrets).
+    Export {
+        /// Source project directory (defaults to current folder).
+        #[arg(default_value = ".")]
+        project: PathBuf,
+        /// Output `.zip` bundle file path.
+        #[arg(short, long, value_name = "FILE")]
+        output: PathBuf,
+        /// Bundle version label (default `0.1.0`).
+        #[arg(long, default_value = "0.1.0")]
+        version: String,
+    },
+    /// Verify checksums and print the manifest of a project bundle.
+    Inspect {
+        /// Bundle `.zip` file path.
+        bundle: PathBuf,
+        /// Print the manifest as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Verify and extract a project bundle into a target directory.
+    Import {
+        /// Bundle `.zip` file path.
+        bundle: PathBuf,
+        /// Target project directory.
+        #[arg(short, long, default_value = ".")]
+        target: PathBuf,
+        /// Optional environment stage whose overrides are applied into `env/<stage>.yaml`.
+        #[arg(long)]
+        env: Option<String>,
+        /// Overwrite existing files in the target directory.
+        #[arg(long)]
+        overwrite: bool,
+        /// Verify and show what would be imported without writing files.
+        #[arg(long)]
+        dry_run: bool,
+    },
+}
+
 /// `smeltd secret` actions. Values are read from stdin so they stay out of
 /// shell history and process lists.
 #[derive(Debug, Subcommand)]
@@ -493,6 +535,9 @@ pub enum Command {
         #[command(flatten)]
         users: UsersArgs,
     },
+    /// Export, inspect, or import versioned project bundles.
+    #[command(subcommand)]
+    Bundle(BundleCommand),
 }
 
 /// Splits a `--param` value at its first `=`.

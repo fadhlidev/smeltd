@@ -248,6 +248,31 @@
         ],
         "type": "object"
       },
+      "BundleEntryDto": {
+        "description": "File entry in [`ExportBundleResponse`].",
+        "properties": {
+          "path": {
+            "description": "Relative path inside the project.",
+            "type": "string"
+          },
+          "sha256": {
+            "description": "Lowercase hex SHA-256 digest.",
+            "type": "string"
+          },
+          "size": {
+            "description": "File size in bytes.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "path",
+          "size",
+          "sha256"
+        ],
+        "type": "object"
+      },
       "CatalogEntry": {
         "allOf": [
           {
@@ -903,6 +928,70 @@
         ],
         "type": "string"
       },
+      "ExportBundleRequest": {
+        "additionalProperties": false,
+        "description": "Request body of `POST /api/v1/bundles/export`.",
+        "properties": {
+          "env_overrides": {
+            "additionalProperties": {
+              "additionalProperties": {},
+              "propertyNames": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "description": "Optional per-stage environment overrides embedded in `manifest.json`.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "version": {
+            "description": "Bundle version label (defaults to `\"0.1.0\"`).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "ExportBundleResponse": {
+        "description": "Response body of `POST /api/v1/bundles/export`.",
+        "properties": {
+          "bundle_base64": {
+            "description": "Base64-encoded ZIP archive bytes.",
+            "type": "string"
+          },
+          "created_at": {
+            "description": "UTC creation timestamp (RFC 3339).",
+            "type": "string"
+          },
+          "entries": {
+            "description": "Packaged file entries with SHA-256 checksums.",
+            "items": {
+              "$ref": "#/components/schemas/BundleEntryDto"
+            },
+            "type": "array"
+          },
+          "project_name": {
+            "description": "Source project name.",
+            "type": "string"
+          },
+          "version": {
+            "description": "Bundle version label.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "project_name",
+          "created_at",
+          "entries",
+          "bundle_base64"
+        ],
+        "type": "object"
+      },
       "FieldsAnswer": {
         "description": "Answer of `POST /fields`. A node failing is still a 200 with `error`.",
         "properties": {
@@ -1078,6 +1167,81 @@
         "required": [
           "files",
           "report"
+        ],
+        "type": "object"
+      },
+      "ImportBundleRequest": {
+        "additionalProperties": false,
+        "description": "Request body of `POST /api/v1/bundles/import`.",
+        "properties": {
+          "bundle_base64": {
+            "description": "Base64-encoded ZIP archive bytes.",
+            "type": "string"
+          },
+          "dry_run": {
+            "description": "Verify and preview without writing files (default `false`).",
+            "type": "boolean"
+          },
+          "overwrite": {
+            "description": "Overwrite existing files (default `false`).",
+            "type": "boolean"
+          },
+          "target_env": {
+            "description": "Optional stage name whose overrides are applied into `env/<stage>.yaml`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "bundle_base64"
+        ],
+        "type": "object"
+      },
+      "ImportBundleResponse": {
+        "description": "Response body of `POST /api/v1/bundles/import`.",
+        "properties": {
+          "dry_run": {
+            "description": "Whether this was a dry run.",
+            "type": "boolean"
+          },
+          "env_applied": {
+            "description": "Environment name whose overrides were applied, if any.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "files_skipped": {
+            "description": "Relative paths skipped because they already exist.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "files_written": {
+            "description": "Relative paths written (or planned in `dry_run` mode).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "project_name": {
+            "description": "Source project name.",
+            "type": "string"
+          },
+          "version": {
+            "description": "Imported bundle version.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "project_name",
+          "files_written",
+          "files_skipped",
+          "dry_run"
         ],
         "type": "object"
       },
@@ -4140,6 +4304,69 @@
         ]
       }
     },
+    "/api/v1/bundles/export": {
+      "post": {
+        "operationId": "export_bundle",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExportBundleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportBundleResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`POST /bundles/export`: exports the served project as a verified ZIP bundle.",
+        "tags": [
+          "bundles"
+        ]
+      }
+    },
+    "/api/v1/bundles/import": {
+      "post": {
+        "operationId": "import_bundle",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportBundleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportBundleResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid base64, corrupt archive, or checksum mismatch."
+          }
+        },
+        "summary": "`POST /bundles/import`: verifies and imports a base64 ZIP bundle into the project.",
+        "tags": [
+          "bundles"
+        ]
+      }
+    },
     "/api/v1/connections": {
       "get": {
         "operationId": "list_connections",
@@ -6810,6 +7037,10 @@
     {
       "description": "The project folder being served.",
       "name": "project"
+    },
+    {
+      "description": "Versioned project bundle export and import.",
+      "name": "bundles"
     },
     {
       "description": "Node and task types this build can run.",

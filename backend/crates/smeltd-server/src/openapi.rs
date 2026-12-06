@@ -30,6 +30,7 @@ pub const UI_PATH: &str = "/api/docs";
         (name = "audit", description = "Audit log of mutations and access denials."),
         (name = "tenants", description = "Isolated multi-tenant workspaces."),
         (name = "project", description = "The project folder being served."),
+        (name = "bundles", description = "Versioned project bundle export and import."),
         (name = "catalog", description = "Node and task types this build can run."),
         (name = "definitions", description = "Checks on definitions without running them."),
         (name = "files", description = "Project files and their revisions."),

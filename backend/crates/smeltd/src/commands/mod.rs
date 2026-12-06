@@ -2,6 +2,7 @@
 //! `out` and problem reports to `err`, so tests can capture both instead of
 //! reading process stdout/stderr.
 
+mod bundle;
 mod files;
 #[cfg(feature = "import")]
 mod import;
@@ -77,6 +78,7 @@ pub async fn dispatch(
             crate::connection::run(cmd, &opts, out, err).await
         }
         Command::Secret(cmd) => secret::secret(cmd, store, input, out),
+        Command::Bundle(cmd) => bundle::run(cmd, out),
         Command::User(cmd) => users::user(cmd, input, out),
         Command::Token(cmd) => users::token(cmd, out),
         Command::Validate { paths } => validate::validate(&files::expand(&paths)?, out, err),

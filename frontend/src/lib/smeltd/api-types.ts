@@ -219,6 +219,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/bundles/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** `POST /bundles/export`: exports the served project as a verified ZIP bundle. */
+        post: operations["export_bundle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bundles/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** `POST /bundles/import`: verifies and imports a base64 ZIP bundle into the project. */
+        post: operations["import_bundle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/connections": {
         parameters: {
             query?: never;
@@ -1418,6 +1452,18 @@ export interface components {
             /** @description Local branches, sorted by name. */
             branches: components["schemas"]["Branch"][];
         };
+        /** @description File entry in [`ExportBundleResponse`]. */
+        BundleEntryDto: {
+            /** @description Relative path inside the project. */
+            path: string;
+            /** @description Lowercase hex SHA-256 digest. */
+            sha256: string;
+            /**
+             * Format: int64
+             * @description File size in bytes.
+             */
+            size: number;
+        };
         /**
          * @description One catalog entry: the registry's description of a type plus its
          *     one-line summary and category title.
@@ -1625,6 +1671,30 @@ export interface components {
          * @enum {string}
          */
         Event: "succeeded" | "failed" | "cancelled";
+        /** @description Request body of `POST /api/v1/bundles/export`. */
+        ExportBundleRequest: {
+            /** @description Optional per-stage environment overrides embedded in `manifest.json`. */
+            env_overrides?: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            };
+            /** @description Bundle version label (defaults to `"0.1.0"`). */
+            version?: string | null;
+        };
+        /** @description Response body of `POST /api/v1/bundles/export`. */
+        ExportBundleResponse: {
+            /** @description Base64-encoded ZIP archive bytes. */
+            bundle_base64: string;
+            /** @description UTC creation timestamp (RFC 3339). */
+            created_at: string;
+            /** @description Packaged file entries with SHA-256 checksums. */
+            entries: components["schemas"]["BundleEntryDto"][];
+            /** @description Source project name. */
+            project_name: string;
+            /** @description Bundle version label. */
+            version: string;
+        };
         /** @description Answer of `POST /fields`. A node failing is still a 200 with `error`. */
         FieldsAnswer: {
             error?: components["schemas"]["Diagnostic"] | null;
@@ -1684,6 +1754,32 @@ export interface components {
             files: components["schemas"]["WrittenFile"][];
             /** @description What happened, step by step. */
             report: components["schemas"]["ImportEntry"][];
+        };
+        /** @description Request body of `POST /api/v1/bundles/import`. */
+        ImportBundleRequest: {
+            /** @description Base64-encoded ZIP archive bytes. */
+            bundle_base64: string;
+            /** @description Verify and preview without writing files (default `false`). */
+            dry_run?: boolean;
+            /** @description Overwrite existing files (default `false`). */
+            overwrite?: boolean;
+            /** @description Optional stage name whose overrides are applied into `env/<stage>.yaml`. */
+            target_env?: string | null;
+        };
+        /** @description Response body of `POST /api/v1/bundles/import`. */
+        ImportBundleResponse: {
+            /** @description Whether this was a dry run. */
+            dry_run: boolean;
+            /** @description Environment name whose overrides were applied, if any. */
+            env_applied?: string | null;
+            /** @description Relative paths skipped because they already exist. */
+            files_skipped: string[];
+            /** @description Relative paths written (or planned in `dry_run` mode). */
+            files_written: string[];
+            /** @description Source project name. */
+            project_name: string;
+            /** @description Imported bundle version. */
+            version: string;
         };
         /**
          * @description What happened, as a stable code.
@@ -3082,6 +3178,59 @@ export interface operations {
         responses: {
             /** @description Removed. */
             204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    export_bundle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExportBundleRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportBundleResponse"];
+                };
+            };
+        };
+    };
+    import_bundle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportBundleRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportBundleResponse"];
+                };
+            };
+            /** @description Invalid base64, corrupt archive, or checksum mismatch. */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };

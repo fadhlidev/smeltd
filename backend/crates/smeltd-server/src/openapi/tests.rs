@@ -38,6 +38,8 @@ const ROUTES: &[&str] = &[
     "POST /api/v1/validate",
     "GET /api/v1/schema",
     "GET /api/v1/project",
+    "POST /api/v1/bundles/export",
+    "POST /api/v1/bundles/import",
     "GET /api/v1/files",
     "GET /api/v1/files/{path}",
     "PUT /api/v1/files/{path}",
