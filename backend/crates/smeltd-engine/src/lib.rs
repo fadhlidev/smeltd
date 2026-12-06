@@ -7,6 +7,7 @@
 //! `${...}` references their values, [`vfs`] reaches local and remote files, and this file holds the entry point.
 
 pub mod bundle;
+pub mod checkpoint;
 mod child;
 pub mod condition;
 pub mod connections;

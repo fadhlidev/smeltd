@@ -65,6 +65,7 @@ pub mod kafka_producer;
 mod keys;
 pub mod merge_join;
 pub mod merge_records_diff;
+pub mod mqtt;
 pub mod mysql_bulk_loader;
 pub mod null_if;
 pub mod number_range;
@@ -171,6 +172,8 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<group_by::MemoryGroupBy>()
         .register_node::<merge_join::MergeJoin>()
         .register_node::<merge_records_diff::MergeRecordsDiff>()
+        .register_node::<mqtt::MqttConsumer>()
+        .register_node::<mqtt::MqttProducer>()
         .register_node::<mysql_bulk_loader::MysqlBulkLoader>()
         .register_node::<null_if::NullIf>()
         .register_node::<number_range::NumberRange>()

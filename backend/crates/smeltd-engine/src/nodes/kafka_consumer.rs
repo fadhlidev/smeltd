@@ -10,8 +10,9 @@
 //!   max_records: 10000            # optional cap; stops at high watermark when omitted
 //! ```
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
+use std::time::Duration;
 
 use arrow_array::{ArrayRef, Int64Array, RecordBatch, StringArray, TimestampMicrosecondArray};
 use arrow_schema::{DataType, Field, Schema, TimeUnit};
@@ -23,6 +24,7 @@ use smeltd_core::{Diagnostic, KeyPath};
 use super::file_read::arrow_problem;
 use super::kafka::{self, KafkaSasl};
 use super::postgres::not_blank;
+use crate::checkpoint::CheckpointStore;
 use crate::pipeline::{Node, NodeFuture, NodeIo};
 use crate::registry::{Category, NodeSpec};
 use crate::types::TIMESTAMP_TZ;
@@ -92,6 +94,12 @@ pub struct KafkaConsumerConfig {
     /// Optional SASL credentials.
     #[serde(default)]
     pub sasl: Option<KafkaSasl>,
+    /// Keep polling indefinitely for new messages until cancelled or `max_records` is reached.
+    #[serde(default)]
+    pub continuous: bool,
+    /// Optional checkpoint key for persisting and resuming per-partition offsets across restarts.
+    #[serde(default)]
+    pub checkpoint_key: Option<String>,
 }
 
 /// Default `max_wait_ms`.
@@ -176,6 +184,10 @@ struct Checked {
     fields: [String; 6],
     /// Optional SASL auth.
     sasl: Option<KafkaSasl>,
+    /// Whether to poll continuously until cancelled.
+    continuous: bool,
+    /// Optional checkpoint key for durable offset resume.
+    checkpoint_key: Option<String>,
 }
 
 /// Validates `config`.
@@ -238,6 +250,8 @@ fn check(config: KafkaConsumerConfig) -> Result<Checked, Diagnostic> {
         max_bytes: config.max_bytes,
         fields: [f0, f1, f2, f3, f4, f5],
         sasl: config.sasl,
+        continuous: config.continuous,
+        checkpoint_key: config.checkpoint_key,
     })
 }
 
@@ -284,18 +298,29 @@ impl Node for Consumer {
                 ),
             ]));
 
-            let mut total = 0usize;
-            for partition in partitions {
-                if io.env.cancel.is_cancelled() {
-                    break;
-                }
-                if self.spec.max_records.is_some_and(|m| total >= m) {
-                    break;
-                }
+            let cp_store = CheckpointStore::from_run_context(&io.env.run);
+            let mut cp_state: BTreeMap<String, serde_json::Value> = match &self.spec.checkpoint_key
+            {
+                Some(key) => cp_store
+                    .load(key)
+                    .map_err(|e| {
+                        Diagnostic::error(format!("Could not load Kafka checkpoint \"{key}\"."))
+                            .with_detail(e.to_string())
+                    })?
+                    .map(|c| c.state)
+                    .unwrap_or_default(),
+                None => BTreeMap::new(),
+            };
+
+            let mut part_clients = Vec::with_capacity(partitions.len());
+            let mut next_offsets: BTreeMap<i32, i64> = BTreeMap::new();
+            let mut high_marks: BTreeMap<i32, i64> = BTreeMap::new();
+
+            for partition in &partitions {
                 let part = client
                     .partition_client(
                         self.spec.topic.clone(),
-                        partition,
+                        *partition,
                         UnknownTopicHandling::Error,
                     )
                     .await
@@ -311,31 +336,73 @@ impl Node for Consumer {
                     Diagnostic::error("Could not read Kafka latest offset.")
                         .with_detail(e.to_string())
                 })?;
-                let mut next_offset = match self.spec.start_offset {
-                    StartOffset::Earliest => {
-                        part.get_offset(OffsetAt::Earliest).await.map_err(|e| {
-                            Diagnostic::error("Could not read Kafka earliest offset.")
-                                .with_detail(e.to_string())
-                        })?
-                    }
-                    StartOffset::Latest => high,
-                    StartOffset::Offset(o) => o,
+                let saved = cp_state
+                    .get(&partition.to_string())
+                    .and_then(serde_json::Value::as_i64);
+                let start = match saved {
+                    Some(o) => o,
+                    None => match self.spec.start_offset {
+                        StartOffset::Earliest => {
+                            part.get_offset(OffsetAt::Earliest).await.map_err(|e| {
+                                Diagnostic::error("Could not read Kafka earliest offset.")
+                                    .with_detail(e.to_string())
+                            })?
+                        }
+                        StartOffset::Latest => high,
+                        StartOffset::Offset(o) => o,
+                    },
                 };
+                next_offsets.insert(*partition, start);
+                high_marks.insert(*partition, high);
+                part_clients.push((*partition, part));
+            }
 
-                while next_offset < high && !io.env.cancel.is_cancelled() {
-                    let (mut recs, _wm) = part
-                        .fetch_records(next_offset, 1..self.spec.max_bytes, self.spec.max_wait_ms)
-                        .await
-                        .map_err(|e| {
-                            Diagnostic::error(format!(
-                                "Could not fetch records from Kafka topic \"{}\".",
-                                self.spec.topic
-                            ))
-                            .with_detail(e.to_string())
-                        })?;
-                    if recs.is_empty() {
+            let mut total = 0usize;
+            loop {
+                if io.env.cancel.is_cancelled() {
+                    break;
+                }
+                if self.spec.max_records.is_some_and(|m| total >= m) {
+                    break;
+                }
+
+                let mut any_fetched = false;
+                let mut any_pending_batch = false;
+
+                for (partition, part) in &part_clients {
+                    if io.env.cancel.is_cancelled()
+                        || self.spec.max_records.is_some_and(|m| total >= m)
+                    {
                         break;
                     }
+                    let next_offset = next_offsets.get(partition).copied().unwrap_or(0);
+                    let high = high_marks.get(partition).copied().unwrap_or(0);
+                    if !self.spec.continuous && next_offset >= high {
+                        continue;
+                    }
+
+                    let fetch_fut = part.fetch_records(
+                        next_offset,
+                        1..self.spec.max_bytes,
+                        self.spec.max_wait_ms,
+                    );
+                    let fetched = tokio::select! {
+                        () = io.env.cancel.cancelled() => break,
+                        res = fetch_fut => res,
+                    };
+                    let (mut recs, _wm) = fetched.map_err(|e| {
+                        Diagnostic::error(format!(
+                            "Could not fetch records from Kafka topic \"{}\".",
+                            self.spec.topic
+                        ))
+                        .with_detail(e.to_string())
+                    })?;
+
+                    if recs.is_empty() {
+                        continue;
+                    }
+                    any_fetched = true;
+
                     if let Some(limit) = self.spec.max_records {
                         let remain = limit.saturating_sub(total);
                         if remain == 0 {
@@ -346,7 +413,12 @@ impl Node for Consumer {
                         }
                     }
                     if let Some(last) = recs.last() {
-                        next_offset = last.offset + 1;
+                        let advanced = last.offset + 1;
+                        next_offsets.insert(*partition, advanced);
+                        cp_state.insert(partition.to_string(), serde_json::json!(advanced));
+                        if !self.spec.continuous && advanced < high {
+                            any_pending_batch = true;
+                        }
                     }
                     total += recs.len();
 
@@ -369,7 +441,7 @@ impl Node for Consumer {
                         })
                         .collect();
                     let topics = vec![self.spec.topic.as_str(); recs.len()];
-                    let parts = vec![i64::from(partition); recs.len()];
+                    let parts = vec![i64::from(*partition); recs.len()];
                     let offsets: Vec<i64> = recs.iter().map(|r| r.offset).collect();
                     let timestamps: Vec<i64> = recs
                         .iter()
@@ -389,10 +461,26 @@ impl Node for Consumer {
                     let batch =
                         RecordBatch::try_new(schema.clone(), cols).map_err(arrow_problem)?;
                     if !io.output.send(batch).await {
+                        if let Some(key) = &self.spec.checkpoint_key {
+                            let _ = cp_store.save(key, cp_state.clone());
+                        }
                         return Ok(());
                     }
-                    if self.spec.max_records.is_some_and(|m| total >= m) {
-                        break;
+                    if let Some(key) = &self.spec.checkpoint_key {
+                        cp_store.save(key, cp_state.clone()).map_err(|e| {
+                            Diagnostic::error(format!("Could not save Kafka checkpoint \"{key}\"."))
+                                .with_detail(e.to_string())
+                        })?;
+                    }
+                }
+
+                if !self.spec.continuous && !any_pending_batch {
+                    break;
+                }
+                if self.spec.continuous && !any_fetched {
+                    tokio::select! {
+                        () = io.env.cancel.cancelled() => break,
+                        () = tokio::time::sleep(Duration::from_millis(50)) => {}
                     }
                 }
             }
