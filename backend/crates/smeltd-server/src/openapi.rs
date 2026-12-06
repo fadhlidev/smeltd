@@ -36,6 +36,7 @@ pub const UI_PATH: &str = "/api/docs";
         (name = "alerts", description = "Alerting rules on run duration, zero records, error rate, and failures."),
         (name = "ops", description = "Operations dashboard summary (SLA, trends, top failures, alerts)."),
         (name = "cluster", description = "Control-plane HA leadership, workers, and Arrow Flight transport."),
+        (name = "plugins", description = "WASM plugin registry, installation, versioning, and enable/disable management."),
         (name = "catalog", description = "Node and task types this build can run."),
         (name = "definitions", description = "Checks on definitions without running them."),
         (name = "files", description = "Project files and their revisions."),

@@ -674,6 +674,44 @@
         ],
         "description": "One catalog entry: the registry's description of a type plus its\none-line summary and category title."
       },
+      "CatalogPlugin": {
+        "description": "One entry in the plugin registry catalog (`GET /api/v1/plugins/catalog`).",
+        "properties": {
+          "description": {
+            "description": "Short summary.",
+            "type": "string"
+          },
+          "id": {
+            "description": "Unique plugin identifier.",
+            "type": "string"
+          },
+          "kind": {
+            "description": "`\"node\"` or `\"task\"`.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Display name.",
+            "type": "string"
+          },
+          "url": {
+            "description": "Download or documentation URL.",
+            "type": "string"
+          },
+          "version": {
+            "description": "Latest available version.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "version",
+          "kind",
+          "description",
+          "url"
+        ],
+        "type": "object"
+      },
       "Category": {
         "description": "Palette group of a node or task type.",
         "enum": [
@@ -1911,6 +1949,103 @@
           "content",
           "exists",
           "issues"
+        ],
+        "type": "object"
+      },
+      "InstallPluginRequest": {
+        "description": "Request body for `POST /api/v1/plugins/install`.",
+        "properties": {
+          "description": {
+            "description": "Optional one-line description.",
+            "type": "string"
+          },
+          "id": {
+            "description": "Unique lowercase plugin identifier (`[a-z0-9][a-z0-9-_]*`).",
+            "type": "string"
+          },
+          "kind": {
+            "description": "`\"node\"` or `\"task\"`.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Display name.",
+            "type": "string"
+          },
+          "sha256": {
+            "description": "Optional expected hex SHA-256 checksum; install fails on mismatch.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "version": {
+            "description": "Semantic version string (e.g. `1.0.0`).",
+            "type": "string"
+          },
+          "wasm_base64": {
+            "description": "Base64-encoded `.wasm` component/module (or WAT source) bytes.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "version",
+          "kind",
+          "wasm_base64"
+        ],
+        "type": "object"
+      },
+      "InstalledPlugin": {
+        "description": "One installed WASM plugin tracked in `.smeltd/plugins/registry.json`.",
+        "properties": {
+          "description": {
+            "description": "Short one-line description.",
+            "type": "string"
+          },
+          "enabled": {
+            "description": "Whether this plugin is enabled for execution.",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "Unique lowercase plugin identifier.",
+            "type": "string"
+          },
+          "installed_at": {
+            "description": "RFC 3339 UTC timestamp when installed or upgraded.",
+            "type": "string"
+          },
+          "kind": {
+            "description": "`\"node\"` or `\"task\"`.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Human-readable display name.",
+            "type": "string"
+          },
+          "sha256": {
+            "description": "Hex-encoded SHA-256 digest of the installed WASM binary.",
+            "type": "string"
+          },
+          "version": {
+            "description": "Semantic version string.",
+            "type": "string"
+          },
+          "wasm_file": {
+            "description": "Relative `.wasm` filename inside `.smeltd/plugins/`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "version",
+          "kind",
+          "description",
+          "wasm_file",
+          "sha256",
+          "enabled",
+          "installed_at"
         ],
         "type": "object"
       },
@@ -4475,6 +4610,19 @@
         },
         "required": [
           "next_runs"
+        ],
+        "type": "object"
+      },
+      "TogglePluginRequest": {
+        "description": "Request body for `PATCH /api/v1/plugins/{id}`.",
+        "properties": {
+          "enabled": {
+            "description": "Target enabled state.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
         ],
         "type": "object"
       },
@@ -7242,6 +7390,180 @@
         ]
       }
     },
+    "/api/v1/plugins": {
+      "get": {
+        "operationId": "list_plugins",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/InstalledPlugin"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Installed plugins"
+          }
+        },
+        "summary": "`GET /api/v1/plugins` — lists all installed WASM plugins.",
+        "tags": [
+          "plugins"
+        ]
+      }
+    },
+    "/api/v1/plugins/catalog": {
+      "get": {
+        "operationId": "plugin_catalog",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CatalogPlugin"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Available registry plugins"
+          }
+        },
+        "summary": "`GET /api/v1/plugins/catalog` — lists plugins available in the registry catalog.",
+        "tags": [
+          "plugins"
+        ]
+      }
+    },
+    "/api/v1/plugins/install": {
+      "post": {
+        "operationId": "install_plugin",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstallPluginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstalledPlugin"
+                }
+              }
+            },
+            "description": "Plugin installed"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid plugin manifest or WASM binary"
+          }
+        },
+        "summary": "`POST /api/v1/plugins/install` — validates and installs or upgrades a WASM plugin.",
+        "tags": [
+          "plugins"
+        ]
+      }
+    },
+    "/api/v1/plugins/{id}": {
+      "delete": {
+        "operationId": "uninstall_plugin",
+        "parameters": [
+          {
+            "description": "Plugin ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Plugin uninstalled"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Plugin not found"
+          }
+        },
+        "summary": "`DELETE /api/v1/plugins/{id}` — uninstalls a plugin and removes its binary.",
+        "tags": [
+          "plugins"
+        ]
+      },
+      "patch": {
+        "operationId": "toggle_plugin",
+        "parameters": [
+          {
+            "description": "Plugin ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TogglePluginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstalledPlugin"
+                }
+              }
+            },
+            "description": "Plugin updated"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Plugin not found"
+          }
+        },
+        "summary": "`PATCH /api/v1/plugins/{id}` — enables or disables an installed plugin.",
+        "tags": [
+          "plugins"
+        ]
+      }
+    },
     "/api/v1/preview": {
       "post": {
         "description": "# Errors\nThose of `POST /runs` before running (400/404/422/500), 422 when the\ndefinition is a workflow or the node or port doesn't exist.",
@@ -8645,6 +8967,10 @@
     {
       "description": "Control-plane HA leadership, workers, and Arrow Flight transport.",
       "name": "cluster"
+    },
+    {
+      "description": "WASM plugin registry, installation, versioning, and enable/disable management.",
+      "name": "plugins"
     },
     {
       "description": "Node and task types this build can run.",

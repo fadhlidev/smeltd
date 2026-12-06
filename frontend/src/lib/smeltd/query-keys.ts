@@ -48,4 +48,8 @@ export const smeltdKeys = {
   config: () => [...smeltdKeys.all, "config"] as const,
   /** Operations dashboard summary (`GET /ops/summary?days=N`). */
   opsSummary: (days: number) => [...smeltdKeys.all, "ops", "summary", days] as const,
+  /** Installed WASM plugins (`GET /plugins`). */
+  plugins: () => [...smeltdKeys.all, "plugins"] as const,
+  /** Registry catalog of available plugins (`GET /plugins/catalog`). */
+  pluginCatalog: () => [...smeltdKeys.all, "plugins", "catalog"] as const,
 };

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { NAV_ITEMS, isActive } from "@/features/shell";
 
 describe("NAV_ITEMS", () => {
-  it("lists the seven areas in sidebar order with unique links", () => {
+  it("lists the eight areas in sidebar order with unique links", () => {
     expect(NAV_ITEMS.map((item) => item.label)).toEqual([
       "Projects",
       "Runs",
@@ -11,6 +11,7 @@ describe("NAV_ITEMS", () => {
       "Schedules",
       "Notifications",
       "Connections",
+      "Plugins",
       "Settings",
     ]);
     expect(new Set(NAV_ITEMS.map((item) => item.href)).size).toBe(NAV_ITEMS.length);

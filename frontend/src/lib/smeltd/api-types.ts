@@ -953,6 +953,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/plugins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** `GET /api/v1/plugins` — lists all installed WASM plugins. */
+        get: operations["list_plugins"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/plugins/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** `GET /api/v1/plugins/catalog` — lists plugins available in the registry catalog. */
+        get: operations["plugin_catalog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/plugins/install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** `POST /api/v1/plugins/install` — validates and installs or upgrades a WASM plugin. */
+        post: operations["install_plugin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/plugins/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** `DELETE /api/v1/plugins/{id}` — uninstalls a plugin and removes its binary. */
+        delete: operations["uninstall_plugin"];
+        options?: never;
+        head?: never;
+        /** `PATCH /api/v1/plugins/{id}` — enables or disables an installed plugin. */
+        patch: operations["toggle_plugin"];
+        trace?: never;
+    };
     "/api/v1/preview": {
         parameters: {
             query?: never;
@@ -1832,6 +1901,21 @@ export interface components {
             /** @description First sentence of the description, for palette rows. */
             summary: string;
         };
+        /** @description One entry in the plugin registry catalog (`GET /api/v1/plugins/catalog`). */
+        CatalogPlugin: {
+            /** @description Short summary. */
+            description: string;
+            /** @description Unique plugin identifier. */
+            id: string;
+            /** @description `"node"` or `"task"`. */
+            kind: string;
+            /** @description Display name. */
+            name: string;
+            /** @description Download or documentation URL. */
+            url: string;
+            /** @description Latest available version. */
+            version: string;
+        };
         /**
          * @description Palette group of a node or task type.
          * @enum {string}
@@ -2262,6 +2346,44 @@ export interface components {
             path: string;
             /** @description Source file it came from, as uploaded. */
             source: string;
+        };
+        /** @description Request body for `POST /api/v1/plugins/install`. */
+        InstallPluginRequest: {
+            /** @description Optional one-line description. */
+            description?: string;
+            /** @description Unique lowercase plugin identifier (`[a-z0-9][a-z0-9-_]*`). */
+            id: string;
+            /** @description `"node"` or `"task"`. */
+            kind: string;
+            /** @description Display name. */
+            name: string;
+            /** @description Optional expected hex SHA-256 checksum; install fails on mismatch. */
+            sha256?: string | null;
+            /** @description Semantic version string (e.g. `1.0.0`). */
+            version: string;
+            /** @description Base64-encoded `.wasm` component/module (or WAT source) bytes. */
+            wasm_base64: string;
+        };
+        /** @description One installed WASM plugin tracked in `.smeltd/plugins/registry.json`. */
+        InstalledPlugin: {
+            /** @description Short one-line description. */
+            description: string;
+            /** @description Whether this plugin is enabled for execution. */
+            enabled: boolean;
+            /** @description Unique lowercase plugin identifier. */
+            id: string;
+            /** @description RFC 3339 UTC timestamp when installed or upgraded. */
+            installed_at: string;
+            /** @description `"node"` or `"task"`. */
+            kind: string;
+            /** @description Human-readable display name. */
+            name: string;
+            /** @description Hex-encoded SHA-256 digest of the installed WASM binary. */
+            sha256: string;
+            /** @description Semantic version string. */
+            version: string;
+            /** @description Relative `.wasm` filename inside `.smeltd/plugins/`. */
+            wasm_file: string;
         };
         /** @description A run handed to a worker. */
         Job: {
@@ -3326,6 +3448,11 @@ export interface components {
              *     empty for a disabled schedule.
              */
             next_runs: string[];
+        };
+        /** @description Request body for `PATCH /api/v1/plugins/{id}`. */
+        TogglePluginRequest: {
+            /** @description Target enabled state. */
+            enabled: boolean;
         };
         /** @description Answer of `GET /auth/tokens`. */
         TokenList: {
@@ -5200,6 +5327,145 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OpsSummary"];
+                };
+            };
+        };
+    };
+    list_plugins: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Installed plugins */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstalledPlugin"][];
+                };
+            };
+        };
+    };
+    plugin_catalog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Available registry plugins */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogPlugin"][];
+                };
+            };
+        };
+    };
+    install_plugin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InstallPluginRequest"];
+            };
+        };
+        responses: {
+            /** @description Plugin installed */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstalledPlugin"];
+                };
+            };
+            /** @description Invalid plugin manifest or WASM binary */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    uninstall_plugin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Plugin ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Plugin uninstalled */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Plugin not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    toggle_plugin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Plugin ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TogglePluginRequest"];
+            };
+        };
+        responses: {
+            /** @description Plugin updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstalledPlugin"];
+                };
+            };
+            /** @description Plugin not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };

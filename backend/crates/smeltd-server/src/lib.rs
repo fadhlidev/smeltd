@@ -37,6 +37,7 @@ pub mod notifications;
 pub mod openapi;
 pub mod ops;
 pub mod otel;
+pub mod plugins;
 pub mod project;
 pub mod promotions;
 pub mod runs;
@@ -220,6 +221,9 @@ fn api(
         .merge(tenants::routes(tenants))
         .merge(approvals::routes(approval_state))
         .merge(alerts::routes(Arc::clone(&alert_store)))
+        .merge(plugins::routes(Arc::new(
+            plugins::PluginStore::for_project(&project.dir),
+        )))
         .merge(ops::routes(Arc::clone(&runs), alert_store))
         .merge(cluster::routes(cluster::ClusterState {
             elector: Arc::new(cluster::LeaderElector::standalone(
