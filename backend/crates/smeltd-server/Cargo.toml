@@ -25,6 +25,8 @@ arrow-schema.workspace = true
 tonic.workspace = true
 sqlx.workspace = true
 futures-util.workspace = true
+opendal.workspace = true
+rskafka.workspace = true
 axum.workspace = true
 cap-std.workspace = true
 cap-tempfile.workspace = true
@@ -63,8 +65,6 @@ base64.workspace = true
 dirs.workspace = true
 
 [dev-dependencies]
-sqlx.workspace = true
-futures-util.workspace = true
 tokio-tungstenite.workspace = true
 http-body-util.workspace = true
 tower.workspace = true

@@ -2072,6 +2072,32 @@
         ],
         "type": "object"
       },
+      "KafkaTriggerConfig": {
+        "description": "Configuration for a Kafka message event trigger.",
+        "properties": {
+          "brokers": {
+            "description": "Bootstrap broker addresses (`host:port`).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "partition": {
+            "description": "Partition index to watch (default `0`).",
+            "format": "int32",
+            "type": "integer"
+          },
+          "topic": {
+            "description": "Kafka topic to watch.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "brokers",
+          "topic"
+        ],
+        "type": "object"
+      },
       "LastFire": {
         "description": "What a schedule last did.",
         "properties": {
@@ -3539,6 +3565,55 @@
         ],
         "type": "string"
       },
+      "S3TriggerConfig": {
+        "description": "Configuration for an S3 file-landing event trigger.",
+        "properties": {
+          "access_key_id": {
+            "description": "Optional access key ID.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "bucket": {
+            "description": "S3 bucket name.",
+            "type": "string"
+          },
+          "endpoint": {
+            "description": "Optional custom S3 endpoint URL (e.g. RustFS / MinIO).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "glob": {
+            "description": "Optional filename glob pattern (e.g. `\"*.csv\"`).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "prefix": {
+            "description": "Optional key prefix to watch.",
+            "type": "string"
+          },
+          "region": {
+            "description": "AWS region (default `\"us-east-1\"`).",
+            "type": "string"
+          },
+          "secret_access_key": {
+            "description": "Optional secret access key.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "bucket"
+        ],
+        "type": "object"
+      },
       "SaveConnection": {
         "additionalProperties": false,
         "description": "Body of `PUT /connections/{name}`.",
@@ -4717,6 +4792,111 @@
           "error_rate",
           "last_failed_at",
           "last_run_id"
+        ],
+        "type": "object"
+      },
+      "TriggerFired": {
+        "description": "Response body returned by `POST /api/v1/triggers/{id}` (`202 Accepted`).",
+        "properties": {
+          "run_id": {
+            "description": "ID of the started run.",
+            "type": "string"
+          },
+          "status": {
+            "description": "Initial run status (`\"queued\"` or `\"running\"`).",
+            "type": "string"
+          },
+          "trigger_id": {
+            "description": "ID of the trigger that fired.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trigger_id",
+          "run_id",
+          "status"
+        ],
+        "type": "object"
+      },
+      "TriggerKind": {
+        "description": "Kind of event that fires a [`TriggerRule`].",
+        "enum": [
+          "webhook",
+          "rest",
+          "s3_landing",
+          "kafka_message"
+        ],
+        "type": "string"
+      },
+      "TriggerRule": {
+        "description": "A configured trigger rule persisted in `.smeltd/triggers.json`.",
+        "properties": {
+          "default_params": {
+            "description": "Default parameters merged with incoming trigger payload parameters.",
+            "type": "object"
+          },
+          "definition_path": {
+            "description": "Project-relative pipeline or workflow path to execute.",
+            "type": "string"
+          },
+          "enabled": {
+            "description": "Whether this trigger is enabled (default `true`).",
+            "type": "boolean"
+          },
+          "env": {
+            "description": "Optional environment name (`env/<name>.yaml`).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Unique lowercase trigger ID used in `POST /api/v1/triggers/{id}`.",
+            "type": "string"
+          },
+          "kafka": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/KafkaTriggerConfig",
+                "description": "Kafka watcher settings when `kind == kafka_message`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/TriggerKind",
+            "description": "Trigger kind (`webhook`, `rest`, `s3_landing`, `kafka_message`)."
+          },
+          "name": {
+            "description": "Human-readable trigger name.",
+            "type": "string"
+          },
+          "s3": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/S3TriggerConfig",
+                "description": "S3 watcher settings when `kind == s3_landing`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "secret": {
+            "description": "Optional HMAC-SHA256 shared secret for webhook signature verification.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "definition_path"
         ],
         "type": "object"
       },
@@ -8622,6 +8802,164 @@
         ]
       }
     },
+    "/api/v1/triggers": {
+      "get": {
+        "operationId": "list_triggers",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TriggerRule"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Configured triggers"
+          }
+        },
+        "summary": "`GET /api/v1/triggers` — lists all configured webhook, REST, and event triggers.",
+        "tags": [
+          "triggers"
+        ]
+      },
+      "post": {
+        "operationId": "upsert_trigger",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TriggerRule"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TriggerRule"
+                }
+              }
+            },
+            "description": "Trigger saved"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid trigger rule"
+          }
+        },
+        "summary": "`POST /api/v1/triggers` — creates or updates a trigger rule.",
+        "tags": [
+          "triggers"
+        ]
+      }
+    },
+    "/api/v1/triggers/{id}": {
+      "delete": {
+        "operationId": "delete_trigger",
+        "parameters": [
+          {
+            "description": "Trigger ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Trigger deleted"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Trigger not found"
+          }
+        },
+        "summary": "`DELETE /api/v1/triggers/{id}` — deletes a trigger rule.",
+        "tags": [
+          "triggers"
+        ]
+      },
+      "post": {
+        "operationId": "fire_trigger",
+        "parameters": [
+          {
+            "description": "Trigger ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TriggerFired"
+                }
+              }
+            },
+            "description": "Triggered run started"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid or missing webhook signature"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Trigger not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Trigger is disabled"
+          }
+        },
+        "summary": "`POST /api/v1/triggers/{id}` — fires a webhook or REST trigger, verifies\noptional `X-Smeltd-Signature` HMAC-SHA256, and starts the target run (`202`).",
+        "tags": [
+          "triggers"
+        ]
+      }
+    },
     "/api/v1/validate": {
       "post": {
         "operationId": "validate",
@@ -8971,6 +9309,10 @@
     {
       "description": "WASM plugin registry, installation, versioning, and enable/disable management.",
       "name": "plugins"
+    },
+    {
+      "description": "Webhook, REST, S3 file-landing, and Kafka message triggers.",
+      "name": "triggers"
     },
     {
       "description": "Node and task types this build can run.",

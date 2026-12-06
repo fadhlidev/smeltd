@@ -1496,6 +1496,45 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/triggers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** `GET /api/v1/triggers` — lists all configured webhook, REST, and event triggers. */
+        get: operations["list_triggers"];
+        put?: never;
+        /** `POST /api/v1/triggers` — creates or updates a trigger rule. */
+        post: operations["upsert_trigger"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/triggers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * `POST /api/v1/triggers/{id}` — fires a webhook or REST trigger, verifies
+         *     optional `X-Smeltd-Signature` HMAC-SHA256, and starts the target run (`202`).
+         */
+        post: operations["fire_trigger"];
+        /** `DELETE /api/v1/triggers/{id}` — deletes a trigger rule. */
+        delete: operations["delete_trigger"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/validate": {
         parameters: {
             query?: never;
@@ -2394,6 +2433,18 @@ export interface components {
             /** @description The definition's YAML as it was when the run started. */
             src: string;
         };
+        /** @description Configuration for a Kafka message event trigger. */
+        KafkaTriggerConfig: {
+            /** @description Bootstrap broker addresses (`host:port`). */
+            brokers: string[];
+            /**
+             * Format: int32
+             * @description Partition index to watch (default `0`).
+             */
+            partition?: number;
+            /** @description Kafka topic to watch. */
+            topic: string;
+        };
         /** @description What a schedule last did. */
         LastFire: {
             /** @description Why the run couldn't start. */
@@ -3015,6 +3066,23 @@ export interface components {
          * @enum {string}
          */
         RunStatus: "succeeded" | "failed" | "cancelled" | "timed_out";
+        /** @description Configuration for an S3 file-landing event trigger. */
+        S3TriggerConfig: {
+            /** @description Optional access key ID. */
+            access_key_id?: string | null;
+            /** @description S3 bucket name. */
+            bucket: string;
+            /** @description Optional custom S3 endpoint URL (e.g. RustFS / MinIO). */
+            endpoint?: string | null;
+            /** @description Optional filename glob pattern (e.g. `"*.csv"`). */
+            glob?: string | null;
+            /** @description Optional key prefix to watch. */
+            prefix?: string;
+            /** @description AWS region (default `"us-east-1"`). */
+            region?: string;
+            /** @description Optional secret access key. */
+            secret_access_key?: string | null;
+        };
         /** @description Body of `PUT /connections/{name}`. */
         SaveConnection: {
             /** @description The connection's keys, as its file holds them. */
@@ -3495,6 +3563,41 @@ export interface components {
              * @description Total runs of this definition within the window.
              */
             total: number;
+        };
+        /** @description Response body returned by `POST /api/v1/triggers/{id}` (`202 Accepted`). */
+        TriggerFired: {
+            /** @description ID of the started run. */
+            run_id: string;
+            /** @description Initial run status (`"queued"` or `"running"`). */
+            status: string;
+            /** @description ID of the trigger that fired. */
+            trigger_id: string;
+        };
+        /**
+         * @description Kind of event that fires a [`TriggerRule`].
+         * @enum {string}
+         */
+        TriggerKind: "webhook" | "rest" | "s3_landing" | "kafka_message";
+        /** @description A configured trigger rule persisted in `.smeltd/triggers.json`. */
+        TriggerRule: {
+            /** @description Default parameters merged with incoming trigger payload parameters. */
+            default_params?: Record<string, never>;
+            /** @description Project-relative pipeline or workflow path to execute. */
+            definition_path: string;
+            /** @description Whether this trigger is enabled (default `true`). */
+            enabled?: boolean;
+            /** @description Optional environment name (`env/<name>.yaml`). */
+            env?: string | null;
+            /** @description Unique lowercase trigger ID used in `POST /api/v1/triggers/{id}`. */
+            id: string;
+            kafka?: components["schemas"]["KafkaTriggerConfig"] | null;
+            /** @description Trigger kind (`webhook`, `rest`, `s3_landing`, `kafka_message`). */
+            kind: components["schemas"]["TriggerKind"];
+            /** @description Human-readable trigger name. */
+            name: string;
+            s3?: components["schemas"]["S3TriggerConfig"] | null;
+            /** @description Optional HMAC-SHA256 shared secret for webhook signature verification. */
+            secret?: string | null;
         };
         /** @description Input payload for creating or updating an [`AlertRule`]. */
         UpsertAlertRule: {
@@ -6297,6 +6400,139 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    list_triggers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Configured triggers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TriggerRule"][];
+                };
+            };
+        };
+    };
+    upsert_trigger: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TriggerRule"];
+            };
+        };
+        responses: {
+            /** @description Trigger saved */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TriggerRule"];
+                };
+            };
+            /** @description Invalid trigger rule */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    fire_trigger: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Trigger ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Triggered run started */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TriggerFired"];
+                };
+            };
+            /** @description Invalid or missing webhook signature */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Trigger not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Trigger is disabled */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_trigger: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Trigger ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Trigger deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Trigger not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
             };
         };
     };

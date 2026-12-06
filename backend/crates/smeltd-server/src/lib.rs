@@ -47,6 +47,7 @@ pub mod shutdown;
 pub mod storages;
 pub mod system;
 pub mod tenants;
+pub mod triggers;
 pub mod workers;
 
 use std::net::SocketAddr;
@@ -224,6 +225,13 @@ fn api(
         .merge(plugins::routes(Arc::new(
             plugins::PluginStore::for_project(&project.dir),
         )))
+        .merge(triggers::routes(triggers::TriggerState {
+            store: Arc::new(triggers::TriggerStore::for_project(&project.dir)),
+            runs: Arc::clone(&runs),
+            project: Arc::clone(&project),
+            files: Arc::clone(&files),
+            secrets: secrets.clone(),
+        }))
         .merge(ops::routes(Arc::clone(&runs), alert_store))
         .merge(cluster::routes(cluster::ClusterState {
             elector: Arc::new(cluster::LeaderElector::standalone(
