@@ -919,6 +919,118 @@
         ],
         "type": "object"
       },
+      "ColumnMapping": {
+        "description": "One suggested source-to-target column mapping.",
+        "properties": {
+          "confidence": {
+            "description": "Match confidence score in `0.0..=1.0`.",
+            "format": "double",
+            "type": "number"
+          },
+          "reason": {
+            "description": "Brief rationale (e.g. `\"exact match\"`, `\"normalized name match\"`, `\"fuzzy similarity\"`).",
+            "type": "string"
+          },
+          "source": {
+            "description": "Matched source column name.",
+            "type": "string"
+          },
+          "target": {
+            "description": "Target column name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "target",
+          "confidence",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "ColumnProfile": {
+        "description": "Statistical profile of a single column.",
+        "properties": {
+          "data_type": {
+            "description": "Arrow data type name.",
+            "type": "string"
+          },
+          "distinct_count": {
+            "description": "Number of distinct non-null values.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "max": {
+            "description": "Maximum observed value (numeric or lexicographical).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mean": {
+            "description": "Arithmetic mean for numeric columns.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "min": {
+            "description": "Minimum observed value (numeric or lexicographical).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "Column name.",
+            "type": "string"
+          },
+          "null_count": {
+            "description": "Number of null cells.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "null_rate": {
+            "description": "Percentage of null cells (`0.0`–`100.0`).",
+            "format": "double",
+            "type": "number"
+          },
+          "row_count": {
+            "description": "Total sampled rows.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "stddev": {
+            "description": "Population standard deviation for numeric columns.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "top_values": {
+            "description": "Most frequent non-null values (up to 5).",
+            "items": {
+              "$ref": "#/components/schemas/TopValue"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "data_type",
+          "row_count",
+          "null_count",
+          "null_rate",
+          "distinct_count",
+          "top_values"
+        ],
+        "type": "object"
+      },
       "Commit": {
         "description": "One commit of the log.",
         "properties": {
@@ -1575,6 +1687,59 @@
         ],
         "type": "object"
       },
+      "EvaluateQualityRequest": {
+        "description": "Request body for `POST /api/v1/quality/evaluate`.",
+        "properties": {
+          "definition": {
+            "description": "Inline YAML pipeline definition.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "env": {
+            "description": "Optional environment name.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Maximum rows to sample (default `10_000`).",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "node": {
+            "description": "Target node ID to evaluate (defaults to the pipeline's last node).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "params": {
+            "description": "Optional run parameters.",
+            "type": "object"
+          },
+          "pipeline_path": {
+            "description": "Project-relative pipeline file (`*.pipeline.yaml`).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rule_ids": {
+            "description": "Specific rule IDs to evaluate (empty = evaluate all saved rules).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
       "Event": {
         "description": "How a run ended, as a notification listens for it.",
         "enum": [
@@ -1583,6 +1748,52 @@
           "cancelled"
         ],
         "type": "string"
+      },
+      "ExplainErrorRequest": {
+        "description": "Request body for `POST /api/v1/ai/explain-error`.",
+        "properties": {
+          "context": {
+            "description": "Optional node type or YAML snippet for extra context.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "error": {
+            "description": "Error message or diagnostic text from a run or validation.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "type": "object"
+      },
+      "ExplainErrorResponse": {
+        "description": "Response body for `POST /api/v1/ai/explain-error`.",
+        "properties": {
+          "explanation": {
+            "description": "Plain-language explanation of the root cause.",
+            "type": "string"
+          },
+          "provider": {
+            "description": "Provider used (`\"llm\"` or `\"offline\"`).",
+            "type": "string"
+          },
+          "suggested_fixes": {
+            "description": "Concrete, actionable fix suggestions.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "explanation",
+          "suggested_fixes",
+          "provider"
+        ],
+        "type": "object"
       },
       "ExportBundleRequest": {
         "additionalProperties": false,
@@ -1800,6 +2011,61 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "GeneratePipelineRequest": {
+        "description": "Request body for `POST /api/v1/ai/generate-pipeline`.",
+        "properties": {
+          "description": {
+            "description": "Natural-language description of what the pipeline should do.",
+            "type": "string"
+          },
+          "sink_hint": {
+            "description": "Optional hint for the sink format/type (e.g. `\"parquet\"`, `\"csv\"`, `\"json\"`).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source_hint": {
+            "description": "Optional hint for the source format/type (e.g. `\"csv\"`, `\"parquet\"`, `\"postgres\"`).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "description"
+        ],
+        "type": "object"
+      },
+      "GeneratePipelineResponse": {
+        "description": "Response body for `POST /api/v1/ai/generate-pipeline`.",
+        "properties": {
+          "provider": {
+            "description": "Provider used (`\"llm\"` or `\"offline\"`).",
+            "type": "string"
+          },
+          "summary": {
+            "description": "Short summary of the generated pipeline.",
+            "type": "string"
+          },
+          "valid": {
+            "description": "Whether the generated YAML passed `Registry::builtin().load(...)` validation.",
+            "type": "boolean"
+          },
+          "yaml": {
+            "description": "Generated `apiVersion: smeltd/v1` YAML pipeline.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "yaml",
+          "valid",
+          "provider",
+          "summary"
+        ],
         "type": "object"
       },
       "ImportApplied": {
@@ -3050,6 +3316,93 @@
         ],
         "type": "object"
       },
+      "ProfileReport": {
+        "description": "Full data profiling report returned by `POST /api/v1/quality/profile`.",
+        "properties": {
+          "column_count": {
+            "description": "Number of columns profiled.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "columns": {
+            "description": "Per-column statistical profiles in schema order.",
+            "items": {
+              "$ref": "#/components/schemas/ColumnProfile"
+            },
+            "type": "array"
+          },
+          "node": {
+            "description": "Profiled node ID.",
+            "type": "string"
+          },
+          "pipeline_path": {
+            "description": "Profiled pipeline path, if loaded from project files.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "row_count": {
+            "description": "Total sampled rows.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "node",
+          "row_count",
+          "column_count",
+          "columns"
+        ],
+        "type": "object"
+      },
+      "ProfileRequest": {
+        "description": "Request body for `POST /api/v1/quality/profile`.",
+        "properties": {
+          "definition": {
+            "description": "Inline YAML pipeline definition (alternative to `pipeline_path`).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "env": {
+            "description": "Optional environment name (`env/<name>.yaml`).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Maximum rows to sample (default `10_000`, capped at `50_000`).",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "node": {
+            "description": "Target node ID to profile (defaults to the pipeline's last node).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "params": {
+            "description": "Optional run parameters.",
+            "type": "object"
+          },
+          "pipeline_path": {
+            "description": "Project-relative pipeline file (`*.pipeline.yaml`).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "Project": {
         "description": "An opened project folder.",
         "properties": {
@@ -3151,6 +3504,119 @@
           "promoted_at"
         ],
         "type": "object"
+      },
+      "QualityReport": {
+        "description": "Full persisted data quality evaluation report.",
+        "properties": {
+          "evaluated_at": {
+            "description": "RFC 3339 UTC timestamp of evaluation.",
+            "type": "string"
+          },
+          "failed_rules": {
+            "description": "Count of rules that failed.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "description": "Unique report ID (UUID v7).",
+            "type": "string"
+          },
+          "node": {
+            "description": "Evaluated node ID.",
+            "type": "string"
+          },
+          "passed": {
+            "description": "`true` iff every evaluated rule passed.",
+            "type": "boolean"
+          },
+          "passed_rules": {
+            "description": "Count of rules that passed.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "pipeline_path": {
+            "description": "Evaluated pipeline path, if loaded from project files.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "results": {
+            "description": "Per-rule evaluation results.",
+            "items": {
+              "$ref": "#/components/schemas/RuleResult"
+            },
+            "type": "array"
+          },
+          "total_rows": {
+            "description": "Total sampled rows evaluated.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "node",
+          "evaluated_at",
+          "total_rows",
+          "passed",
+          "passed_rules",
+          "failed_rules",
+          "results"
+        ],
+        "type": "object"
+      },
+      "QualityRule": {
+        "description": "One reusable data quality rule persisted in `.smeltd/quality-rules.json`.",
+        "properties": {
+          "column": {
+            "description": "Target column name (required for column-level rules, omitted for row-count rules).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "description": "Optional human-readable description.",
+            "type": "string"
+          },
+          "id": {
+            "description": "Unique lowercase rule ID.",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/QualityRuleKind",
+            "description": "Assertion kind."
+          },
+          "name": {
+            "description": "Human-readable rule name.",
+            "type": "string"
+          },
+          "value": {
+            "description": "Threshold, regex string, or allowed-values list depending on `kind`."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "QualityRuleKind": {
+        "description": "Reusable data quality assertion kind.",
+        "enum": [
+          "not_null",
+          "unique",
+          "min_value",
+          "max_value",
+          "regex_match",
+          "allowed_values",
+          "row_count_min",
+          "row_count_max"
+        ],
+        "type": "string"
       },
       "RbacPolicy": {
         "description": "Full RBAC policy document (stored as YAML and served by `/api/v1/auth/policies`).",
@@ -3441,6 +3907,60 @@
           "admin"
         ],
         "type": "string"
+      },
+      "RuleResult": {
+        "description": "Outcome of evaluating one [`QualityRule`] against a dataset.",
+        "properties": {
+          "column": {
+            "description": "Target column, if applicable.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/QualityRuleKind",
+            "description": "Assertion kind."
+          },
+          "message": {
+            "description": "Concise summary of the evaluation outcome.",
+            "type": "string"
+          },
+          "passed": {
+            "description": "Whether the rule passed with zero violations.",
+            "type": "boolean"
+          },
+          "rule_id": {
+            "description": "Rule ID.",
+            "type": "string"
+          },
+          "rule_name": {
+            "description": "Rule display name.",
+            "type": "string"
+          },
+          "sample_failures": {
+            "description": "Up to 5 sample violating values.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "violations": {
+            "description": "Number of violating rows (or 1 for row-count / missing-column failures).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rule_id",
+          "rule_name",
+          "kind",
+          "passed",
+          "violations",
+          "message"
+        ],
+        "type": "object"
       },
       "RunEvent": {
         "description": "OpenLineage v2 `RunEvent` payload.",
@@ -4442,6 +4962,51 @@
         },
         "type": "object"
       },
+      "SuggestMappingRequest": {
+        "description": "Request body for `POST /api/v1/ai/suggest-mapping`.",
+        "properties": {
+          "source_columns": {
+            "description": "Incoming column names from the source schema.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "target_columns": {
+            "description": "Desired column names in the target schema.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "source_columns",
+          "target_columns"
+        ],
+        "type": "object"
+      },
+      "SuggestMappingResponse": {
+        "description": "Response body for `POST /api/v1/ai/suggest-mapping`.",
+        "properties": {
+          "mappings": {
+            "description": "Suggested column mappings sorted by target order.",
+            "items": {
+              "$ref": "#/components/schemas/ColumnMapping"
+            },
+            "type": "array"
+          },
+          "provider": {
+            "description": "Provider used (`\"llm\"` or `\"offline\"`).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mappings",
+          "provider"
+        ],
+        "type": "object"
+      },
       "Summary": {
         "description": "A run as listed: where it is and how long it took. Also read back from\nthe run history.",
         "properties": {
@@ -4886,6 +5451,26 @@
         ],
         "type": "object"
       },
+      "TopValue": {
+        "description": "One frequent value entry inside [`ColumnProfile::top_values`].",
+        "properties": {
+          "count": {
+            "description": "Number of occurrences across sampled rows.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "value": {
+            "description": "Formatted value text.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "count"
+        ],
+        "type": "object"
+      },
       "TriggerFired": {
         "description": "Response body returned by `POST /api/v1/triggers/{id}` (`202 Accepted`).",
         "properties": {
@@ -5273,6 +5858,119 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/ai/explain-error": {
+      "post": {
+        "operationId": "explain_error",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExplainErrorRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExplainErrorResponse"
+                }
+              }
+            },
+            "description": "Error explanation and fix suggestions"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Blank error message"
+          }
+        },
+        "summary": "`POST /api/v1/ai/explain-error` — explains a run or validation error and proposes fixes.",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/ai/generate-pipeline": {
+      "post": {
+        "operationId": "generate_pipeline",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GeneratePipelineRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GeneratePipelineResponse"
+                }
+              }
+            },
+            "description": "Generated pipeline YAML"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Blank description"
+          }
+        },
+        "summary": "`POST /api/v1/ai/generate-pipeline` — generates a validated Smeltd YAML pipeline from a description.",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/ai/suggest-mapping": {
+      "post": {
+        "operationId": "suggest_mapping",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SuggestMappingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuggestMappingResponse"
+                }
+              }
+            },
+            "description": "Suggested column mappings"
+          }
+        },
+        "summary": "`POST /api/v1/ai/suggest-mapping` — suggests column mappings between source and target schemas.",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
     "/api/v1/alerts": {
       "get": {
         "operationId": "list_alert_rules",
@@ -8192,6 +8890,210 @@
         ]
       }
     },
+    "/api/v1/quality/evaluate": {
+      "post": {
+        "operationId": "evaluate_quality",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvaluateQualityRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QualityReport"
+                }
+              }
+            },
+            "description": "Quality evaluation report"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          }
+        },
+        "summary": "`POST /api/v1/quality/evaluate` — evaluates reusable rules against a\npipeline node's output and persists the report.",
+        "tags": [
+          "quality"
+        ]
+      }
+    },
+    "/api/v1/quality/profile": {
+      "post": {
+        "operationId": "profile_pipeline",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileReport"
+                }
+              }
+            },
+            "description": "Column statistics profile"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          }
+        },
+        "summary": "`POST /api/v1/quality/profile` — samples a pipeline node and returns per-column statistics.",
+        "tags": [
+          "quality"
+        ]
+      }
+    },
+    "/api/v1/quality/reports": {
+      "get": {
+        "operationId": "list_reports",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/QualityReport"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Recent quality evaluation reports"
+          }
+        },
+        "summary": "`GET /api/v1/quality/reports` — lists recent quality evaluation reports.",
+        "tags": [
+          "quality"
+        ]
+      }
+    },
+    "/api/v1/quality/rules": {
+      "get": {
+        "operationId": "list_rules",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/QualityRule"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Reusable quality rules"
+          }
+        },
+        "summary": "`GET /api/v1/quality/rules` — lists all reusable data quality rules.",
+        "tags": [
+          "quality"
+        ]
+      },
+      "post": {
+        "operationId": "upsert_rule",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QualityRule"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QualityRule"
+                }
+              }
+            },
+            "description": "Quality rule saved"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid quality rule"
+          }
+        },
+        "summary": "`POST /api/v1/quality/rules` — creates or updates a reusable quality rule.",
+        "tags": [
+          "quality"
+        ]
+      }
+    },
+    "/api/v1/quality/rules/{id}": {
+      "delete": {
+        "operationId": "delete_rule",
+        "parameters": [
+          {
+            "description": "Quality rule ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Quality rule deleted"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rule not found"
+          }
+        },
+        "summary": "`DELETE /api/v1/quality/rules/{id}` — deletes a reusable quality rule.",
+        "tags": [
+          "quality"
+        ]
+      }
+    },
     "/api/v1/releases": {
       "get": {
         "operationId": "list_releases",
@@ -9667,6 +10569,14 @@
     {
       "description": "Virtual REST and read-only SQL endpoints over pipeline outputs.",
       "name": "data-services"
+    },
+    {
+      "description": "Data profiling (column statistics) and reusable data quality rules and reports.",
+      "name": "quality"
+    },
+    {
+      "description": "Optional AI assist for pipeline generation, error explanation, and column mapping.",
+      "name": "ai"
     },
     {
       "description": "Node and task types this build can run.",

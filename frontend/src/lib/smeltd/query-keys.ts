@@ -52,4 +52,8 @@ export const smeltdKeys = {
   plugins: () => [...smeltdKeys.all, "plugins"] as const,
   /** Registry catalog of available plugins (`GET /plugins/catalog`). */
   pluginCatalog: () => [...smeltdKeys.all, "plugins", "catalog"] as const,
+  /** Reusable data quality rules (`GET /quality/rules`). */
+  qualityRules: () => [...smeltdKeys.all, "quality", "rules"] as const,
+  /** Recent data quality evaluation reports (`GET /quality/reports`). */
+  qualityReports: () => [...smeltdKeys.all, "quality", "reports"] as const,
 };

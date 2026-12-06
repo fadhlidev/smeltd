@@ -4,6 +4,57 @@
  */
 
 export interface paths {
+    "/api/v1/ai/explain-error": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** `POST /api/v1/ai/explain-error` — explains a run or validation error and proposes fixes. */
+        post: operations["explain_error"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/generate-pipeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** `POST /api/v1/ai/generate-pipeline` — generates a validated Smeltd YAML pipeline from a description. */
+        post: operations["generate_pipeline"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/suggest-mapping": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** `POST /api/v1/ai/suggest-mapping` — suggests column mappings between source and target schemas. */
+        post: operations["suggest_mapping"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/alerts": {
         parameters: {
             query?: never;
@@ -1159,6 +1210,95 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/quality/evaluate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * `POST /api/v1/quality/evaluate` — evaluates reusable rules against a
+         *     pipeline node's output and persists the report.
+         */
+        post: operations["evaluate_quality"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/quality/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** `POST /api/v1/quality/profile` — samples a pipeline node and returns per-column statistics. */
+        post: operations["profile_pipeline"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/quality/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** `GET /api/v1/quality/reports` — lists recent quality evaluation reports. */
+        get: operations["list_reports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/quality/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** `GET /api/v1/quality/rules` — lists all reusable data quality rules. */
+        get: operations["list_rules"];
+        put?: never;
+        /** `POST /api/v1/quality/rules` — creates or updates a reusable quality rule. */
+        post: operations["upsert_rule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/quality/rules/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** `DELETE /api/v1/quality/rules/{id}` — deletes a reusable quality rule. */
+        delete: operations["delete_rule"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/releases": {
         parameters: {
             query?: never;
@@ -2092,6 +2232,63 @@ export interface components {
             name: string;
             type?: components["schemas"]["ValueType"] | null;
         };
+        /** @description One suggested source-to-target column mapping. */
+        ColumnMapping: {
+            /**
+             * Format: double
+             * @description Match confidence score in `0.0..=1.0`.
+             */
+            confidence: number;
+            /** @description Brief rationale (e.g. `"exact match"`, `"normalized name match"`, `"fuzzy similarity"`). */
+            reason: string;
+            /** @description Matched source column name. */
+            source: string;
+            /** @description Target column name. */
+            target: string;
+        };
+        /** @description Statistical profile of a single column. */
+        ColumnProfile: {
+            /** @description Arrow data type name. */
+            data_type: string;
+            /**
+             * Format: int64
+             * @description Number of distinct non-null values.
+             */
+            distinct_count: number;
+            /** @description Maximum observed value (numeric or lexicographical). */
+            max?: string | null;
+            /**
+             * Format: double
+             * @description Arithmetic mean for numeric columns.
+             */
+            mean?: number | null;
+            /** @description Minimum observed value (numeric or lexicographical). */
+            min?: string | null;
+            /** @description Column name. */
+            name: string;
+            /**
+             * Format: int64
+             * @description Number of null cells.
+             */
+            null_count: number;
+            /**
+             * Format: double
+             * @description Percentage of null cells (`0.0`–`100.0`).
+             */
+            null_rate: number;
+            /**
+             * Format: int64
+             * @description Total sampled rows.
+             */
+            row_count: number;
+            /**
+             * Format: double
+             * @description Population standard deviation for numeric columns.
+             */
+            stddev?: number | null;
+            /** @description Most frequent non-null values (up to 5). */
+            top_values: components["schemas"]["TopValue"][];
+        };
         /** @description One commit of the log. */
         Commit: {
             /** @description Author name. */
@@ -2328,11 +2525,44 @@ export interface components {
             /** @description One plain sentence a person can act on. */
             message: string;
         };
+        /** @description Request body for `POST /api/v1/quality/evaluate`. */
+        EvaluateQualityRequest: {
+            /** @description Inline YAML pipeline definition. */
+            definition?: string | null;
+            /** @description Optional environment name. */
+            env?: string | null;
+            /** @description Maximum rows to sample (default `10_000`). */
+            limit?: number | null;
+            /** @description Target node ID to evaluate (defaults to the pipeline's last node). */
+            node?: string | null;
+            /** @description Optional run parameters. */
+            params?: Record<string, never>;
+            /** @description Project-relative pipeline file (`*.pipeline.yaml`). */
+            pipeline_path?: string | null;
+            /** @description Specific rule IDs to evaluate (empty = evaluate all saved rules). */
+            rule_ids?: string[];
+        };
         /**
          * @description How a run ended, as a notification listens for it.
          * @enum {string}
          */
         Event: "succeeded" | "failed" | "cancelled";
+        /** @description Request body for `POST /api/v1/ai/explain-error`. */
+        ExplainErrorRequest: {
+            /** @description Optional node type or YAML snippet for extra context. */
+            context?: string | null;
+            /** @description Error message or diagnostic text from a run or validation. */
+            error: string;
+        };
+        /** @description Response body for `POST /api/v1/ai/explain-error`. */
+        ExplainErrorResponse: {
+            /** @description Plain-language explanation of the root cause. */
+            explanation: string;
+            /** @description Provider used (`"llm"` or `"offline"`). */
+            provider: string;
+            /** @description Concrete, actionable fix suggestions. */
+            suggested_fixes: string[];
+        };
         /** @description Request body of `POST /api/v1/bundles/export`. */
         ExportBundleRequest: {
             /** @description Optional per-stage environment overrides embedded in `manifest.json`. */
@@ -2409,6 +2639,26 @@ export interface components {
              */
             error?: string | null;
             report?: components["schemas"]["RunReport"] | null;
+        };
+        /** @description Request body for `POST /api/v1/ai/generate-pipeline`. */
+        GeneratePipelineRequest: {
+            /** @description Natural-language description of what the pipeline should do. */
+            description: string;
+            /** @description Optional hint for the sink format/type (e.g. `"parquet"`, `"csv"`, `"json"`). */
+            sink_hint?: string | null;
+            /** @description Optional hint for the source format/type (e.g. `"csv"`, `"parquet"`, `"postgres"`). */
+            source_hint?: string | null;
+        };
+        /** @description Response body for `POST /api/v1/ai/generate-pipeline`. */
+        GeneratePipelineResponse: {
+            /** @description Provider used (`"llm"` or `"offline"`). */
+            provider: string;
+            /** @description Short summary of the generated pipeline. */
+            summary: string;
+            /** @description Whether the generated YAML passed `Registry::builtin().load(...)` validation. */
+            valid: boolean;
+            /** @description Generated `apiVersion: smeltd/v1` YAML pipeline. */
+            yaml: string;
         };
         /** @description Answer of `POST /import/apply`. */
         ImportApplied: {
@@ -2902,6 +3152,37 @@ export interface components {
             /** @description IANA time zone (default `UTC`). */
             timezone?: string | null;
         };
+        /** @description Full data profiling report returned by `POST /api/v1/quality/profile`. */
+        ProfileReport: {
+            /** @description Number of columns profiled. */
+            column_count: number;
+            /** @description Per-column statistical profiles in schema order. */
+            columns: components["schemas"]["ColumnProfile"][];
+            /** @description Profiled node ID. */
+            node: string;
+            /** @description Profiled pipeline path, if loaded from project files. */
+            pipeline_path?: string | null;
+            /**
+             * Format: int64
+             * @description Total sampled rows.
+             */
+            row_count: number;
+        };
+        /** @description Request body for `POST /api/v1/quality/profile`. */
+        ProfileRequest: {
+            /** @description Inline YAML pipeline definition (alternative to `pipeline_path`). */
+            definition?: string | null;
+            /** @description Optional environment name (`env/<name>.yaml`). */
+            env?: string | null;
+            /** @description Maximum rows to sample (default `10_000`, capped at `50_000`). */
+            limit?: number | null;
+            /** @description Target node ID to profile (defaults to the pipeline's last node). */
+            node?: string | null;
+            /** @description Optional run parameters. */
+            params?: Record<string, never>;
+            /** @description Project-relative pipeline file (`*.pipeline.yaml`). */
+            pipeline_path?: string | null;
+        };
         /** @description An opened project folder. */
         Project: {
             /** @description `description` in `smeltd.yaml`, if set. */
@@ -2941,6 +3222,50 @@ export interface components {
             /** @description Promoted release version. */
             version: string;
         };
+        /** @description Full persisted data quality evaluation report. */
+        QualityReport: {
+            /** @description RFC 3339 UTC timestamp of evaluation. */
+            evaluated_at: string;
+            /** @description Count of rules that failed. */
+            failed_rules: number;
+            /** @description Unique report ID (UUID v7). */
+            id: string;
+            /** @description Evaluated node ID. */
+            node: string;
+            /** @description `true` iff every evaluated rule passed. */
+            passed: boolean;
+            /** @description Count of rules that passed. */
+            passed_rules: number;
+            /** @description Evaluated pipeline path, if loaded from project files. */
+            pipeline_path?: string | null;
+            /** @description Per-rule evaluation results. */
+            results: components["schemas"]["RuleResult"][];
+            /**
+             * Format: int64
+             * @description Total sampled rows evaluated.
+             */
+            total_rows: number;
+        };
+        /** @description One reusable data quality rule persisted in `.smeltd/quality-rules.json`. */
+        QualityRule: {
+            /** @description Target column name (required for column-level rules, omitted for row-count rules). */
+            column?: string | null;
+            /** @description Optional human-readable description. */
+            description?: string;
+            /** @description Unique lowercase rule ID. */
+            id: string;
+            /** @description Assertion kind. */
+            kind: components["schemas"]["QualityRuleKind"];
+            /** @description Human-readable rule name. */
+            name: string;
+            /** @description Threshold, regex string, or allowed-values list depending on `kind`. */
+            value?: unknown;
+        };
+        /**
+         * @description Reusable data quality assertion kind.
+         * @enum {string}
+         */
+        QualityRuleKind: "not_null" | "unique" | "min_value" | "max_value" | "regex_match" | "allowed_values" | "row_count_min" | "row_count_max";
         /** @description Full RBAC policy document (stored as YAML and served by `/api/v1/auth/policies`). */
         RbacPolicy: {
             /** @description Ordered list of allow/deny rules. */
@@ -3068,6 +3393,28 @@ export interface components {
          * @enum {string}
          */
         Role: "viewer" | "editor" | "admin";
+        /** @description Outcome of evaluating one [`QualityRule`] against a dataset. */
+        RuleResult: {
+            /** @description Target column, if applicable. */
+            column?: string | null;
+            /** @description Assertion kind. */
+            kind: components["schemas"]["QualityRuleKind"];
+            /** @description Concise summary of the evaluation outcome. */
+            message: string;
+            /** @description Whether the rule passed with zero violations. */
+            passed: boolean;
+            /** @description Rule ID. */
+            rule_id: string;
+            /** @description Rule display name. */
+            rule_name: string;
+            /** @description Up to 5 sample violating values. */
+            sample_failures?: string[];
+            /**
+             * Format: int64
+             * @description Number of violating rows (or 1 for row-count / missing-column failures).
+             */
+            violations: number;
+        };
         /** @description OpenLineage v2 `RunEvent` payload. */
         RunEvent: {
             /** @description RFC 3339 UTC timestamp. */
@@ -3502,6 +3849,20 @@ export interface components {
             /** @description Exact usernames (or `"*"`). */
             users?: string[];
         };
+        /** @description Request body for `POST /api/v1/ai/suggest-mapping`. */
+        SuggestMappingRequest: {
+            /** @description Incoming column names from the source schema. */
+            source_columns: string[];
+            /** @description Desired column names in the target schema. */
+            target_columns: string[];
+        };
+        /** @description Response body for `POST /api/v1/ai/suggest-mapping`. */
+        SuggestMappingResponse: {
+            /** @description Suggested column mappings sorted by target order. */
+            mappings: components["schemas"]["ColumnMapping"][];
+            /** @description Provider used (`"llm"` or `"offline"`). */
+            provider: string;
+        };
         /**
          * @description A run as listed: where it is and how long it took. Also read back from
          *     the run history.
@@ -3675,6 +4036,16 @@ export interface components {
              */
             total: number;
         };
+        /** @description One frequent value entry inside [`ColumnProfile::top_values`]. */
+        TopValue: {
+            /**
+             * Format: int64
+             * @description Number of occurrences across sampled rows.
+             */
+            count: number;
+            /** @description Formatted value text. */
+            value: string;
+        };
         /** @description Response body returned by `POST /api/v1/triggers/{id}` (`202 Accepted`). */
         TriggerFired: {
             /** @description ID of the started run. */
@@ -3826,6 +4197,96 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    explain_error: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExplainErrorRequest"];
+            };
+        };
+        responses: {
+            /** @description Error explanation and fix suggestions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExplainErrorResponse"];
+                };
+            };
+            /** @description Blank error message */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    generate_pipeline: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GeneratePipelineRequest"];
+            };
+        };
+        responses: {
+            /** @description Generated pipeline YAML */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GeneratePipelineResponse"];
+                };
+            };
+            /** @description Blank description */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    suggest_mapping: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SuggestMappingRequest"];
+            };
+        };
+        responses: {
+            /** @description Suggested column mappings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuggestMappingResponse"];
+                };
+            };
+        };
+    };
     list_alert_rules: {
         parameters: {
             query?: never;
@@ -5969,6 +6430,175 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    evaluate_quality: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EvaluateQualityRequest"];
+            };
+        };
+        responses: {
+            /** @description Quality evaluation report */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QualityReport"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    profile_pipeline: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProfileRequest"];
+            };
+        };
+        responses: {
+            /** @description Column statistics profile */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileReport"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_reports: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Recent quality evaluation reports */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QualityReport"][];
+                };
+            };
+        };
+    };
+    list_rules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Reusable quality rules */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QualityRule"][];
+                };
+            };
+        };
+    };
+    upsert_rule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QualityRule"];
+            };
+        };
+        responses: {
+            /** @description Quality rule saved */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QualityRule"];
+                };
+            };
+            /** @description Invalid quality rule */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_rule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Quality rule ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Quality rule deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Rule not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
             };
         };
     };

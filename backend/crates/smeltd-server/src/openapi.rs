@@ -39,6 +39,8 @@ pub const UI_PATH: &str = "/api/docs";
         (name = "plugins", description = "WASM plugin registry, installation, versioning, and enable/disable management."),
         (name = "triggers", description = "Webhook, REST, S3 file-landing, and Kafka message triggers."),
         (name = "data-services", description = "Virtual REST and read-only SQL endpoints over pipeline outputs."),
+        (name = "quality", description = "Data profiling (column statistics) and reusable data quality rules and reports."),
+        (name = "ai", description = "Optional AI assist for pipeline generation, error explanation, and column mapping."),
         (name = "catalog", description = "Node and task types this build can run."),
         (name = "definitions", description = "Checks on definitions without running them."),
         (name = "files", description = "Project files and their revisions."),

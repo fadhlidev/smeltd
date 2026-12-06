@@ -19,7 +19,7 @@ describe("StudioShell", () => {
         <p>page body</p>
       </StudioShell>,
     );
-    for (const label of ["Projects", "Runs", "Ops", "Schedules", "Connections", "Plugins", "Settings"]) {
+    for (const label of ["Projects", "Runs", "Ops", "Quality", "Schedules", "Connections", "Plugins", "Settings"]) {
       expect(screen.getByRole("link", { name: label })).toBeInTheDocument();
     }
     expect(screen.getByRole("link", { name: "Runs" })).toHaveAttribute("data-active", "true");

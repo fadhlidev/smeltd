@@ -132,6 +132,15 @@ const ROUTES: &[&str] = &[
     "DELETE /api/v1/data-services/{id}",
     "GET /api/v1/data-services/{id}/query",
     "POST /api/v1/data-services/{id}/sql",
+    "POST /api/v1/quality/profile",
+    "GET /api/v1/quality/rules",
+    "POST /api/v1/quality/rules",
+    "DELETE /api/v1/quality/rules/{id}",
+    "POST /api/v1/quality/evaluate",
+    "GET /api/v1/quality/reports",
+    "POST /api/v1/ai/generate-pipeline",
+    "POST /api/v1/ai/explain-error",
+    "POST /api/v1/ai/suggest-mapping",
 ];
 
 /// The served document.

@@ -203,7 +203,11 @@ async fn s3_landing_trigger_rustfs_testcontainer_e2e() {
         .send()
         .await
         .expect("create bucket");
-    assert!(resp.status().is_success(), "bucket create: {}", resp.status());
+    assert!(
+        resp.status().is_success(),
+        "bucket create: {}",
+        resp.status()
+    );
 
     static OPENDAL_INIT: std::sync::Once = std::sync::Once::new();
     OPENDAL_INIT.call_once(opendal::install_default);

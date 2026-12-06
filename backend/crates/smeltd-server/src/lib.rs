@@ -14,6 +14,7 @@
 //!
 //! Errors from every route go through [`error::ApiError`].
 
+pub mod ai;
 pub mod alerts;
 pub mod approvals;
 pub mod audit;
@@ -41,6 +42,7 @@ pub mod otel;
 pub mod plugins;
 pub mod project;
 pub mod promotions;
+pub mod quality;
 pub mod runs;
 pub mod schedules;
 pub mod secrets;
@@ -239,6 +241,13 @@ fn api(
             files: Arc::clone(&files),
             secrets: secrets.clone(),
         }))
+        .merge(quality::routes(quality::QualityState {
+            store: Arc::new(quality::QualityStore::for_project(&project.dir)),
+            project: Arc::clone(&project),
+            files: Arc::clone(&files),
+            secrets: secrets.clone(),
+        }))
+        .merge(ai::routes(ai::AiState::new(ai::AiConfig::from_env())))
         .merge(ops::routes(Arc::clone(&runs), alert_store))
         .merge(cluster::routes(cluster::ClusterState {
             elector: Arc::new(cluster::LeaderElector::standalone(

@@ -7,6 +7,7 @@ import {
   Plug,
   Puzzle,
   Settings,
+  ShieldCheck,
   type LucideIcon,
 } from "lucide-react";
 
@@ -18,6 +19,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { href: "/projects", label: "Projects", icon: FolderKanban },
   { href: "/runs", label: "Runs", icon: Play },
   { href: "/ops", label: "Ops", icon: Activity },
+  { href: "/quality", label: "Quality", icon: ShieldCheck },
   { href: "/schedules", label: "Schedules", icon: CalendarClock },
   { href: "/notifications", label: "Notifications", icon: Bell },
   { href: "/connections", label: "Connections", icon: Plug },
