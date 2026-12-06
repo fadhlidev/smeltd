@@ -1224,6 +1224,97 @@
         ],
         "type": "object"
       },
+      "DataService": {
+        "description": "One virtual Data Service exposing a pipeline's output over REST and SQL.",
+        "properties": {
+          "cache_ttl_secs": {
+            "description": "In-memory result cache TTL in seconds (`0` disables caching).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "default_params": {
+            "description": "Default parameters merged with per-request parameters.",
+            "type": "object"
+          },
+          "description": {
+            "description": "Short description shown in Studio and API docs.",
+            "type": "string"
+          },
+          "env": {
+            "description": "Optional environment name (`env/<name>.yaml`).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Unique lowercase service identifier (also the virtual SQL table name).",
+            "type": "string"
+          },
+          "name": {
+            "description": "Human-readable display name.",
+            "type": "string"
+          },
+          "output_node": {
+            "description": "Optional node ID whose output is exposed (defaults to the pipeline's last node).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pipeline_path": {
+            "description": "Project-relative pipeline file (`*.pipeline.yaml`).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "pipeline_path"
+        ],
+        "type": "object"
+      },
+      "DataServiceResult": {
+        "description": "Query result returned by both REST (`/query`) and SQL (`/sql`) data service endpoints.",
+        "properties": {
+          "cached": {
+            "description": "Whether the backing pipeline output was served from the TTL cache.",
+            "type": "boolean"
+          },
+          "columns": {
+            "description": "Output column names in order.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "rows": {
+            "description": "Output rows as JSON objects.",
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "service_id": {
+            "description": "Data service ID.",
+            "type": "string"
+          },
+          "total": {
+            "description": "Total rows before `limit`/`offset` pagination (or total SQL result rows).",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "service_id",
+          "columns",
+          "rows",
+          "total",
+          "cached"
+        ],
+        "type": "object"
+      },
       "DecisionRequest": {
         "additionalProperties": false,
         "description": "Request body of `POST /api/v1/approvals/{id}/approve` and `/reject`.",
@@ -5019,6 +5110,23 @@
         ],
         "type": "object"
       },
+      "VirtualSqlRequest": {
+        "description": "Request body for `POST /api/v1/data-services/{id}/sql`.",
+        "properties": {
+          "params": {
+            "description": "Optional run parameters forwarded to the backing pipeline.",
+            "type": "object"
+          },
+          "sql": {
+            "description": "Read-only `SELECT` SQL query referencing the service ID (or `data`) as table name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sql"
+        ],
+        "type": "object"
+      },
       "Webhook": {
         "additionalProperties": false,
         "description": "An HTTP POST to a URL.",
@@ -6367,6 +6475,248 @@
         "summary": "`POST /connections/{name}/tables`: the tables and views the connection\nsees, each with its columns in order.",
         "tags": [
           "connections"
+        ]
+      }
+    },
+    "/api/v1/data-services": {
+      "get": {
+        "operationId": "list_services",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DataService"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Registered data services"
+          }
+        },
+        "summary": "`GET /api/v1/data-services` — lists all registered virtual data services.",
+        "tags": [
+          "data-services"
+        ]
+      },
+      "post": {
+        "operationId": "upsert_service",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DataService"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataService"
+                }
+              }
+            },
+            "description": "Data service saved"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid data service"
+          }
+        },
+        "summary": "`POST /api/v1/data-services` — registers or updates a virtual data service.",
+        "tags": [
+          "data-services"
+        ]
+      }
+    },
+    "/api/v1/data-services/{id}": {
+      "delete": {
+        "operationId": "delete_service",
+        "parameters": [
+          {
+            "description": "Data service ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Data service deleted"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found"
+          }
+        },
+        "summary": "`DELETE /api/v1/data-services/{id}` — deletes a data service and evicts its cache.",
+        "tags": [
+          "data-services"
+        ]
+      },
+      "get": {
+        "operationId": "get_service",
+        "parameters": [
+          {
+            "description": "Data service ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataService"
+                }
+              }
+            },
+            "description": "Data service definition"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found"
+          }
+        },
+        "summary": "`GET /api/v1/data-services/{id}` — returns one data service definition.",
+        "tags": [
+          "data-services"
+        ]
+      }
+    },
+    "/api/v1/data-services/{id}/query": {
+      "get": {
+        "operationId": "query_rest",
+        "parameters": [
+          {
+            "description": "Data service ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataServiceResult"
+                }
+              }
+            },
+            "description": "Virtual REST query result"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found"
+          }
+        },
+        "summary": "`GET /api/v1/data-services/{id}/query` — queries a data service over REST\nwith optional `limit`, `offset`, and pipeline parameter query strings.",
+        "tags": [
+          "data-services"
+        ]
+      }
+    },
+    "/api/v1/data-services/{id}/sql": {
+      "post": {
+        "operationId": "query_sql",
+        "parameters": [
+          {
+            "description": "Data service ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VirtualSqlRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataServiceResult"
+                }
+              }
+            },
+            "description": "Virtual SQL query result"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid or non-read-only SQL"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found"
+          }
+        },
+        "summary": "`POST /api/v1/data-services/{id}/sql` — executes an ad-hoc read-only\n`SELECT` query against the pipeline's output via embedded DataFusion.",
+        "tags": [
+          "data-services"
         ]
       }
     },
@@ -9313,6 +9663,10 @@
     {
       "description": "Webhook, REST, S3 file-landing, and Kafka message triggers.",
       "name": "triggers"
+    },
+    {
+      "description": "Virtual REST and read-only SQL endpoints over pipeline outputs.",
+      "name": "data-services"
     },
     {
       "description": "Node and task types this build can run.",

@@ -514,6 +514,82 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/data-services": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** `GET /api/v1/data-services` — lists all registered virtual data services. */
+        get: operations["list_services"];
+        put?: never;
+        /** `POST /api/v1/data-services` — registers or updates a virtual data service. */
+        post: operations["upsert_service"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/data-services/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** `GET /api/v1/data-services/{id}` — returns one data service definition. */
+        get: operations["get_service"];
+        put?: never;
+        post?: never;
+        /** `DELETE /api/v1/data-services/{id}` — deletes a data service and evicts its cache. */
+        delete: operations["delete_service"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/data-services/{id}/query": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * `GET /api/v1/data-services/{id}/query` — queries a data service over REST
+         *     with optional `limit`, `offset`, and pipeline parameter query strings.
+         */
+        get: operations["query_rest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/data-services/{id}/sql": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * `POST /api/v1/data-services/{id}/sql` — executes an ad-hoc read-only
+         *     `SELECT` query against the pipeline's output via embedded DataFusion.
+         */
+        post: operations["query_sql"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/diff/{path}": {
         parameters: {
             query?: never;
@@ -2132,6 +2208,41 @@ export interface components {
              */
             total: number;
         };
+        /** @description One virtual Data Service exposing a pipeline's output over REST and SQL. */
+        DataService: {
+            /**
+             * Format: int64
+             * @description In-memory result cache TTL in seconds (`0` disables caching).
+             */
+            cache_ttl_secs?: number;
+            /** @description Default parameters merged with per-request parameters. */
+            default_params?: Record<string, never>;
+            /** @description Short description shown in Studio and API docs. */
+            description?: string;
+            /** @description Optional environment name (`env/<name>.yaml`). */
+            env?: string | null;
+            /** @description Unique lowercase service identifier (also the virtual SQL table name). */
+            id: string;
+            /** @description Human-readable display name. */
+            name: string;
+            /** @description Optional node ID whose output is exposed (defaults to the pipeline's last node). */
+            output_node?: string | null;
+            /** @description Project-relative pipeline file (`*.pipeline.yaml`). */
+            pipeline_path: string;
+        };
+        /** @description Query result returned by both REST (`/query`) and SQL (`/sql`) data service endpoints. */
+        DataServiceResult: {
+            /** @description Whether the backing pipeline output was served from the TTL cache. */
+            cached: boolean;
+            /** @description Output column names in order. */
+            columns: string[];
+            /** @description Output rows as JSON objects. */
+            rows: Record<string, never>[];
+            /** @description Data service ID. */
+            service_id: string;
+            /** @description Total rows before `limit`/`offset` pagination (or total SQL result rows). */
+            total: number;
+        };
         /** @description Request body of `POST /api/v1/approvals/{id}/approve` and `/reject`. */
         DecisionRequest: {
             /** @description Optional reviewer note explaining the decision. */
@@ -3645,6 +3756,13 @@ export interface components {
             /** @description Version of the running binary. */
             version: string;
         };
+        /** @description Request body for `POST /api/v1/data-services/{id}/sql`. */
+        VirtualSqlRequest: {
+            /** @description Optional run parameters forwarded to the backing pipeline. */
+            params?: Record<string, never>;
+            /** @description Read-only `SELECT` SQL query referencing the service ID (or `data`) as table name. */
+            sql: string;
+        };
         /** @description An HTTP POST to a URL. */
         Webhook: {
             /** @description JSON body to send instead of `format`, with `${run.*}` filled in. */
@@ -4599,6 +4717,198 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TableList"];
+                };
+            };
+        };
+    };
+    list_services: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Registered data services */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataService"][];
+                };
+            };
+        };
+    };
+    upsert_service: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DataService"];
+            };
+        };
+        responses: {
+            /** @description Data service saved */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataService"];
+                };
+            };
+            /** @description Invalid data service */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_service: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Data service ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Data service definition */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataService"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_service: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Data service ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Data service deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    query_rest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Data service ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Virtual REST query result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataServiceResult"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    query_sql: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Data service ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VirtualSqlRequest"];
+            };
+        };
+        responses: {
+            /** @description Virtual SQL query result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataServiceResult"];
+                };
+            };
+            /** @description Invalid or non-read-only SQL */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };

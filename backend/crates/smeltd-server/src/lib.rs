@@ -22,6 +22,7 @@ pub mod bundles;
 pub mod catalog;
 pub mod cluster;
 pub mod connections;
+pub mod data_services;
 pub mod definitions;
 pub mod environments;
 pub mod error;
@@ -228,6 +229,12 @@ fn api(
         .merge(triggers::routes(triggers::TriggerState {
             store: Arc::new(triggers::TriggerStore::for_project(&project.dir)),
             runs: Arc::clone(&runs),
+            project: Arc::clone(&project),
+            files: Arc::clone(&files),
+            secrets: secrets.clone(),
+        }))
+        .merge(data_services::routes(data_services::DataServiceState {
+            store: Arc::new(data_services::DataServiceStore::for_project(&project.dir)),
             project: Arc::clone(&project),
             files: Arc::clone(&files),
             secrets: secrets.clone(),
