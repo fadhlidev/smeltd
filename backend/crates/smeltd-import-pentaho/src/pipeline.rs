@@ -116,6 +116,7 @@ pub fn convert(
         tags: vec!["imported".to_owned()],
         params,
         timeout: None,
+        execution_mode: Default::default(),
         nodes,
         links,
         layout,

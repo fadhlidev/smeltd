@@ -70,6 +70,9 @@ arrow-json = "59.3"
 parquet = { version = "59.3", default-features = false, features = ["arrow", "async", "snap", "flate2-rust_backend", "lz4", "zstd"] }
 # Spill files of nodes that hold records (`blocking`, `wait_for_nodes`); same release as arrow.
 arrow-ipc = { version = "59.3", default-features = false }
+# gRPC/Arrow Flight remote link transport for distributed node execution across workers.
+arrow-flight = "59.3"
+tonic = "0.14"
 # Value formatting for log and preview output.
 arrow-cast = { version = "59.3", default-features = false }
 # Row picking (`take`) to split rejected records off a batch.

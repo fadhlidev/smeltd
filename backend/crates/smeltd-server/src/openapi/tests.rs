@@ -116,6 +116,7 @@ const ROUTES: &[&str] = &[
     "POST /api/v1/preview",
     "POST /api/v1/fields",
     "GET /api/v1/ops/summary",
+    "GET /api/v1/cluster/status",
 ];
 
 /// The served document.

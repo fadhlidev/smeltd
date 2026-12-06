@@ -771,6 +771,64 @@
           }
         ]
       },
+      "ClusterRole": {
+        "description": "Role of this control-plane replica inside a Smeltd cluster.",
+        "enum": [
+          "standalone",
+          "leader",
+          "standby"
+        ],
+        "type": "string"
+      },
+      "ClusterStatus": {
+        "description": "Response body of `GET /api/v1/cluster/status`.",
+        "properties": {
+          "active_runs": {
+            "description": "Number of currently active runs across the cluster.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "flight_endpoint": {
+            "description": "Advertised Arrow Flight gRPC endpoint for distributed remote links, if configured.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "leader_id": {
+            "description": "Node ID currently holding leadership.",
+            "type": "string"
+          },
+          "lease_expires_at": {
+            "description": "RFC 3339 UTC timestamp when the active lease expires, if HA is enabled.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "node_id": {
+            "description": "Unique identifier of this control-plane replica.",
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/ClusterRole",
+            "description": "Current HA role (`standalone`, `leader`, or `standby`)."
+          },
+          "workers_total": {
+            "description": "Total registered remote workers.",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "node_id",
+          "role",
+          "leader_id",
+          "workers_total",
+          "active_runs"
+        ],
+        "type": "object"
+      },
       "Column": {
         "description": "One field of the previewed records.",
         "properties": {
@@ -5693,6 +5751,27 @@
         ]
       }
     },
+    "/api/v1/cluster/status": {
+      "get": {
+        "operationId": "status",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClusterStatus"
+                }
+              }
+            },
+            "description": "Cluster HA status"
+          }
+        },
+        "summary": "`GET /api/v1/cluster/status` — HA leader election state, connected worker\ncount, and Arrow Flight endpoint.",
+        "tags": [
+          "cluster"
+        ]
+      }
+    },
     "/api/v1/connections": {
       "get": {
         "operationId": "list_connections",
@@ -8562,6 +8641,10 @@
     {
       "description": "Operations dashboard summary (SLA, trends, top failures, alerts).",
       "name": "ops"
+    },
+    {
+      "description": "Control-plane HA leadership, workers, and Arrow Flight transport.",
+      "name": "cluster"
     },
     {
       "description": "Node and task types this build can run.",

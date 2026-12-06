@@ -377,6 +377,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cluster/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * `GET /api/v1/cluster/status` — HA leader election state, connected worker
+         *     count, and Arrow Flight endpoint.
+         */
+        get: operations["status"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/connections": {
         parameters: {
             query?: never;
@@ -1834,6 +1854,28 @@ export interface components {
             /** @enum {string} */
             type: "email";
         });
+        /**
+         * @description Role of this control-plane replica inside a Smeltd cluster.
+         * @enum {string}
+         */
+        ClusterRole: "standalone" | "leader" | "standby";
+        /** @description Response body of `GET /api/v1/cluster/status`. */
+        ClusterStatus: {
+            /** @description Number of currently active runs across the cluster. */
+            active_runs: number;
+            /** @description Advertised Arrow Flight gRPC endpoint for distributed remote links, if configured. */
+            flight_endpoint?: string | null;
+            /** @description Node ID currently holding leadership. */
+            leader_id: string;
+            /** @description RFC 3339 UTC timestamp when the active lease expires, if HA is enabled. */
+            lease_expires_at?: string | null;
+            /** @description Unique identifier of this control-plane replica. */
+            node_id: string;
+            /** @description Current HA role (`standalone`, `leader`, or `standby`). */
+            role: components["schemas"]["ClusterRole"];
+            /** @description Total registered remote workers. */
+            workers_total: number;
+        };
         /** @description One field of the previewed records. */
         Column: {
             /** @description Field name. */
@@ -4128,6 +4170,26 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cluster HA status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClusterStatus"];
+                };
             };
         };
     };

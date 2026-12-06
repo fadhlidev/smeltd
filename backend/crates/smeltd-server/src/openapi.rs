@@ -35,6 +35,7 @@ pub const UI_PATH: &str = "/api/docs";
         (name = "approvals", description = "Production deploy and schedule approval workflow."),
         (name = "alerts", description = "Alerting rules on run duration, zero records, error rate, and failures."),
         (name = "ops", description = "Operations dashboard summary (SLA, trends, top failures, alerts)."),
+        (name = "cluster", description = "Control-plane HA leadership, workers, and Arrow Flight transport."),
         (name = "catalog", description = "Node and task types this build can run."),
         (name = "definitions", description = "Checks on definitions without running them."),
         (name = "files", description = "Project files and their revisions."),

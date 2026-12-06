@@ -20,11 +20,13 @@ pub mod audit;
 pub mod auth;
 pub mod bundles;
 pub mod catalog;
+pub mod cluster;
 pub mod connections;
 pub mod definitions;
 pub mod environments;
 pub mod error;
 pub mod files;
+pub mod flight;
 pub mod git;
 pub mod import;
 pub mod lineage;
@@ -218,6 +220,14 @@ fn api(
         .merge(approvals::routes(approval_state))
         .merge(alerts::routes(Arc::clone(&alert_store)))
         .merge(ops::routes(Arc::clone(&runs), alert_store))
+        .merge(cluster::routes(cluster::ClusterState {
+            elector: Arc::new(cluster::LeaderElector::standalone(
+                std::env::var("SMELTD_NODE_ID")
+                    .unwrap_or_else(|_| format!("cp-{}", uuid::Uuid::now_v7())),
+            )),
+            runs: Arc::clone(&runs),
+            flight_endpoint: std::env::var("SMELTD_FLIGHT_ENDPOINT").ok(),
+        }))
         .merge(catalog::routes())
         .merge(definitions::routes())
         .merge(project::routes(Arc::clone(&project)))

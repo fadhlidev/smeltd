@@ -333,6 +333,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "arrow-flight"
+version = "59.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "43f998a8cc9ffdc37731b66c0414dccf4f4f11a03d9136d383ef10f95181cd7d"
+dependencies = [
+ "arrow-array",
+ "arrow-buffer",
+ "arrow-cast",
+ "arrow-data",
+ "arrow-ipc",
+ "arrow-schema",
+ "base64 0.23.1",
+ "bytes",
+ "futures",
+ "prost",
+ "prost-types",
+ "tonic",
+ "tonic-prost",
+]
+
+[[package]]
 name = "arrow-ipc"
 version = "59.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8470,7 +8491,10 @@ version = "0.1.0"
 dependencies = [
  "argon2",
  "arrow-array",
+ "arrow-flight",
+ "arrow-ipc",
  "arrow-json",
+ "arrow-schema",
  "axum",
  "base64 0.23.1",
  "cap-std",
@@ -8505,6 +8529,7 @@ dependencies = [
  "tokio",
  "tokio-tungstenite",
  "tokio-util",
+ "tonic",
  "tower",
  "tower-http 0.7.1",
  "tracing",
