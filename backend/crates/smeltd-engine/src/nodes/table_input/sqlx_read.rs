@@ -25,7 +25,7 @@ use crate::nodes::postgres::columns::decimal;
 
 /// How a MySQL column is decoded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum My {
+pub(crate) enum My {
     /// Signed integers, and unsigned ones up to `INT UNSIGNED`.
     Int,
     /// `BIGINT UNSIGNED`: fails above the largest integer.
@@ -50,7 +50,7 @@ enum My {
 
 /// The decoding and smeltd type of a MySQL column of type `type_name`, as
 /// sqlx names it; `None` when it has no smeltd type.
-fn my_kind(type_name: &str) -> Option<(My, ValueType)> {
+pub(crate) fn my_kind(type_name: &str) -> Option<(My, ValueType)> {
     let ty = Dialect::Mysql.value_type(type_name)?;
     let kind = match (ty, type_name) {
         (_, "BIGINT UNSIGNED") => My::UInt,
@@ -77,7 +77,11 @@ fn dec<'r, DB: sqlx::Database, T: Decode<'r, DB>>(v: DB::ValueRef<'r>) -> Result
 ///
 /// # Errors
 /// The driver can't decode the value, or it doesn't fit its smeltd type.
-fn my_cell<'r>(kind: My, v: MySqlValueRef<'r>, buf: &'r mut String) -> Result<Cell<'r>, String> {
+pub(crate) fn my_cell<'r>(
+    kind: My,
+    v: MySqlValueRef<'r>,
+    buf: &'r mut String,
+) -> Result<Cell<'r>, String> {
     if v.is_null() {
         return Ok(Cell::Null);
     }
@@ -149,7 +153,7 @@ pub(crate) async fn mysql(
 
 /// How a SQLite column is read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Lite {
+pub(crate) enum Lite {
     /// Integer values.
     Int,
     /// Real values; integers too.
@@ -235,11 +239,30 @@ fn class(v: &SqliteValueRef<'_>) -> Class {
     }
 }
 
+/// The kinds and the batch of the columns of a prepared SQLite statement,
+/// using each column's declared type (defaulting to text when undeclared).
+///
+/// # Errors
+/// Two columns with one name.
+pub(crate) fn lite_prepared(
+    cols: &[sqlx::sqlite::SqliteColumn],
+    at: &smeltd_core::KeyPath,
+) -> Result<(Vec<Lite>, Batch), Diagnostic> {
+    let mut kinds = Vec::with_capacity(cols.len());
+    let mut columns = Vec::with_capacity(cols.len());
+    for c in cols {
+        let kind = Lite::declared(c.type_info().name()).unwrap_or(Lite::Text);
+        kinds.push(kind);
+        columns.push((c.name().to_owned(), kind.value_type()));
+    }
+    Ok((kinds, Batch::new(columns, at)?))
+}
+
 /// The kinds and the batch of the columns of `row`, the first record.
 ///
 /// # Errors
 /// Two columns with one name.
-fn lite_columns(row: &SqliteRow) -> Result<(Vec<Lite>, Batch), Diagnostic> {
+pub(crate) fn lite_columns(row: &SqliteRow) -> Result<(Vec<Lite>, Batch), Diagnostic> {
     let mut kinds = Vec::with_capacity(row.columns().len());
     let mut columns = Vec::with_capacity(kinds.capacity());
     for (i, c) in row.columns().iter().enumerate() {
@@ -259,7 +282,7 @@ fn lite_columns(row: &SqliteRow) -> Result<(Vec<Lite>, Batch), Diagnostic> {
 /// # Errors
 /// The value is of a storage class the column doesn't take, or can't be
 /// decoded (a date that isn't one).
-fn lite_cell<'r>(
+pub(crate) fn lite_cell<'r>(
     kind: Lite,
     v: SqliteValueRef<'r>,
     buf: &'r mut String,

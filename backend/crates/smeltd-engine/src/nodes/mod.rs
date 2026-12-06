@@ -5,55 +5,89 @@ pub mod abort_pipeline;
 pub mod add_a_checksum;
 pub mod add_constants;
 pub mod add_sequence;
+pub mod analytic_query;
 mod append;
 pub mod append_streams;
 pub mod blocking;
 pub mod calculator;
+pub mod call_db_procedure;
+pub mod clone_record;
+pub mod combination_lookup_update;
 pub mod concat_fields;
 mod constant;
 pub mod csv_file_input;
 pub mod data_grid;
+pub mod data_validator;
+pub mod database_join;
 pub mod database_lookup;
 mod db_source;
 pub mod delete;
 pub mod detect_empty_stream;
+pub mod dimension_lookup_update;
 pub mod dummy;
+mod dw_sql;
+pub mod dynamic_sql_record;
 pub mod excel_input;
 pub mod excel_output;
+pub mod execute_record_sql_script;
 pub mod execute_sql_script;
 pub mod executor;
+pub mod extract_to_records;
 mod feed;
 mod field_value;
 pub(crate) mod file_read;
 mod file_write;
 pub mod filter_records;
+pub mod fixed_file_input;
 pub mod formula;
 pub mod from_result;
 pub mod generate_records;
+pub mod get_data_from_xml;
+pub mod get_file_names;
 pub mod get_files_from_result;
 pub mod get_system_info;
 pub mod get_variables;
 pub mod group_by;
+pub mod hierarchical_json_input;
+pub mod hierarchical_json_output;
+mod http;
+pub mod http_client;
+pub mod http_post;
 pub mod identify_last_record_in_a_stream;
 pub mod if_null;
+pub mod javascript;
 pub mod join_records_cartesian_product;
 pub mod json_input;
 pub mod json_output;
+mod kafka;
+pub mod kafka_consumer;
+pub mod kafka_producer;
 mod keys;
 pub mod merge_join;
 pub mod merge_records_diff;
+pub mod mysql_bulk_loader;
 pub mod null_if;
 pub mod number_range;
+pub mod parquet_input;
+pub mod parquet_output;
 mod plan_cache;
 pub(crate) mod postgres;
+pub mod postgresql_bulk_loader;
+pub mod python_executor;
 pub mod record_denormaliser;
 pub mod record_normaliser;
+pub mod regex_evaluation;
 pub mod replace_in_string;
+pub mod rest_client_step;
 mod route;
+pub mod s3_csv_input;
+pub mod s3_file_output;
+mod script_node;
 pub mod select_values;
 pub mod set_files_in_result;
 pub mod set_variables;
 pub mod sort;
+pub mod sorted_merge;
 pub mod split_field_to_records;
 pub mod split_fields;
 mod spool;
@@ -63,6 +97,8 @@ pub mod stream_lookup;
 pub mod string_operations;
 pub mod sub_pipeline;
 pub mod switch;
+pub mod synchronize_after_merge;
+pub mod table_compare;
 pub mod table_input;
 pub mod table_output;
 pub mod template_injection;
@@ -78,6 +114,8 @@ pub mod upsert;
 pub mod value_mapper;
 pub mod wait_for_nodes;
 pub mod write_to_log;
+pub mod xml_output;
+pub mod zip_file;
 
 use crate::registry::Registry;
 
@@ -87,41 +125,71 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<add_a_checksum::AddAChecksum>()
         .register_node::<add_constants::AddConstants>()
         .register_node::<add_sequence::AddSequence>()
+        .register_node::<analytic_query::AnalyticQuery>()
         .register_node::<append_streams::AppendStreams>()
         .register_node::<calculator::Calculator>()
+        .register_node::<call_db_procedure::CallDbProcedure>()
+        .register_node::<clone_record::CloneRecord>()
+        .register_node::<combination_lookup_update::CombinationLookupUpdate>()
         .register_node::<concat_fields::ConcatFields>()
         .register_node::<csv_file_input::CsvFileInput>()
         .register_node::<data_grid::DataGrid>()
+        .register_node::<data_validator::DataValidator>()
+        .register_node::<database_join::DatabaseJoin>()
         .register_node::<database_lookup::DatabaseLookup>()
         .register_node::<delete::Delete>()
+        .register_node::<dimension_lookup_update::DimensionLookupUpdate>()
         .register_node::<dummy::Dummy>()
+        .register_node::<dynamic_sql_record::DynamicSqlRecord>()
         .register_node::<excel_input::ExcelInput>()
         .register_node::<excel_output::ExcelOutput>()
+        .register_node::<execute_record_sql_script::ExecuteRecordSqlScript>()
         .register_node::<execute_sql_script::ExecuteSqlScript>()
+        .register_node::<extract_to_records::ExtractToRecords>()
         .register_node::<filter_records::FilterRecords>()
+        .register_node::<fixed_file_input::FixedFileInput>()
         .register_node::<formula::Formula>()
         .register_node::<from_result::FromResult>()
         .register_node::<generate_records::GenerateRecords>()
+        .register_node::<get_data_from_xml::GetDataFromXml>()
+        .register_node::<get_file_names::GetFileNames>()
         .register_node::<get_files_from_result::GetFilesFromResult>()
         .register_node::<get_system_info::GetSystemInfo>()
         .register_node::<get_variables::GetVariables>()
         .register_node::<group_by::GroupBy>()
+        .register_node::<hierarchical_json_input::HierarchicalJsonInput>()
+        .register_node::<hierarchical_json_output::HierarchicalJsonOutput>()
+        .register_node::<http_client::HttpClient>()
+        .register_node::<http_post::HttpPost>()
         .register_node::<if_null::IfNull>()
+        .register_node::<javascript::JavaScript>()
         .register_node::<join_records_cartesian_product::JoinRecordsCartesianProduct>()
         .register_node::<json_input::JsonInput>()
         .register_node::<json_output::JsonOutput>()
+        .register_node::<kafka_consumer::KafkaConsumer>()
+        .register_node::<kafka_producer::KafkaProducer>()
         .register_node::<group_by::MemoryGroupBy>()
         .register_node::<merge_join::MergeJoin>()
         .register_node::<merge_records_diff::MergeRecordsDiff>()
+        .register_node::<mysql_bulk_loader::MysqlBulkLoader>()
         .register_node::<null_if::NullIf>()
         .register_node::<number_range::NumberRange>()
+        .register_node::<parquet_input::ParquetInput>()
+        .register_node::<parquet_output::ParquetOutput>()
+        .register_node::<postgresql_bulk_loader::PostgresqlBulkLoader>()
+        .register_node::<python_executor::PythonExecutor>()
         .register_node::<record_denormaliser::RecordDenormaliser>()
         .register_node::<record_normaliser::RecordNormaliser>()
+        .register_node::<regex_evaluation::RegexEvaluation>()
         .register_node::<replace_in_string::ReplaceInString>()
+        .register_node::<rest_client_step::RestClientStep>()
+        .register_node::<s3_csv_input::S3CsvInput>()
+        .register_node::<s3_file_output::S3FileOutput>()
         .register_node::<select_values::SelectValues>()
         .register_node::<set_files_in_result::SetFilesInResult>()
         .register_node::<set_variables::SetVariables>()
         .register_node::<sort::Sort>()
+        .register_node::<sorted_merge::SortedMerge>()
         .register_node::<split_field_to_records::SplitFieldToRecords>()
         .register_node::<split_fields::SplitFields>()
         .register_node::<stream_lookup::StreamLookup>()
@@ -137,7 +205,9 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<sub_pipeline::SubPipelineOutput>()
         .register_node::<sub_pipeline::SubPipelineSimple>()
         .register_node::<switch::Switch>()
+        .register_node::<synchronize_after_merge::SynchronizeAfterMerge>()
         .register_node::<template_injection::TemplateInjection>()
+        .register_node::<table_compare::TableCompare>()
         .register_node::<table_input::TableInput>()
         .register_node::<table_output::TableOutput>()
         .register_node::<text_file_input::TextFileInput>()
@@ -148,7 +218,9 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<update::Update>()
         .register_node::<upsert::Upsert>()
         .register_node::<value_mapper::ValueMapper>()
-        .register_node::<write_to_log::WriteToLog>();
+        .register_node::<write_to_log::WriteToLog>()
+        .register_node::<xml_output::XmlOutput>()
+        .register_node::<zip_file::ZipFile>();
 }
 
 /// Helpers shared by node tests: build configs, run a node on given batches.
@@ -179,6 +251,7 @@ pub(crate) mod testing {
         let io = NodeIo {
             step: "test".into(),
             input: Input::new(input, stats.clone()),
+            streams: Vec::new(),
             info: InfoInputs::new(Vec::new(), stats),
             output,
             result: Arc::default(),

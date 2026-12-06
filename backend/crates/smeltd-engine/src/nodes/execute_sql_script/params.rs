@@ -19,10 +19,10 @@ use crate::nodes::postgres::Kind;
 use crate::nodes::postgres::plan::{Pick, TableColumn, kind_of};
 
 /// A query being bound.
-pub(super) type PgQuery<'q> = Query<'q, Postgres, PgArguments>;
+pub(crate) type PgQuery<'q> = Query<'q, Postgres, PgArguments>;
 
 /// The parameters of a statement.
-pub(super) struct Params {
+pub(crate) struct Params {
     /// As plan columns (`$1`, `$2`, ...).
     pub table: Vec<TableColumn>,
     /// Their kinds.
@@ -37,7 +37,7 @@ pub(super) struct Params {
 /// # Errors
 /// A parameter count other than the length of `params` (at `params`), or
 /// a parameter of a type that can't be bound (at `sql`).
-pub(super) fn columns(statement: &PgStatement, params: &[Param]) -> Result<Params, Diagnostic> {
+pub(crate) fn columns(statement: &PgStatement, params: &[Param]) -> Result<Params, Diagnostic> {
     let types = match statement.parameters() {
         Some(sqlx::Either::Left(types)) => types,
         _ => &[],
@@ -88,7 +88,7 @@ pub(super) fn columns(statement: &PgStatement, params: &[Param]) -> Result<Param
 /// # Errors
 /// A json value that isn't JSON or a numeric that doesn't parse (only on
 /// a bug: the plan checked both).
-pub(super) fn bind<'q>(
+pub(crate) fn bind<'q>(
     q: PgQuery<'q>,
     kind: Kind,
     a: &'q ArrayRef,

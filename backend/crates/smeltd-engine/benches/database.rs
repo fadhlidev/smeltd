@@ -310,6 +310,28 @@ fn bench_update_delete(c: &mut Criterion) {
             BatchSize::PerIteration,
         );
     });
+    let sync_in: Vec<RecordBatch> = input
+        .iter()
+        .map(|b| {
+            let flags: ArrayRef = Arc::new(StringArray::from(vec!["changed"; b.num_rows()]));
+            let mut fields: Vec<_> = b.schema().fields().iter().cloned().collect();
+            fields.push(Arc::new(Field::new("flag", DataType::Utf8, true)));
+            let mut cols = b.columns().to_vec();
+            cols.push(flags);
+            RecordBatch::try_new(Arc::new(Schema::new(fields)), cols).expect("sync batch")
+        })
+        .collect();
+    let sync_cfg = json!({ "host": host, "port": port, "database": DATABASE, "user": USER,
+        "password": PASSWORD, "sslmode": "disable", "table": "bench_rows",
+        "keys": [{ "name": "id" }] });
+    keyed(&rt, &host, port, rows);
+    group.bench_function("synchronize_after_merge", |b| {
+        b.iter_batched(
+            || (build("synchronize_after_merge", &sync_cfg), sync_in.clone()),
+            |(node, input)| black_box(rt.block_on(run_detached(node, Some(input), &[]))),
+            BatchSize::SmallInput,
+        );
+    });
     group.finish();
 }
 
@@ -357,6 +379,138 @@ fn bench_execute_sql_script(c: &mut Criterion) {
             |(node, input)| black_box(rt.block_on(run_detached(node, Some(input), &[]))),
             BatchSize::SmallInput,
         );
+    });
+    let join_cfg = json!({ "host": host, "port": port, "database": DATABASE, "user": USER,
+        "password": PASSWORD, "sslmode": "disable",
+        "sql": "SELECT name, amount FROM bench_rows WHERE id = $1",
+        "params": [{ "name": "id" }], "outer": true });
+    group.bench_function("database_join", |b| {
+        b.iter_batched(
+            || (build("database_join", &join_cfg), input.clone()),
+            |(node, input)| black_box(rt.block_on(run_detached(node, Some(input), &[]))),
+            BatchSize::SmallInput,
+        );
+    });
+    let dyn_input: Vec<RecordBatch> = input
+        .iter()
+        .map(|b| {
+            let qs: ArrayRef =
+                Arc::new(StringArray::from_iter_values((0..b.num_rows()).map(|i| {
+                    format!("SELECT name FROM bench_rows WHERE id = {}", i + 1)
+                })));
+            RecordBatch::try_from_iter([("q", qs)]).expect("dyn batch")
+        })
+        .collect();
+    let dyn_cfg = json!({ "host": host, "port": port, "database": DATABASE, "user": USER,
+        "password": PASSWORD, "sslmode": "disable", "sql_field": "q", "outer": true });
+    group.bench_function("dynamic_sql_record", |b| {
+        b.iter_batched(
+            || (build("dynamic_sql_record", &dyn_cfg), dyn_input.clone()),
+            |(node, input)| black_box(rt.block_on(run_detached(node, Some(input), &[]))),
+            BatchSize::SmallInput,
+        );
+    });
+    let row_sql_cfg = json!({ "host": host, "port": port, "database": DATABASE, "user": USER,
+        "password": PASSWORD, "sslmode": "disable", "sql_field": "q" });
+    group.bench_function("execute_record_sql_script", |b| {
+        b.iter_batched(
+            || {
+                (
+                    build("execute_record_sql_script", &row_sql_cfg),
+                    dyn_input.clone(),
+                )
+            },
+            |(node, input)| black_box(rt.block_on(run_detached(node, Some(input), &[]))),
+            BatchSize::SmallInput,
+        );
+    });
+    rt.block_on(async {
+        let mut conn: PgConnection = PgConnectOptions::new_without_pgpass()
+            .host(&host)
+            .port(port)
+            .username(USER)
+            .password(PASSWORD)
+            .database(DATABASE)
+            .connect()
+            .await
+            .expect("connect");
+        sqlx::raw_sql("CREATE OR REPLACE FUNCTION bench_double(x int8) RETURNS int8 AS $$ SELECT x * 2 $$ LANGUAGE SQL")
+            .execute(&mut conn)
+            .await
+            .expect("function");
+    });
+    let proc_cfg = json!({ "host": host, "port": port, "database": DATABASE, "user": USER,
+        "password": PASSWORD, "sslmode": "disable",
+        "procedure": "bench_double", "args": [{ "field": "id" }], "result": "doubled" });
+    group.bench_function("call_db_procedure", |b| {
+        b.iter_batched(
+            || (build("call_db_procedure", &proc_cfg), input.clone()),
+            |(node, input)| black_box(rt.block_on(run_detached(node, Some(input), &[]))),
+            BatchSize::SmallInput,
+        );
+    });
+    rt.block_on(async {
+        let mut conn: PgConnection = PgConnectOptions::new_without_pgpass()
+            .host(&host)
+            .port(port)
+            .username(USER)
+            .password(PASSWORD)
+            .database(DATABASE)
+            .connect()
+            .await
+            .expect("connect");
+        sqlx::raw_sql(
+            "DROP TABLE IF EXISTS bench_combo; CREATE TABLE bench_combo (tk int8 PRIMARY KEY, id int8);
+             DROP TABLE IF EXISTS bench_dim; CREATE TABLE bench_dim (tk int8 PRIMARY KEY, version int8, date_from text, date_to text, id int8);",
+        )
+        .execute(&mut conn)
+        .await
+        .expect("dw tables");
+    });
+    let combo_cfg = json!({ "host": host, "port": port, "database": DATABASE, "user": USER,
+        "password": PASSWORD, "sslmode": "disable", "table": "bench_combo",
+        "keys": [{ "name": "id" }], "technical_key": "tk" });
+    group.bench_function("combination_lookup_update", |b| {
+        b.iter_batched(
+            || {
+                (
+                    build("combination_lookup_update", &combo_cfg),
+                    input.clone(),
+                )
+            },
+            |(node, input)| black_box(rt.block_on(run_detached(node, Some(input), &[]))),
+            BatchSize::SmallInput,
+        );
+    });
+    let dim_cfg = json!({ "host": host, "port": port, "database": DATABASE, "user": USER,
+        "password": PASSWORD, "sslmode": "disable", "table": "bench_dim",
+        "keys": [{ "name": "id" }], "technical_key": "tk" });
+    group.bench_function("dimension_lookup_update", |b| {
+        b.iter_batched(
+            || (build("dimension_lookup_update", &dim_cfg), input.clone()),
+            |(node, input)| black_box(rt.block_on(run_detached(node, Some(input), &[]))),
+            BatchSize::SmallInput,
+        );
+    });
+    // `table_compare` uses a ConnectionRef; benchmark config construction here.
+    let cmp_cfg = json!({ "reference_connection": "bench", "reference_table": "bench_rows",
+        "compare_table": "bench_rows", "key_fields": ["id"] });
+    group.bench_function("table_compare", |b| {
+        b.iter(|| black_box(build("table_compare", &cmp_cfg)));
+    });
+    let pg_bulk_cfg = json!({ "host": host, "port": port, "database": DATABASE, "user": USER,
+        "password": PASSWORD, "sslmode": "disable", "table": "bench_rows", "load_action": "truncate" });
+    group.bench_function("postgresql_bulk_loader", |b| {
+        b.iter_batched(
+            || (build("postgresql_bulk_loader", &pg_bulk_cfg), input.clone()),
+            |(node, input)| black_box(rt.block_on(run_detached(node, Some(input), &[]))),
+            BatchSize::SmallInput,
+        );
+    });
+    let my_bulk_cfg =
+        json!({ "connection": "bench", "table": "bench_rows", "load_action": "replace" });
+    group.bench_function("mysql_bulk_loader", |b| {
+        b.iter(|| black_box(build("mysql_bulk_loader", &my_bulk_cfg)));
     });
     group.finish();
 }

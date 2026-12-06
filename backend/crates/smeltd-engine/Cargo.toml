@@ -49,6 +49,7 @@ arrow-csv.workspace = true
 lettre.workspace = true
 process-wrap.workspace = true
 arrow-json.workspace = true
+parquet.workspace = true
 arrow-ipc.workspace = true
 tempfile.workspace = true
 opendal.workspace = true
@@ -71,11 +72,14 @@ bb8.workspace = true
 clickhouse.workspace = true
 clickhouse-ext-arrow.workspace = true
 reqwest.workspace = true
+rskafka.workspace = true
 jsonwebtoken.workspace = true
 rsa.workspace = true
 futures-util.workspace = true
 pgpq.workspace = true
 bytes.workspace = true
+roxmltree.workspace = true
+zip.workspace = true
 
 [dev-dependencies]
 # Hand-written baseline of the CSV end-to-end bench (examples/csv_baseline.rs).

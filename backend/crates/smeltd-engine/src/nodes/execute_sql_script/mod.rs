@@ -74,7 +74,7 @@ mod batch;
 mod batch_tests;
 #[cfg(test)]
 mod connection_tests;
-mod params;
+pub(crate) mod params;
 mod run;
 mod sql;
 #[cfg(test)]

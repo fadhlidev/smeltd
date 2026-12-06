@@ -43,7 +43,7 @@ use crate::types::{self, DECIMAL_PRECISION, DEFAULT_SCALE};
 
 /// One value as a driver read it, in the form its Arrow array stores.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) enum Cell<'a> {
+pub(crate) enum Cell<'a> {
     /// SQL null.
     Null,
     /// An integer.
@@ -152,7 +152,7 @@ impl Col {
 
 /// The columns of a result and the records read into the batch being
 /// built.
-pub(super) struct Batch {
+pub(crate) struct Batch {
     /// Column names, for messages.
     names: Vec<String>,
     /// One builder per column.
@@ -168,7 +168,7 @@ impl Batch {
     ///
     /// # Errors
     /// Two columns with one name, pointed at `at`.
-    pub(super) fn new(columns: Vec<(String, ValueType)>, at: &KeyPath) -> Result<Self, Diagnostic> {
+    pub(crate) fn new(columns: Vec<(String, ValueType)>, at: &KeyPath) -> Result<Self, Diagnostic> {
         for (i, (name, _)) in columns.iter().enumerate() {
             if columns[..i].iter().any(|(n, _)| n == name) {
                 return Err(Diagnostic::error(format!(
@@ -199,22 +199,35 @@ impl Batch {
         self.rows
     }
 
+    /// Schema of every batch.
+    pub(crate) fn schema(&self) -> &SchemaRef {
+        &self.schema
+    }
+
     /// Appends `cell` to column `i` of record number `n` (from 1, for
     /// messages). Call [`Batch::end_row`] once every column has a value.
     ///
     /// # Errors
     /// The cell doesn't fit the column; see [`Batch::bad`].
-    pub(super) fn push(&mut self, i: usize, n: u64, cell: Cell<'_>) -> Result<(), Diagnostic> {
+    pub(crate) fn push(&mut self, i: usize, n: u64, cell: Cell<'_>) -> Result<(), Diagnostic> {
         self.cols[i].push(cell).map_err(|e| self.bad(i, n, e))
     }
 
+    /// Appends one all-null row (used by outer joins when a query returns no rows).
+    pub(crate) fn push_nulls(&mut self) {
+        for col in &mut self.cols {
+            let _ = col.push(Cell::Null);
+        }
+        self.rows += 1;
+    }
+
     /// Counts the record whose values were just pushed.
-    pub(super) fn end_row(&mut self) {
+    pub(crate) fn end_row(&mut self) {
         self.rows += 1;
     }
 
     /// The problem for column `i` of record `n` with the driver's `detail`.
-    pub(super) fn bad(&self, i: usize, n: u64, detail: impl Into<String>) -> Diagnostic {
+    pub(crate) fn bad(&self, i: usize, n: u64, detail: impl Into<String>) -> Diagnostic {
         Diagnostic::error(format!(
             "Column \"{}\" of record {n} could not be read.",
             self.names[i]
@@ -226,7 +239,7 @@ impl Batch {
     ///
     /// # Errors
     /// Only on a bug: columns are built to match the schema.
-    pub(super) fn finish(&mut self) -> Result<RecordBatch, Diagnostic> {
+    pub(crate) fn finish(&mut self) -> Result<RecordBatch, Diagnostic> {
         let arrays: Vec<ArrayRef> = self.cols.iter_mut().map(Col::finish).collect();
         self.rows = 0;
         RecordBatch::try_new(self.schema.clone(), arrays).map_err(arrow_problem)
@@ -289,7 +302,7 @@ pub(super) fn rescale(value: i128, scale: u8) -> Result<i128, String> {
 }
 
 /// The problem for a column whose database type has no smeltd type.
-pub(super) fn unreadable(name: &str, type_name: &str, at: &KeyPath) -> Diagnostic {
+pub(crate) fn unreadable(name: &str, type_name: &str, at: &KeyPath) -> Diagnostic {
     Diagnostic::error(format!(
         "Column \"{name}\" has the type {}, which can't be read. Cast it in the query to a type that can.",
         type_name.to_lowercase()

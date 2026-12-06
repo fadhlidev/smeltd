@@ -65,6 +65,10 @@ pub struct NodeIo {
     pub step: Arc<str>,
     /// Batches from every main link into the node, merged in arrival order.
     pub input: Input,
+    /// Per-link main streams (label, input) for nodes with
+    /// [`NodeSpec::SEPARATE_INPUTS`](crate::registry::NodeSpec::SEPARATE_INPUTS);
+    /// empty for all other nodes.
+    pub streams: Vec<(Box<str>, Input)>,
     /// Named info streams (links with `input:`), each delivered whole to every copy.
     pub info: InfoInputs,
     /// Main links out of the node.

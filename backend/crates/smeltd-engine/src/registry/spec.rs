@@ -35,6 +35,12 @@ pub trait NodeSpec {
     /// order or reads whole info streams that copies would each repeat.
     /// `copies` above 1 is then a definition error.
     const SINGLE_COPY: bool = false;
+    /// True when each plain link into the node keeps its own input stream in
+    /// [`NodeIo::streams`](crate::pipeline::NodeIo::streams) instead of
+    /// sharing [`NodeIo::input`](crate::pipeline::NodeIo::input). For nodes
+    /// such as `sorted_merge` that read several unnamed inputs while keeping
+    /// each input's own order.
+    const SEPARATE_INPUTS: bool = false;
     /// Palette group the node is listed under.
     const CATEGORY: Category = Category::Utility;
     /// Icon Studio draws for the node: a Lucide icon name in kebab-case

@@ -144,3 +144,35 @@ async fn stream_lookup_enriches_records() {
     assert_eq!(c[3], ("lost", StepStatus::Succeeded, 1, 0));
     assert_eq!(c[5], ("ok", StepStatus::Succeeded, 2, 0));
 }
+
+/// `sorted_merge` merges three sorted branches into one globally sorted stream.
+#[tokio::test]
+async fn sorted_merge_combines_sorted_inputs() {
+    let r = run(
+        "[{ id: a, type: data_grid,
+            fields: [{ name: k, type: integer }, { name: src, type: string }],
+            rows: [[5, a], [1, a]] },
+          { id: sa, type: sort, fields: [{ name: k }] },
+          { id: b, type: data_grid,
+            fields: [{ name: k, type: integer }, { name: src, type: string }],
+            rows: [[4, b], [2, b]] },
+          { id: sb, type: sort, fields: [{ name: k }] },
+          { id: c, type: data_grid,
+            fields: [{ name: k, type: integer }, { name: src, type: string }],
+            rows: [[3, c]] },
+          { id: sc, type: sort, fields: [{ name: k }] },
+          { id: merge, type: sorted_merge, fields: [{ name: k }] },
+          { id: seq, type: add_sequence, field: n },
+          { id: check, type: filter_records, condition: { field: n, op: eq, other: k } },
+          { id: ok, type: dummy }]",
+        "[{ from: a, to: sa }, { from: b, to: sb }, { from: c, to: sc },
+          { from: sa, to: merge }, { from: sb, to: merge }, { from: sc, to: merge },
+          { from: merge, to: seq }, { from: seq, to: check },
+          { from: check, to: ok, port: \"true\" }]",
+    )
+    .await;
+    assert_eq!(r.status, RunStatus::Succeeded, "{:?}", r.first_error());
+    let c = counts(&r);
+    assert_eq!(c[6], ("merge", StepStatus::Succeeded, 5, 5));
+    assert_eq!(c[9], ("ok", StepStatus::Succeeded, 5, 0));
+}

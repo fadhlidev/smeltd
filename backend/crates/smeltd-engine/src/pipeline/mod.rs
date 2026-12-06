@@ -40,7 +40,7 @@ use tracing::Instrument;
 
 pub use detached::{
     Detached, run_detached, run_detached_after, run_detached_in_task, run_detached_info,
-    run_detached_rejecting,
+    run_detached_rejecting, run_detached_streams,
 };
 pub use env::{NodeEnv, SubPorts};
 pub use finished::Finished;
@@ -292,11 +292,14 @@ fn wire(
     let copies = |n: &smeltd_spec::Node| n.copies.max(1) as usize;
     let mut main_tx = Vec::with_capacity(p.nodes.len());
     let mut main_rx = Vec::with_capacity(p.nodes.len());
+    // Per node: separate main streams, for `SEPARATE_INPUTS` nodes.
+    let mut separate: Vec<Vec<NamedRx>> = vec![Vec::new(); p.nodes.len()];
     // Per node: (input name, one channel per copy).
     let mut info: Vec<Vec<InfoQueue>> = Vec::with_capacity(p.nodes.len());
     for n in &p.nodes {
         let into = || p.links.iter().filter(|l| l.to == n.id);
-        let (tx, rx) = if into().any(|l| l.input.is_none()) {
+        let split = env.registry.separate_inputs(&n.node_type);
+        let (tx, rx) = if !split && into().any(|l| l.input.is_none()) {
             let (tx, rx) = async_channel::bounded(LINK_CAPACITY);
             (Some(tx), Some(rx))
         } else {
@@ -335,6 +338,15 @@ fn wire(
             continue;
         };
         let txs: Vec<_> = match l.input.as_deref() {
+            None if env.registry.separate_inputs(&p.nodes[to].node_type) => {
+                let (tx, rx) = async_channel::bounded(LINK_CAPACITY);
+                let label: Box<str> = match l.port.as_deref() {
+                    Some(port) => format!("{}:{port}", l.from).into(),
+                    None => l.from.as_str().into(),
+                };
+                separate[to].push((label, rx));
+                vec![tx]
+            }
             None => main_tx[to].iter().cloned().collect(),
             Some(name) => info[to]
                 .iter()
@@ -400,6 +412,10 @@ fn wire(
                 .map(|((output, streams), rx)| NodeIo {
                     step: n.id.as_str().into(),
                     input: Input::new(rx, stats.clone()),
+                    streams: std::mem::take(&mut separate[i])
+                        .into_iter()
+                        .map(|(name, rx)| (name, Input::new(Some(rx), stats.clone())))
+                        .collect(),
                     info: InfoInputs::new(
                         streams
                             .into_iter()

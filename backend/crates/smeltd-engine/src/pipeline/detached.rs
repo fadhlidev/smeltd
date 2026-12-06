@@ -62,7 +62,29 @@ pub async fn run_detached_info(
     info: Vec<(&str, Vec<RecordBatch>)>,
     ports: &[&str],
 ) -> Result<Detached, Diagnostic> {
-    detached(node, input, info, Arc::default(), ports, false).await
+    detached(node, input, Vec::new(), info, Arc::default(), ports, false).await
+}
+
+/// [`run_detached`] for nodes with [`NodeSpec::SEPARATE_INPUTS`](crate::registry::NodeSpec::SEPARATE_INPUTS),
+/// feeding each `(label, batches)` pair as its own stream in [`NodeIo::streams`].
+///
+/// # Errors
+/// The node's own failure.
+pub async fn run_detached_streams(
+    node: Box<dyn Node>,
+    streams: Vec<(&str, Vec<RecordBatch>)>,
+    ports: &[&str],
+) -> Result<Detached, Diagnostic> {
+    detached(
+        node,
+        None,
+        streams,
+        Vec::new(),
+        Arc::default(),
+        ports,
+        false,
+    )
+    .await
 }
 
 /// [`run_detached_info`] with an error link: rejected records come back in
@@ -77,7 +99,7 @@ pub async fn run_detached_rejecting(
     info: Vec<(&str, Vec<RecordBatch>)>,
     ports: &[&str],
 ) -> Result<Detached, Diagnostic> {
-    detached(node, input, info, Arc::default(), ports, true).await
+    detached(node, input, Vec::new(), info, Arc::default(), ports, true).await
 }
 
 /// [`run_detached`] of a source as the next task of a workflow: `previous`
@@ -110,7 +132,16 @@ pub async fn run_detached_in_task(
     ports: &[&str],
 ) -> Result<(Detached, TaskResult), Diagnostic> {
     let result = Arc::new(ResultIo::new(Arc::new(previous)));
-    let done = detached(node, input, Vec::new(), Arc::clone(&result), ports, false).await?;
+    let done = detached(
+        node,
+        input,
+        Vec::new(),
+        Vec::new(),
+        Arc::clone(&result),
+        ports,
+        false,
+    )
+    .await?;
     let (records, files) = result.take();
     let added = TaskResult {
         records,
@@ -126,6 +157,7 @@ pub async fn run_detached_in_task(
 async fn detached(
     node: Box<dyn Node>,
     input: Option<Vec<RecordBatch>>,
+    streams: Vec<(&str, Vec<RecordBatch>)>,
     info: Vec<(&str, Vec<RecordBatch>)>,
     result: Arc<ResultIo>,
     ports: &[&str],
@@ -133,6 +165,15 @@ async fn detached(
 ) -> Result<Detached, Diagnostic> {
     let stats = Arc::new(Stats::default());
     let rx = input.map(filled);
+    let streams = streams
+        .into_iter()
+        .map(|(name, batches)| {
+            (
+                name.into(),
+                Input::new(Some(filled(batches)), stats.clone()),
+            )
+        })
+        .collect();
     let info = info
         .into_iter()
         .map(|(name, batches)| {
@@ -158,6 +199,7 @@ async fn detached(
     let io = NodeIo {
         step: "detached".into(),
         input: Input::new(rx, stats.clone()),
+        streams,
         info: InfoInputs::new(info, stats.clone()),
         output,
         result,

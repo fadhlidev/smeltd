@@ -37,6 +37,11 @@ proptest! {
                  { "name": "id", "path": "$[*].id", "type": "integer" }] })),
             ("excel_output", json!({ "file": file("x.xlsx"), "header": true }),
              "excel_input", json!({ "file": file("x.xlsx"), "header": true, "fields": fields() })),
+            ("xml_output", json!({ "file": file("x.xml") }),
+             "get_data_from_xml", json!({ "file": file("x.xml"), "loop_xpath": "/rows/row",
+                 "fields": [{ "name": "id", "xpath": "id", "type": "integer" }] })),
+            ("parquet_output", json!({ "file": file("p.parquet") }),
+             "parquet_input", json!({ "file": file("p.parquet") })),
         ];
         for (writer, wcfg, reader, rcfg) in pairs {
             let d = run(writer, wcfg, Some(&input), Vec::new(), &[])?;
@@ -46,6 +51,13 @@ proptest! {
             prop_assert_eq!(back.records_out, count(&input), "{} records", reader);
             prop_assert_eq!(ids(&back.batches), ids(&input), "{} ids", reader);
         }
+        let h = run("hierarchical_json_output", json!({ "file": file("h.json") }), Some(&input), Vec::new(), &[])?;
+        conserved("hierarchical_json_output", &h, &input, 0)?;
+        let z = run("zip_file", json!({ "source_field": "s", "target_file": file("z.zip") }), Some(&input), Vec::new(), &[])?;
+        conserved("zip_file", &z, &input, 0)?;
+        let _s3_out = node("s3_file_output", json!({ "bucket": "b", "key": "out.csv" }));
+        let _kc = node("kafka_consumer", json!({ "brokers": ["localhost:9092"], "topic": "t" }));
+        let _kp = node("kafka_producer", json!({ "brokers": ["localhost:9092"], "topic": "t", "message_field": "s" }));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -57,6 +69,57 @@ proptest! {
         let cfg = json!({ "source_field": "s", "fields": [{ "name": "v", "path": "$" }] });
         let d = run("json_input", cfg, Some(&input), Vec::new(), &[])?;
         conserved("json_input", &d, &input, 0)?;
+
+        let cfg = json!({ "source_field": "s", "target_field": "doc" });
+        let d = run("hierarchical_json_input", cfg, Some(&input), Vec::new(), &[])?;
+        conserved("hierarchical_json_input", &d, &input, 0)?;
+
+        let cfg = json!({ "source_field": "s", "fields": [{ "name": "v", "path": "$" }] });
+        let d = run("extract_to_records", cfg, Some(&input), Vec::new(), &[])?;
+        conserved("extract_to_records", &d, &input, 0)?;
+
+        let cfg = json!({ "source_field": "s", "loop_xpath": "/x", "fields": [{ "name": "v", "xpath": "." }] });
+        let d = run("get_data_from_xml", cfg, Some(&input), Vec::new(), &[])?;
+        conserved("get_data_from_xml", &d, &input, 0)?;
+    }
+
+    /// `fixed_file_input` reads back every fixed-width line once; `get_file_names`
+    /// lists every created file once; `s3_csv_input` validates its S3 config.
+    #[test]
+    fn fixed_and_file_listing_conserve_entries(n in 0_usize..25) {
+        let dir = scratch("fixed-list");
+        let fixed_path = dir.join("fixed.txt");
+        let body: String = (0..n).map(|i| format!("{i:>6}\n")).collect();
+        std::fs::write(&fixed_path, body).expect("write fixed");
+        let d = run(
+            "fixed_file_input",
+            json!({ "file": text(&fixed_path), "fields": [{ "name": "id", "type": "integer", "width": 6 }] }),
+            None,
+            Vec::new(),
+            &[],
+        )?;
+        prop_assert_eq!(d.records_out, n as u64);
+        prop_assert_eq!(ids(&d.batches), (0..n as i64).collect::<Vec<_>>());
+
+        let list_dir = dir.join("items");
+        std::fs::create_dir(&list_dir).expect("items dir");
+        for i in 0..n {
+            std::fs::write(list_dir.join(format!("f{i:02}.dat")), "x").expect("file");
+        }
+        let d = run(
+            "get_file_names",
+            json!({ "paths": [{ "path": text(&list_dir) }] }),
+            None,
+            Vec::new(),
+            &[],
+        )?;
+        prop_assert_eq!(d.records_out, n as u64);
+
+        // `s3_csv_input` builds cleanly with bucket+key (network read is outside local proptest).
+        let _s3 = node("s3_csv_input", json!({
+            "bucket": "b", "key": "k.csv", "fields": [{ "name": "id", "type": "integer" }]
+        }));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Sources send exactly what they were set up with: a grid its rows,

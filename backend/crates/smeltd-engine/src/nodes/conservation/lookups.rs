@@ -136,4 +136,69 @@ proptest! {
         got.sort_unstable();
         prop_assert_eq!(got, want);
     }
+
+    /// `sorted_merge` sends every record of every sorted input stream once,
+    /// in key order (nulls last) with ties broken in stream order.
+    #[test]
+    fn sorted_merge_merges_every_record(a in rows(), b in rows(), c in rows(), sizes in sizes()) {
+        let (a, b, c) = (sorted(a), sorted(b), sorted(c));
+        let ba = batches_from(&a, &sizes, 0);
+        let bb = batches_from(&b, &sizes, 1_000);
+        let bc = batches_from(&c, &sizes, 2_000);
+        let cfg = json!({ "fields": [{ "name": "k" }] });
+        let streams = vec![("a", ba.clone()), ("b", bb.clone()), ("c", bc.clone())];
+        let d = super::block_on(crate::pipeline::run_detached_streams(
+            super::node("sorted_merge", cfg),
+            streams,
+            &[],
+        ))
+        .map_err(|e| proptest::test_runner::TestCaseError::fail(format!("sorted_merge failed: {e}")))?;
+        let total = count(&ba) + count(&bb) + count(&bc);
+        prop_assert_eq!(d.records_in, total);
+        prop_assert_eq!(d.records_out, total);
+        prop_assert_eq!(d.records_out, count(&d.batches));
+        // Expected order: sorted by (k is null, k, stream_idx, arrival_idx).
+        let mut expected: Vec<(bool, Option<i64>, usize, i64)> = Vec::new();
+        for (stream_idx, (rows, base)) in [(&a, 0_i64), (&b, 1_000), (&c, 2_000)].into_iter().enumerate() {
+            for (row, id) in rows.iter().zip(base..) {
+                expected.push((row.0.is_none(), row.0, stream_idx, id));
+            }
+        }
+        expected.sort();
+        let want_ids: Vec<i64> = expected.into_iter().map(|(_, _, _, id)| id).collect();
+        prop_assert_eq!(ids(&d.batches), want_ids);
+    }
+
+    /// `http_client`, `http_post`, and `rest_client_step` account for every
+    /// incoming record once (sent or rejected) in arrival order.
+    #[test]
+    fn http_nodes_conserve_every_record(rows in prop::collection::vec((prop::option::of(0_i64..5), prop::option::of(prop::sample::select(super::TEXTS.as_slice()))), 0..12), sizes in sizes()) {
+        let input = batches(&rows, &sizes);
+        super::block_on(async {
+            use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
+            let addr = listener.local_addr().expect("addr");
+            let srv = tokio::spawn(async move {
+                while let Ok((mut sock, _)) = listener.accept().await {
+                    tokio::spawn(async move {
+                        let mut buf = [0u8; 2048];
+                        let _ = sock.read(&mut buf).await;
+                        let _ = sock.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok").await;
+                    });
+                }
+            });
+            let url = format!("http://{addr}/ping");
+            for (ty, cfg) in [
+                ("http_client", json!({ "url": url, "query": [{ "field": "k" }] })),
+                ("http_post", json!({ "url": url, "body_field": "s" })),
+                ("rest_client_step", json!({ "url": url, "method": "PATCH", "body_field": "s" })),
+            ] {
+                let d = super::run_async(ty, cfg, Some(&input), Vec::new(), &[]).await?;
+                conserved(ty, &d, &input, 0)?;
+                super::in_order(ty, &d.batches)?;
+            }
+            srv.abort();
+            Ok::<_, proptest::test_runner::TestCaseError>(())
+        })?;
+    }
 }

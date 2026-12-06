@@ -66,6 +66,8 @@ arrow-csv = "59.3"
 arrow-schema = "59.3"
 # Record batches to JSON objects (`json_output`); same release as arrow.
 arrow-json = "59.3"
+# Columnar Parquet reading and writing (`parquet_input`, `parquet_output`); same release as arrow.
+parquet = { version = "59.3", default-features = false, features = ["arrow", "async", "snap", "flate2-rust_backend", "lz4", "zstd"] }
 # Spill files of nodes that hold records (`blocking`, `wait_for_nodes`); same release as arrow.
 arrow-ipc = { version = "59.3", default-features = false }
 # Value formatting for log and preview output.
@@ -155,6 +157,8 @@ clickhouse-ext-arrow = "0.2.0"
 # already pulls in. `query`/`form` build BigQuery URLs and its token
 # exchange (serde_urlencoded, already in the tree through axum).
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "json", "http2", "gzip", "query", "form"] }
+# Pure-Rust async Kafka client (`kafka_consumer`, `kafka_producer`).
+rskafka = { version = "0.6", default-features = false, features = ["compression-gzip", "compression-snappy", "compression-lz4", "compression-zstd"] }
 # Key-pair JWTs signing Snowflake SQL API requests and BigQuery service
 # account token exchanges (RS256), pure Rust crypto.
 jsonwebtoken = { version = "12.0.0", default-features = false, features = ["use_pem", "rust_crypto"] }

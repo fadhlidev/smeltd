@@ -396,6 +396,7 @@ fn wired() -> (
     let io = NodeIo {
         step: "x".into(),
         input: Input::new(Some(mr), stats.clone()),
+        streams: Vec::new(),
         info: InfoInputs::new(
             vec![(REFERENCE.into(), Input::new(Some(rr), stats.clone()))],
             stats,

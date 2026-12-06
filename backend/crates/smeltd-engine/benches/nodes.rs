@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use smeltd_engine::Registry;
 use smeltd_engine::pipeline::{
     BATCH_ROWS, Node, run_detached, run_detached_after, run_detached_in_task, run_detached_info,
+    run_detached_streams,
 };
 use smeltd_engine::registry::ConfigMap;
 use smeltd_engine::result::TaskResult;
@@ -191,6 +192,46 @@ fn transforms() -> Vec<Case> {
                 ] },
             ] }),
         ),
+        case(
+            "regex_evaluation",
+            json!({ "field": "line", "pattern": "([A-Z]);(\\d+);.*", "captures": [
+                { "name": "grp", "group": 1 },
+                { "name": "cnt", "group": 2, "type": "integer" },
+            ] }),
+        ),
+        case(
+            "javascript",
+            json!({
+                "script": "function process(r) { return { doubled: r.id * 2 }; }",
+                "fields": [{ "name": "doubled", "type": "integer" }],
+            }),
+        ),
+        case(
+            "python_executor",
+            json!({
+                "script": "def process(r):\n    return {'doubled': r['id'] * 2}\n",
+                "fields": [{ "name": "doubled", "type": "integer" }],
+            }),
+        ),
+        case(
+            "analytic_query",
+            json!({
+                "group": ["code"],
+                "queries": [
+                    { "name": "prev_price", "subject": "price", "op": "lag", "offset": 1 },
+                    { "name": "next_price", "subject": "price", "op": "lead", "offset": 1 },
+                    { "name": "first_price", "subject": "price", "op": "first" },
+                ],
+            }),
+        ),
+        case(
+            "clone_record",
+            json!({ "nr_clones": 1, "add_clone_flag": true, "add_clone_num": true }),
+        ),
+        case(
+            "data_validator",
+            json!({ "rules": [{ "field": "qty", "null_allowed": false, "min_value": 0 }] }),
+        ),
     ]
 }
 
@@ -325,6 +366,35 @@ fn bench_joins(c: &mut Criterion) {
         b.iter_batched(
             || build("merge_records_diff", &diff_config),
             |node| black_box(diff(node)),
+            BatchSize::SmallInput,
+        );
+    });
+    // Interleaved ids across two streams so every output batch exercises the merge heap.
+    let interleaved = |parity: i64| -> Vec<RecordBatch> {
+        (0..BATCHES / 2)
+            .map(|i| {
+                let start = (i * BATCH_ROWS) as i64;
+                let col: ArrayRef = Arc::new(Int64Array::from_iter_values(
+                    (start..start + BATCH_ROWS as i64).map(|n| n * 2 + parity),
+                ));
+                let mut cols = base.columns().to_vec();
+                cols[0] = col;
+                RecordBatch::try_new(base.schema(), cols).expect("merge batch")
+            })
+            .collect()
+    };
+    let (sm_a, sm_b) = (interleaved(0), interleaved(1));
+    let sm_config = json!({ "fields": [{ "name": "id" }] });
+    let sm_run = |node| {
+        let streams = vec![("a", sm_a.clone()), ("b", sm_b.clone())];
+        rt.block_on(run_detached_streams(node, streams, &[]))
+    };
+    let done = sm_run(build("sorted_merge", &sm_config)).expect("sorted_merge");
+    assert_eq!(done.rows(), BATCH_ROWS * BATCHES, "every record merged");
+    group.bench_function("sorted_merge", |b| {
+        b.iter_batched(
+            || build("sorted_merge", &sm_config),
+            |node| black_box(sm_run(node)),
             BatchSize::SmallInput,
         );
     });
@@ -541,7 +611,94 @@ fn bench_sources(c: &mut Criterion) {
             BatchSize::SmallInput,
         );
     });
+    let fixed_cfg = json!({ "file": fixed_file(rows), "header": false, "fields": [
+        { "name": "id", "type": "integer", "width": 8 },
+        { "name": "name", "width": 12 },
+        { "name": "amount", "type": "number", "width": 8 },
+        { "name": "day", "type": "date", "width": 8, "format": { "mask": "%Y%m%d" } }
+    ] });
+    group.bench_function("fixed_file_input", |b| {
+        b.iter_batched(
+            || build("fixed_file_input", &fixed_cfg),
+            |node| black_box(rt.block_on(run_detached(node, None, &[]))),
+            BatchSize::SmallInput,
+        );
+    });
+    let hjson_cfg = json!({ "file": json_file(rows), "root_path": "$[*]", "target_field": "doc",
+        "fields": [{ "name": "id", "path": "$.id", "type": "integer" }] });
+    group.bench_function("hierarchical_json_input", |b| {
+        b.iter_batched(
+            || build("hierarchical_json_input", &hjson_cfg),
+            |node| black_box(rt.block_on(run_detached(node, None, &[]))),
+            BatchSize::SmallInput,
+        );
+    });
+    let xml_cfg = json!({ "file": xml_file(rows), "loop_xpath": "/rows/row", "fields": [
+        { "name": "id", "xpath": "@id", "type": "integer" },
+        { "name": "name", "xpath": "name" }
+    ] });
+    group.bench_function("get_data_from_xml", |b| {
+        b.iter_batched(
+            || build("get_data_from_xml", &xml_cfg),
+            |node| black_box(rt.block_on(run_detached(node, None, &[]))),
+            BatchSize::SmallInput,
+        );
+    });
+    let list_dir = std::env::temp_dir().join(format!("smeltd-bench-list-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&list_dir);
+    let list_cfg = json!({ "paths": [{ "path": list_dir.to_string_lossy() }] });
+    group.bench_function("get_file_names", |b| {
+        b.iter_batched(
+            || build("get_file_names", &list_cfg),
+            |node| black_box(rt.block_on(run_detached(node, None, &[]))),
+            BatchSize::SmallInput,
+        );
+    });
+    let extract_in = vec![
+        RecordBatch::try_from_iter([(
+            "payload",
+            Arc::new(StringArray::from(vec![
+                r#"{"items":[{"sku":"A","qty":1}]}"#;
+                BATCH_ROWS
+            ])) as ArrayRef,
+        )])
+        .expect("extract batch"),
+    ];
+    let extract_cfg = json!({ "source_field": "payload", "loop_path": "$.items[*]", "fields": [
+        { "name": "sku", "path": "$.sku" },
+        { "name": "qty", "path": "$.qty", "type": "integer" }
+    ] });
+    group.bench_function("extract_to_records", |b| {
+        b.iter_batched(
+            || {
+                (
+                    build("extract_to_records", &extract_cfg),
+                    extract_in.clone(),
+                )
+            },
+            |(node, input)| black_box(rt.block_on(run_detached(node, Some(input), &[]))),
+            BatchSize::SmallInput,
+        );
+    });
+    // `s3_csv_input` delegates to `csv_file_input`'s streaming reader; time config build here.
+    let s3_cfg = json!({ "bucket": "bench", "key": "data.csv", "fields": [{ "name": "id", "type": "integer" }] });
+    group.bench_function("s3_csv_input", |b| {
+        b.iter(|| black_box(build("s3_csv_input", &s3_cfg)));
+    });
     group.finish();
+}
+
+/// Writes an XML file of `rows` `<row id="i"><name>...</name></row>` entries.
+fn xml_file(rows: usize) -> String {
+    use std::fmt::Write as _;
+    let mut body = String::from("<rows>");
+    for i in 0..rows {
+        let _ = write!(body, "<row id=\"{i}\"><name>name {i}</name></row>");
+    }
+    body.push_str("</rows>");
+    let path = std::env::temp_dir().join(format!("smeltd-bench-{}.xml", std::process::id()));
+    std::fs::write(&path, body).expect("write xml bench file");
+    path.to_string_lossy().into_owned()
 }
 
 /// Writes a workbook of `rows` records (id, name, amount, day as a date
@@ -660,10 +817,88 @@ fn bench_sinks(c: &mut Criterion) {
             BatchSize::SmallInput,
         );
     });
+    let xml_file = file.with_extension("xml");
+    let config = json!({ "file": xml_file.to_string_lossy() });
+    group.bench_function("xml_output", |b| {
+        b.iter_batched(
+            || (build("xml_output", &config), input.clone()),
+            |(node, input)| black_box(rt.block_on(run_detached(node, Some(input), &[]))),
+            BatchSize::SmallInput,
+        );
+    });
+    let hier_file = file.with_extension("hier.json");
+    let config = json!({ "file": hier_file.to_string_lossy() });
+    group.bench_function("hierarchical_json_output", |b| {
+        b.iter_batched(
+            || (build("hierarchical_json_output", &config), input.clone()),
+            |(node, input)| black_box(rt.block_on(run_detached(node, Some(input), &[]))),
+            BatchSize::SmallInput,
+        );
+    });
+    // `s3_file_output` delegates to `text_file_output`; time config build here.
+    let s3_cfg = json!({ "bucket": "bench", "key": "out.csv" });
+    group.bench_function("s3_file_output", |b| {
+        b.iter(|| black_box(build("s3_file_output", &s3_cfg)));
+    });
+    // Kafka broker is external; time config build for `kafka_consumer` and `kafka_producer`.
+    let kc_cfg = json!({ "brokers": ["localhost:9092"], "topic": "bench" });
+    group.bench_function("kafka_consumer", |b| {
+        b.iter(|| black_box(build("kafka_consumer", &kc_cfg)));
+    });
+    let kp_cfg =
+        json!({ "brokers": ["localhost:9092"], "topic": "bench", "message_field": "name" });
+    group.bench_function("kafka_producer", |b| {
+        b.iter(|| black_box(build("kafka_producer", &kp_cfg)));
+    });
+    let pq_file = file.with_extension("parquet");
+    let pq_out_cfg = json!({ "file": pq_file.to_string_lossy() });
+    group.bench_function("parquet_output", |b| {
+        b.iter_batched(
+            || (build("parquet_output", &pq_out_cfg), input.clone()),
+            |(node, input)| black_box(rt.block_on(run_detached(node, Some(input), &[]))),
+            BatchSize::SmallInput,
+        );
+    });
+    // Ensure the Parquet file exists for `parquet_input` timing.
+    let _ = rt.block_on(run_detached(
+        build("parquet_output", &pq_out_cfg),
+        Some(input.clone()),
+        &[],
+    ));
+    let pq_in_cfg = json!({ "file": pq_file.to_string_lossy() });
+    group.bench_function("parquet_input", |b| {
+        b.iter_batched(
+            || build("parquet_input", &pq_in_cfg),
+            |node| black_box(rt.block_on(run_detached(node, None, &[]))),
+            BatchSize::SmallInput,
+        );
+    });
+    let zip_target = file.with_extension("zip");
+    let zip_in = vec![
+        RecordBatch::try_from_iter([(
+            "src",
+            Arc::new(StringArray::from(vec![
+                pq_file.to_string_lossy().into_owned(),
+            ])) as ArrayRef,
+        )])
+        .expect("zip batch"),
+    ];
+    let zip_cfg = json!({ "source_field": "src", "target_file": zip_target.to_string_lossy() });
+    group.bench_function("zip_file", |b| {
+        b.iter_batched(
+            || (build("zip_file", &zip_cfg), zip_in.clone()),
+            |(node, input)| black_box(rt.block_on(run_detached(node, Some(input), &[]))),
+            BatchSize::SmallInput,
+        );
+    });
     group.finish();
     let _ = std::fs::remove_file(file);
     let _ = std::fs::remove_file(json_file);
     let _ = std::fs::remove_file(xlsx_file);
+    let _ = std::fs::remove_file(xml_file);
+    let _ = std::fs::remove_file(hier_file);
+    let _ = std::fs::remove_file(pq_file);
+    let _ = std::fs::remove_file(zip_target);
 }
 
 /// `set_variables` takes one record by design: measures the per-run cost.
@@ -686,6 +921,68 @@ fn bench_set_variables(c: &mut Criterion) {
     group.finish();
 }
 
+/// Measures `http_client`, `http_post`, and `rest_client_step` against a local
+/// loopback HTTP/1.1 server (no external network).
+fn bench_http(c: &mut Criterion) {
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .expect("runtime");
+    let url = rt.block_on(async {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        tokio::spawn(async move {
+            while let Ok((mut sock, _)) = listener.accept().await {
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 2048];
+                    while let Ok(n) = sock.read(&mut buf).await {
+                        if n == 0 {
+                            break;
+                        }
+                        if sock
+                            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+                            .await
+                            .is_err()
+                        {
+                            break;
+                        }
+                    }
+                });
+            }
+        });
+        format!("http://{addr}/item")
+    });
+    let input = vec![batch(64)];
+    let mut group = c.benchmark_group("http");
+    group.throughput(Throughput::Elements(64));
+    for (ty, cfg) in [
+        (
+            "http_client",
+            json!({ "url": url, "query": [{ "field": "id" }], "concurrency": 8 }),
+        ),
+        (
+            "http_post",
+            json!({ "url": url, "body_field": "name", "concurrency": 8 }),
+        ),
+        (
+            "rest_client_step",
+            json!({ "url": url, "method": "PUT", "body_field": "name", "concurrency": 8 }),
+        ),
+    ] {
+        group.bench_function(ty, |b| {
+            b.iter_batched(
+                || (build(ty, &cfg), input.clone()),
+                |(node, input)| black_box(rt.block_on(run_detached(node, Some(input), &[]))),
+                BatchSize::SmallInput,
+            );
+        });
+    }
+    group.finish();
+}
+
 criterion_group!(
     benches,
     bench_transforms,
@@ -693,6 +990,7 @@ criterion_group!(
     bench_sinks,
     bench_set_variables,
     bench_joins,
-    bench_streams
+    bench_streams,
+    bench_http
 );
 criterion_main!(benches);

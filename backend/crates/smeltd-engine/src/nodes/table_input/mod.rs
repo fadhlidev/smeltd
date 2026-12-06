@@ -42,7 +42,7 @@
 //! so a large result never sits in memory whole. The node runs as one copy:
 //! copies would each run the query and repeat its records.
 
-mod batch;
+pub(crate) mod batch;
 mod bigquery;
 pub(crate) mod clickhouse;
 #[cfg(test)]
@@ -52,7 +52,7 @@ mod read;
 #[cfg(test)]
 mod server_tests;
 mod snowflake;
-mod sqlx_read;
+pub(crate) mod sqlx_read;
 #[cfg(test)]
 mod tests;
 

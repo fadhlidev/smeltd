@@ -138,6 +138,23 @@ impl Columns {
         Ok(())
     }
 
+    /// Appends one all-null row (used by outer joins when a query returns no rows).
+    pub(crate) fn push_nulls(&mut self) {
+        for b in &mut self.builders {
+            match b {
+                Builder::Int(b) => b.append_null(),
+                Builder::Float(b) => b.append_null(),
+                Builder::Bool(b) => b.append_null(),
+                Builder::Text(b) => b.append_null(),
+                Builder::Decimal(b) => b.append_null(),
+                Builder::Date(b) => b.append_null(),
+                Builder::Timestamp(b) => b.append_null(),
+                Builder::Bytes(b) => b.append_null(),
+            }
+        }
+        self.rows += 1;
+    }
+
     /// The batch of the records added since the last one; the builders
     /// start over empty.
     ///

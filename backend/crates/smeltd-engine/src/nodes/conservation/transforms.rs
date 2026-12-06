@@ -21,12 +21,30 @@ fn one_to_one() -> Vec<(&'static str, Value)> {
         ),
         ("add_sequence", json!({ "field": "seq", "end": 7 })),
         (
+            "analytic_query",
+            json!({
+                "group": ["k"],
+                "queries": [
+                    { "name": "prev_id", "subject": "id", "op": "lag", "offset": 1 },
+                    { "name": "next_id", "subject": "id", "op": "lead", "offset": 1 }
+                ]
+            }),
+        ),
+        (
             "calculator",
             json!({ "fields": [{ "name": "t", "op": "add", "a": "k", "value": 1 }] }),
         ),
         (
             "concat_fields",
             json!({ "target": "c", "fields": ["s", "k", "s"], "separator": "-" }),
+        ),
+        (
+            "clone_record",
+            json!({ "nr_clones": 0, "add_clone_flag": true }),
+        ),
+        (
+            "data_validator",
+            json!({ "rules": [{ "field": "k", "null_allowed": false, "min_value": 1 }] }),
         ),
         ("dummy", json!({})),
         (
@@ -64,6 +82,24 @@ fn one_to_one() -> Vec<(&'static str, Value)> {
             "replace_in_string",
             json!({ "fields": [{ "field": "s", "out": "t",
                 "rules": [{ "search": "a", "with": "b" }] }] }),
+        ),
+        (
+            "regex_evaluation",
+            json!({ "field": "s", "pattern": "(-?\\d+)", "captures": [{ "name": "num", "type": "integer" }] }),
+        ),
+        (
+            "javascript",
+            json!({
+                "script": "function process(r) { return { doubled: r.id * 2 }; }",
+                "fields": [{ "name": "doubled", "type": "integer" }]
+            }),
+        ),
+        (
+            "python_executor",
+            json!({
+                "script": "def process(r):\n    return {'doubled': r['id'] * 2}\n",
+                "fields": [{ "name": "doubled", "type": "integer" }]
+            }),
         ),
         (
             "select_values",

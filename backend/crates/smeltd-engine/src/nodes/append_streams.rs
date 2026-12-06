@@ -188,6 +188,7 @@ mod tests {
         let io = NodeIo {
             step: "a".into(),
             input: Input::new(Some(mr), stats.clone()),
+            streams: Vec::new(),
             info: InfoInputs::new(
                 vec![
                     (HEAD.into(), Input::new(Some(hr), stats.clone())),

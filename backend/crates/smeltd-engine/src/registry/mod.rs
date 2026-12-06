@@ -64,6 +64,8 @@ struct Entry {
     inputs: &'static [&'static str],
     /// Whether the node refuses `copies` above 1 (see [`NodeSpec::SINGLE_COPY`]).
     single_copy: bool,
+    /// Whether each plain link into the node gets its own stream (see [`NodeSpec::SEPARATE_INPUTS`]).
+    separate_inputs: bool,
     /// Ports declared up front (see [`NodeSpec::OUTPUTS`]); config-dependent
     /// ports come from `outputs` instead.
     static_outputs: &'static [&'static str],
@@ -94,6 +96,7 @@ impl Entry {
             },
             inputs: N::INPUTS,
             single_copy: N::SINGLE_COPY,
+            separate_inputs: N::SEPARATE_INPUTS,
             static_outputs: N::OUTPUTS,
             category: N::CATEGORY,
             icon: N::ICON,
@@ -113,6 +116,7 @@ impl Entry {
             outputs: |_| Some(Vec::new()),
             inputs: &[],
             single_copy: false,
+            separate_inputs: false,
             static_outputs: &[],
             category: T::CATEGORY,
             icon: T::ICON,
@@ -166,6 +170,12 @@ impl Registry {
     /// unknown or the config doesn't read.
     pub fn node_outputs(&self, node_type: &str, config: &ConfigMap) -> Option<Vec<String>> {
         (self.nodes.get(node_type)?.outputs)(config)
+    }
+
+    /// True when `node_type` keeps each plain link into it as its own input
+    /// stream (see [`NodeSpec::SEPARATE_INPUTS`]).
+    pub(crate) fn separate_inputs(&self, node_type: &str) -> bool {
+        self.nodes.get(node_type).is_some_and(|e| e.separate_inputs)
     }
 
     /// Registered node type ids, sorted.
@@ -345,45 +355,75 @@ mod tests {
                 "add_a_checksum",
                 "add_constants",
                 "add_sequence",
+                "analytic_query",
                 "append_streams",
                 "blocking",
                 "calculator",
+                "call_db_procedure",
+                "clone_record",
+                "combination_lookup_update",
                 "concat_fields",
                 "csv_file_input",
                 "data_grid",
+                "data_validator",
+                "database_join",
                 "database_lookup",
                 "delete",
                 "detect_empty_stream",
+                "dimension_lookup_update",
                 "dummy",
+                "dynamic_sql_record",
                 "excel_input",
                 "excel_output",
+                "execute_record_sql_script",
                 "execute_sql_script",
+                "extract_to_records",
                 "filter_records",
+                "fixed_file_input",
                 "formula",
                 "from_result",
                 "generate_records",
+                "get_data_from_xml",
+                "get_file_names",
                 "get_files_from_result",
                 "get_system_info",
                 "get_variables",
                 "group_by",
+                "hierarchical_json_input",
+                "hierarchical_json_output",
+                "http_client",
+                "http_post",
                 "identify_last_record_in_a_stream",
                 "if_null",
+                "javascript",
                 "join_records_cartesian_product",
                 "json_input",
                 "json_output",
+                "kafka_consumer",
+                "kafka_producer",
                 "memory_group_by",
                 "merge_join",
                 "merge_records_diff",
+                "mysql_bulk_loader",
                 "null_if",
                 "number_range",
+                "parquet_input",
+                "parquet_output",
                 "pipeline_executor",
+                "postgresql_bulk_loader",
+                "python_executor",
                 "record_denormaliser",
                 "record_normaliser",
+                "regex_evaluation",
                 "replace_in_string",
+                "rest_client_step",
+                "s3_csv_input",
+                "s3_file_output",
                 "select_values",
                 "set_files_in_result",
                 "set_variables",
                 "sort",
+                "sorted_merge",
                 "split_field_to_records",
                 "split_fields",
                 "stream_lookup",
@@ -393,6 +433,8 @@ mod tests {
                 "sub_pipeline_output",
                 "sub_pipeline_simple",
                 "switch",
+                "synchronize_after_merge",
+                "table_compare",
                 "table_input",
                 "table_output",
                 "template_injection",
@@ -407,6 +449,8 @@ mod tests {
                 "wait_for_nodes",
                 "workflow_executor",
                 "write_to_log",
+                "xml_output",
+                "zip_file",
             ]
         );
         assert_eq!(
