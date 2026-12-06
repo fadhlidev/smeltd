@@ -1713,6 +1713,67 @@
         },
         "type": "object"
       },
+      "LineageDataset": {
+        "description": "OpenLineage `dataset` object.",
+        "properties": {
+          "facets": {
+            "description": "Dataset facets (`schema`, `columnLineage`).",
+            "type": "object"
+          },
+          "name": {
+            "description": "Dataset name (e.g. `public.orders`, `raw/orders.csv`, `orders_topic`).",
+            "type": "string"
+          },
+          "namespace": {
+            "description": "Dataset namespace (e.g. `db://dwh`, `s3://bucket`, `kafka://broker`, `file://local`).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "namespace",
+          "name"
+        ],
+        "type": "object"
+      },
+      "LineageJob": {
+        "description": "OpenLineage `job` object.",
+        "properties": {
+          "facets": {
+            "description": "Job facets.",
+            "type": "object"
+          },
+          "name": {
+            "description": "Pipeline or workflow name.",
+            "type": "string"
+          },
+          "namespace": {
+            "description": "Logical namespace (default `\"smeltd\"`).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "namespace",
+          "name"
+        ],
+        "type": "object"
+      },
+      "LineageRun": {
+        "description": "OpenLineage `run` object.",
+        "properties": {
+          "facets": {
+            "description": "Run facets (e.g. `errorMessage`).",
+            "type": "object"
+          },
+          "runId": {
+            "description": "Run UUID.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "runId"
+        ],
+        "type": "object"
+      },
       "Location": {
         "description": "Where a problem is. Every part is optional: fill in what is known.",
         "properties": {
@@ -2708,6 +2769,60 @@
           "admin"
         ],
         "type": "string"
+      },
+      "RunEvent": {
+        "description": "OpenLineage v2 `RunEvent` payload.",
+        "properties": {
+          "eventTime": {
+            "description": "RFC 3339 UTC timestamp.",
+            "type": "string"
+          },
+          "eventType": {
+            "description": "Lifecycle state: `\"START\"`, `\"COMPLETE\"`, `\"FAIL\"`, or `\"ABORT\"`.",
+            "type": "string"
+          },
+          "inputs": {
+            "description": "Input datasets read by this run.",
+            "items": {
+              "$ref": "#/components/schemas/LineageDataset"
+            },
+            "type": "array"
+          },
+          "job": {
+            "$ref": "#/components/schemas/LineageJob",
+            "description": "Job identity and facets."
+          },
+          "outputs": {
+            "description": "Output datasets written by this run (including `columnLineage` facets).",
+            "items": {
+              "$ref": "#/components/schemas/LineageDataset"
+            },
+            "type": "array"
+          },
+          "producer": {
+            "description": "Producer URI.",
+            "type": "string"
+          },
+          "run": {
+            "$ref": "#/components/schemas/LineageRun",
+            "description": "Run identity and facets."
+          },
+          "schemaURL": {
+            "description": "OpenLineage JSON schema URL.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "eventType",
+          "eventTime",
+          "producer",
+          "schemaURL",
+          "run",
+          "job",
+          "inputs",
+          "outputs"
+        ],
+        "type": "object"
       },
       "RunMeta": {
         "description": "What a run was asked with, kept in its history so it can be read\nback and started again. The definition text is kept apart.",
@@ -6823,6 +6938,40 @@
           }
         },
         "summary": "Upgrades to a WebSocket streaming run `id`'s events; 404 if unknown.",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/v1/runs/{id}/lineage": {
+      "get": {
+        "operationId": "get_run_lineage",
+        "parameters": [
+          {
+            "description": "Run id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunEvent"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Run not found."
+          }
+        },
+        "summary": "`GET /runs/{id}/lineage`: returns the OpenLineage v2 `RunEvent` (datasets\nand column-level lineage) for run `id`.",
         "tags": [
           "runs"
         ]

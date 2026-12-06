@@ -1055,6 +1055,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/runs/{id}/lineage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * `GET /runs/{id}/lineage`: returns the OpenLineage v2 `RunEvent` (datasets
+         *     and column-level lineage) for run `id`.
+         */
+        get: operations["get_run_lineage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runs/{id}/logs": {
         parameters: {
             query?: never;
@@ -2074,6 +2094,31 @@ export interface components {
             /** @description When it was sent (RFC 3339 UTC); absent before the first time. */
             sent_at?: string | null;
         };
+        /** @description OpenLineage `dataset` object. */
+        LineageDataset: {
+            /** @description Dataset facets (`schema`, `columnLineage`). */
+            facets?: Record<string, never>;
+            /** @description Dataset name (e.g. `public.orders`, `raw/orders.csv`, `orders_topic`). */
+            name: string;
+            /** @description Dataset namespace (e.g. `db://dwh`, `s3://bucket`, `kafka://broker`, `file://local`). */
+            namespace: string;
+        };
+        /** @description OpenLineage `job` object. */
+        LineageJob: {
+            /** @description Job facets. */
+            facets?: Record<string, never>;
+            /** @description Pipeline or workflow name. */
+            name: string;
+            /** @description Logical namespace (default `"smeltd"`). */
+            namespace: string;
+        };
+        /** @description OpenLineage `run` object. */
+        LineageRun: {
+            /** @description Run facets (e.g. `errorMessage`). */
+            facets?: Record<string, never>;
+            /** @description Run UUID. */
+            runId: string;
+        };
         /** @description Where a problem is. Every part is optional: fill in what is known. */
         Location: {
             /**
@@ -2459,6 +2504,25 @@ export interface components {
          * @enum {string}
          */
         Role: "viewer" | "editor" | "admin";
+        /** @description OpenLineage v2 `RunEvent` payload. */
+        RunEvent: {
+            /** @description RFC 3339 UTC timestamp. */
+            eventTime: string;
+            /** @description Lifecycle state: `"START"`, `"COMPLETE"`, `"FAIL"`, or `"ABORT"`. */
+            eventType: string;
+            /** @description Input datasets read by this run. */
+            inputs: components["schemas"]["LineageDataset"][];
+            /** @description Job identity and facets. */
+            job: components["schemas"]["LineageJob"];
+            /** @description Output datasets written by this run (including `columnLineage` facets). */
+            outputs: components["schemas"]["LineageDataset"][];
+            /** @description Producer URI. */
+            producer: string;
+            /** @description Run identity and facets. */
+            run: components["schemas"]["LineageRun"];
+            /** @description OpenLineage JSON schema URL. */
+            schemaURL: string;
+        };
         /**
          * @description What a run was asked with, kept in its history so it can be read
          *     back and started again. The definition text is kept apart.
@@ -4948,6 +5012,35 @@ export interface operations {
         responses: {
             /** @description Switching to the WebSocket protocol. */
             101: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_run_lineage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Run id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunEvent"];
+                };
+            };
+            /** @description Run not found. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -26,6 +26,7 @@ pub mod error;
 pub mod files;
 pub mod git;
 pub mod import;
+pub mod lineage;
 pub mod metrics;
 pub mod names;
 pub mod notifications;
@@ -233,6 +234,7 @@ fn api(
                 .merge(schedules::routes(state.clone()))
                 .merge(notifications::routes(state.clone()))
                 .merge(workers::routes(state.clone()))
+                .merge(lineage::routes(state.clone()))
                 .merge(runs::routes(state))
         });
     openapi::base().nest("/api/v1", api)
@@ -275,6 +277,10 @@ pub async fn serve(cfg: ServerConfig) -> smeltd_core::Result<()> {
     if let Some(otel) = otel::OtlpExporter::from_env() {
         tracing::info!(?otel, "OpenTelemetry OTLP exporter enabled");
         runs.on_finish(otel.hook());
+    }
+    if let Some(ol) = lineage::LineageEmitter::from_env(&project.dir) {
+        tracing::info!(?ol, "OpenLineage emitter enabled");
+        runs.on_finish(ol.hook());
     }
     let runs = Arc::new(runs);
     let stop = tokio_util::sync::CancellationToken::new();

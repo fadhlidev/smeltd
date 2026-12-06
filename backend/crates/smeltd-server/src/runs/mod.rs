@@ -42,6 +42,7 @@ mod request;
 #[cfg(test)]
 pub(crate) mod tests;
 mod view;
+pub(crate) use view::detail;
 
 use std::sync::Arc;
 
