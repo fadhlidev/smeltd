@@ -4,11 +4,12 @@
 
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::extract::{Path, Query, State};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
@@ -93,16 +94,42 @@ async fn login(
         return Err(auth_off());
     }
     let signed = auth
-        .sign_in(body.user, body.password)
+        .sign_in(body.user.clone(), body.password.clone())
         .await
         .map_err(|e| store_error(&e))?;
-    let Some((token, expires)) = signed else {
-        return Err(ApiError {
-            status: StatusCode::UNAUTHORIZED,
-            code: "wrong_login",
-            message: "Wrong user name or password.".into(),
-            issues: None,
-        });
+    let (token, expires) = match signed {
+        Some(pair) => pair,
+        None => {
+            if let Some(ldap) = auth.ldap() {
+                let id = ldap
+                    .authenticate(&body.user, &body.password)
+                    .await
+                    .map_err(|msg| ApiError {
+                        status: StatusCode::BAD_GATEWAY,
+                        code: "ldap_error",
+                        message: msg,
+                        issues: None,
+                    })?;
+                if let Some(id) = id {
+                    auth.issue_external_session(id.user, id.role, id.groups, Via::Ldap)
+                        .map_err(|e| store_error(&e))?
+                } else {
+                    return Err(ApiError {
+                        status: StatusCode::UNAUTHORIZED,
+                        code: "wrong_login",
+                        message: "Wrong user name or password.".into(),
+                        issues: None,
+                    });
+                }
+            } else {
+                return Err(ApiError {
+                    status: StatusCode::UNAUTHORIZED,
+                    code: "wrong_login",
+                    message: "Wrong user name or password.".into(),
+                    issues: None,
+                });
+            }
+        }
     };
     let caller = auth
         .caller(&token)
@@ -289,10 +316,117 @@ async fn set_policies(
     Ok(Json(policy))
 }
 
+/// OIDC provider metadata advertised by `GET /auth/providers`.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct OidcProviderInfo {
+    /// Display name for the SSO button.
+    pub name: String,
+    /// Relative URL that begins the OIDC authorization redirect.
+    pub start_url: String,
+}
+
+/// Answer of `GET /auth/providers`: enabled sign-in methods on this server.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AuthProviders {
+    /// Whether local password sign-in is enabled.
+    pub local: bool,
+    /// Configured OIDC provider, if enabled.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub oidc: Option<OidcProviderInfo>,
+    /// Whether LDAP / Active Directory sign-in is enabled.
+    pub ldap: bool,
+}
+
+/// `GET /auth/providers`: lists enabled authentication providers (open).
+#[utoipa::path(get, path = "/auth/providers", tag = "auth", operation_id = "list_auth_providers",
+    responses((status = 200, body = AuthProviders)))]
+async fn providers(State(auth): State<Arc<Auth>>) -> Result<Json<AuthProviders>, ApiError> {
+    let local = auth.has_local_users().map_err(|e| store_error(&e))?;
+    let oidc = auth.oidc().map(|p| OidcProviderInfo {
+        name: p.display_name().to_owned(),
+        start_url: "/api/v1/auth/oidc/start".to_owned(),
+    });
+    let ldap = auth.ldap().is_some();
+    Ok(Json(AuthProviders { local, oidc, ldap }))
+}
+
+/// `GET /auth/oidc/start`: redirects the browser to the configured OIDC IdP.
+#[utoipa::path(get, path = "/auth/oidc/start", tag = "auth", operation_id = "start_oidc_login",
+    responses((status = 302, description = "Redirect to OIDC IdP authorization endpoint."),
+        (status = 409, description = "OIDC is not configured.")))]
+async fn oidc_start(State(auth): State<Arc<Auth>>) -> Result<Response, ApiError> {
+    let Some(oidc) = auth.oidc() else {
+        return Err(ApiError {
+            status: StatusCode::CONFLICT,
+            code: "oidc_not_configured",
+            message: "OIDC SSO is not configured on this server.".into(),
+            issues: None,
+        });
+    };
+    let url = oidc.start_login().await.map_err(|msg| ApiError {
+        status: StatusCode::BAD_GATEWAY,
+        code: "oidc_error",
+        message: msg,
+        issues: None,
+    })?;
+    Ok((StatusCode::FOUND, [(header::LOCATION, url)]).into_response())
+}
+
+/// Query parameters for `GET /auth/oidc/callback`.
+#[derive(Debug, Deserialize, IntoParams)]
+pub struct OidcCallbackQuery {
+    /// Authorization code returned by the OIDC IdP.
+    pub code: String,
+    /// Opaque anti-CSRF state value issued by `/auth/oidc/start`.
+    pub state: String,
+}
+
+/// `GET /auth/oidc/callback`: exchanges the authorization code, verifies the
+/// ID token against JWKS, and returns a Smeltd bearer session.
+#[utoipa::path(get, path = "/auth/oidc/callback", tag = "auth", operation_id = "finish_oidc_login",
+    params(OidcCallbackQuery),
+    responses((status = 200, body = SignedIn),
+        (status = 401, description = "Invalid state, code, or ID token."),
+        (status = 409, description = "OIDC is not configured.")))]
+async fn oidc_callback(
+    State(auth): State<Arc<Auth>>,
+    Query(q): Query<OidcCallbackQuery>,
+) -> Result<Json<SignedIn>, ApiError> {
+    let Some(oidc) = auth.oidc() else {
+        return Err(ApiError {
+            status: StatusCode::CONFLICT,
+            code: "oidc_not_configured",
+            message: "OIDC SSO is not configured on this server.".into(),
+            issues: None,
+        });
+    };
+    let id = oidc
+        .finish_login(&q.code, &q.state)
+        .await
+        .map_err(|msg| ApiError {
+            status: StatusCode::UNAUTHORIZED,
+            code: "oidc_failed",
+            message: msg,
+            issues: None,
+        })?;
+    let (token, expires) = auth
+        .issue_external_session(id.user.clone(), id.role, id.groups, Via::Oidc)
+        .map_err(|e| store_error(&e))?;
+    Ok(Json(SignedIn {
+        token,
+        expires: rfc3339(expires),
+        user: id.user,
+        role: id.role,
+    }))
+}
+
 /// Routes mounted under `/api/v1`.
 pub fn routes(auth: Arc<Auth>) -> OpenApiRouter {
     OpenApiRouter::new()
         .routes(routes!(me))
+        .routes(routes!(providers))
+        .routes(routes!(oidc_start))
+        .routes(routes!(oidc_callback))
         .routes(routes!(login))
         .routes(routes!(logout))
         .routes(routes!(ticket))

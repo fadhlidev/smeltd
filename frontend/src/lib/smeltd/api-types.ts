@@ -92,6 +92,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/oidc/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * `GET /auth/oidc/callback`: exchanges the authorization code, verifies the
+         *     ID token against JWKS, and returns a Smeltd bearer session.
+         */
+        get: operations["finish_oidc_login"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/oidc/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** `GET /auth/oidc/start`: redirects the browser to the configured OIDC IdP. */
+        get: operations["start_oidc_login"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/policies": {
         parameters: {
             query?: never;
@@ -103,6 +140,23 @@ export interface paths {
         get: operations["get_rbac_policy"];
         /** `PUT /auth/policies`: replaces and validates the active granular RBAC policy (Admin only). */
         put: operations["set_rbac_policy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** `GET /auth/providers`: lists enabled authentication providers (open). */
+        get: operations["list_auth_providers"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -1292,6 +1346,14 @@ export interface components {
             /** @description Total matching events before pagination. */
             total: number;
         };
+        /** @description Answer of `GET /auth/providers`: enabled sign-in methods on this server. */
+        AuthProviders: {
+            /** @description Whether LDAP / Active Directory sign-in is enabled. */
+            ldap: boolean;
+            /** @description Whether local password sign-in is enabled. */
+            local: boolean;
+            oidc?: components["schemas"]["OidcProviderInfo"] | null;
+        };
         /** @description Commit author given in `POST /git/commit`. */
         Author: {
             /** @description Email. */
@@ -1804,6 +1866,13 @@ export interface components {
             notification?: components["schemas"]["Notification"] | null;
             /** @description The file has no problems. */
             ok: boolean;
+        };
+        /** @description OIDC provider metadata advertised by `GET /auth/providers`. */
+        OidcProviderInfo: {
+            /** @description Display name for the SSO button. */
+            name: string;
+            /** @description Relative URL that begins the OIDC authorization redirect. */
+            start_url: string;
         };
         /**
          * @description What a due fire does while the schedule's previous run still goes.
@@ -2741,6 +2810,69 @@ export interface operations {
             };
         };
     };
+    finish_oidc_login: {
+        parameters: {
+            query: {
+                /** @description Authorization code returned by the OIDC IdP. */
+                code: string;
+                /** @description Opaque anti-CSRF state value issued by `/auth/oidc/start`. */
+                state: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignedIn"];
+                };
+            };
+            /** @description Invalid state, code, or ID token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description OIDC is not configured. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    start_oidc_login: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Redirect to OIDC IdP authorization endpoint. */
+            302: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description OIDC is not configured. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     get_rbac_policy: {
         parameters: {
             query?: never;
@@ -2787,6 +2919,25 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    list_auth_providers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthProviders"];
+                };
             };
         };
     };

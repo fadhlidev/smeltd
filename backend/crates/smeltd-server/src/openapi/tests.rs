@@ -14,6 +14,9 @@ use crate::test_util::call;
 const ROUTES: &[&str] = &[
     "GET /api/v1/version",
     "GET /api/v1/auth/me",
+    "GET /api/v1/auth/providers",
+    "GET /api/v1/auth/oidc/start",
+    "GET /api/v1/auth/oidc/callback",
     "POST /api/v1/auth/login",
     "POST /api/v1/auth/logout",
     "POST /api/v1/auth/ticket",

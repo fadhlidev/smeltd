@@ -19,12 +19,18 @@
 
 pub mod accounts;
 pub mod guard;
+pub mod ldap;
+pub mod oidc;
 pub mod rbac;
 mod routes;
+#[cfg(test)]
+mod sso_tests;
 pub mod store;
 
 pub use accounts::{Accounts, AccountsError, Role, default_file};
 pub use guard::guard;
+pub use ldap::{LdapConfig, LdapProvider};
+pub use oidc::{ExternalIdentity, OidcConfig, OidcProvider};
 pub use rbac::{AccessTarget, Effect, Permission, PolicyRule, RbacPolicy, RbacStore};
 pub use routes::routes;
 pub use store::{Auth, Caller, Via};

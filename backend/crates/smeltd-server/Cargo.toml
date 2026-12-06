@@ -46,6 +46,9 @@ jiff = { version = "1.0.2", features = ["tzdb-bundle-always"] }
 # Webhook notifications: blocking HTTP client, rustls with ring and the
 # Mozilla roots (the TLS stack the mail task already uses).
 ureq = { workspace = true, features = ["rustls"] }
+reqwest.workspace = true
+jsonwebtoken.workspace = true
+ldap3.workspace = true
 prometheus-client = { version = "0.26.0", default-features = false }
 argon2 = "0.6.0"
 getrandom = "0.4"
@@ -60,6 +63,7 @@ tokio-tungstenite.workspace = true
 http-body-util.workspace = true
 tower.workspace = true
 zip.workspace = true
+testcontainers.workspace = true
 
 [lints]
 workspace = true

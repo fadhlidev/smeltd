@@ -199,6 +199,8 @@ gix = { version = "0.90.0", default-features = false, features = ["status", "rev
 sha2 = "0.11.1"
 # HMAC-SHA256 for AWS Signature Version 4 (external secret backend).
 hmac = { version = "0.13.0", default-features = false }
+# Async LDAP / Active Directory client (pure Rust, rustls-ring TLS).
+ldap3 = { version = "0.12", default-features = false, features = ["tls-rustls-ring"] }
 # Record checksums of `add_a_checksum` (RustCrypto hashes, plus the zlib
 # family checksums already pulled in by flate2).
 md-5 = { version = "0.11.0", default-features = false }

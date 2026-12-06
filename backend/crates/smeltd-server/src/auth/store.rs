@@ -41,19 +41,29 @@ pub struct Caller {
 pub enum Via {
     /// Nothing: no user exists, so sign-in is off and everyone is admin.
     Open,
-    /// A session from signing in with a password.
+    /// A session from signing in with a local password.
     Session,
     /// An API token.
     Token,
+    /// A session from OpenID Connect (OIDC) SSO.
+    Oidc,
+    /// A session from LDAP / Active Directory sign-in.
+    Ldap,
 }
 
-/// A signed-in session.
+/// A signed-in session (local password, OIDC, or LDAP).
 #[derive(Debug, Clone)]
 struct Session {
     /// User it belongs to.
     user: String,
-    /// The user's password hash when it began: a new password ends it.
-    password: String,
+    /// Local password hash when it began (`None` for external OIDC/LDAP sessions).
+    password: Option<String>,
+    /// Mapped role for external sessions (`None` for local sessions, which read live role).
+    role: Option<Role>,
+    /// External group memberships (OIDC/LDAP claims).
+    groups: Vec<String>,
+    /// Authentication method that minted this session.
+    via: Via,
     /// When it stops working.
     expires: Instant,
 }
@@ -86,6 +96,10 @@ pub struct Auth {
     checks: tokio::sync::Semaphore,
     /// Granular RBAC policy store (optional YAML file or in-memory).
     rbac: Arc<super::rbac::RbacStore>,
+    /// Optional OIDC SSO provider.
+    oidc: Option<Arc<super::oidc::OidcProvider>>,
+    /// Optional LDAP / Active Directory provider.
+    ldap: Option<Arc<super::ldap::LdapProvider>>,
 }
 
 /// Modification time of `path`, `None` when it doesn't exist.
@@ -111,6 +125,10 @@ impl Auth {
             changes: tokio::sync::Mutex::new(()),
             checks: tokio::sync::Semaphore::new(CHECKS),
             rbac: Arc::new(super::rbac::RbacStore::from_env()),
+            oidc: super::oidc::OidcConfig::from_env()
+                .map(|c| Arc::new(super::oidc::OidcProvider::new(c))),
+            ldap: super::ldap::LdapConfig::from_env()
+                .map(|c| Arc::new(super::ldap::LdapProvider::new(c))),
         }
     }
 
@@ -121,9 +139,41 @@ impl Auth {
         self
     }
 
+    /// Configures an explicit OIDC provider (useful for tests or explicit wiring).
+    #[must_use]
+    pub fn with_oidc(mut self, oidc: Option<Arc<super::oidc::OidcProvider>>) -> Self {
+        self.oidc = oidc;
+        self
+    }
+
+    /// Configures an explicit LDAP provider (useful for tests or explicit wiring).
+    #[must_use]
+    pub fn with_ldap(mut self, ldap: Option<Arc<super::ldap::LdapProvider>>) -> Self {
+        self.ldap = ldap;
+        self
+    }
+
     /// Active granular RBAC policy store.
     pub fn rbac(&self) -> &Arc<super::rbac::RbacStore> {
         &self.rbac
+    }
+
+    /// Configured OIDC provider, if enabled.
+    pub fn oidc(&self) -> Option<&Arc<super::oidc::OidcProvider>> {
+        self.oidc.as_ref()
+    }
+
+    /// Configured LDAP provider, if enabled.
+    pub fn ldap(&self) -> Option<&Arc<super::ldap::LdapProvider>> {
+        self.ldap.as_ref()
+    }
+
+    /// True when at least one local user exists in the users file.
+    ///
+    /// # Errors
+    /// See [`Auth::accounts`].
+    pub fn has_local_users(&self) -> Result<bool, AccountsError> {
+        Ok(!self.accounts()?.is_empty())
     }
 
     /// The users file.
@@ -172,12 +222,42 @@ impl Auth {
         done
     }
 
-    /// True when at least one user exists: requests must then sign in.
+    /// True when sign-in is active (local users exist, or OIDC/LDAP is configured).
     ///
     /// # Errors
     /// See [`Auth::accounts`].
     pub fn enabled(&self) -> Result<bool, AccountsError> {
-        Ok(!self.accounts()?.is_empty())
+        Ok(!self.accounts()?.is_empty() || self.oidc.is_some() || self.ldap.is_some())
+    }
+
+    /// Mints a Smeltd bearer session for an externally authenticated identity
+    /// (OIDC or LDAP) carrying its mapped `role` and `groups`.
+    ///
+    /// # Errors
+    /// System randomness unavailable.
+    pub fn issue_external_session(
+        &self,
+        user: String,
+        role: Role,
+        groups: Vec<String>,
+        via: Via,
+    ) -> Result<(String, SystemTime), AccountsError> {
+        let token = new_secret(SESSION_PREFIX)?;
+        let now = Instant::now();
+        let mut sessions = self.sessions.lock().unwrap_or_else(PoisonError::into_inner);
+        sessions.retain(|_, s| s.expires > now);
+        sessions.insert(
+            digest(&token),
+            Session {
+                user,
+                password: None,
+                role: Some(role),
+                groups,
+                via,
+                expires: now + SESSION_TTL,
+            },
+        );
+        Ok((token, SystemTime::now() + SESSION_TTL))
     }
 
     /// Checks `password` for `user` off the async threads (argon2 is slow
@@ -211,7 +291,10 @@ impl Auth {
             digest(&token),
             Session {
                 user,
-                password,
+                password: Some(password),
+                role: None,
+                groups: Vec::new(),
+                via: Via::Session,
                 expires: now + SESSION_TTL,
             },
         );
@@ -236,17 +319,29 @@ impl Auth {
         let hash = digest(token);
         let mut sessions = self.sessions.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(s) = sessions.get(&hash) {
-            let current = accounts.user(&s.user).filter(|u| u.password == s.password);
-            if let Some(user) = current.filter(|_| s.expires > Instant::now()) {
-                return Ok(Some(Caller {
-                    user: user.name.clone(),
-                    role: user.role,
-                    via: Via::Session,
-                    groups: Vec::new(),
-                }));
+            if s.expires <= Instant::now() {
+                sessions.remove(&hash);
+                return Ok(None);
             }
-            sessions.remove(&hash);
-            return Ok(None);
+            if let Some(pw) = &s.password {
+                let current = accounts.user(&s.user).filter(|u| &u.password == pw);
+                if let Some(user) = current {
+                    return Ok(Some(Caller {
+                        user: user.name.clone(),
+                        role: user.role,
+                        via: Via::Session,
+                        groups: Vec::new(),
+                    }));
+                }
+                sessions.remove(&hash);
+                return Ok(None);
+            }
+            return Ok(Some(Caller {
+                user: s.user.clone(),
+                role: s.role.unwrap_or(Role::Viewer),
+                via: s.via,
+                groups: s.groups.clone(),
+            }));
         }
         drop(sessions);
         Ok(accounts.token(token).and_then(|t| {

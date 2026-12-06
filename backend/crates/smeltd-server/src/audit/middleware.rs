@@ -51,6 +51,8 @@ pub async fn middleware(State(log): State<Arc<AuditLog>>, req: Request, next: Ne
                 Via::Open => "open",
                 Via::Session => "session",
                 Via::Token => "token",
+                Via::Oidc => "oidc",
+                Via::Ldap => "ldap",
             };
             let actor = if c.user.is_empty() {
                 via.to_owned()

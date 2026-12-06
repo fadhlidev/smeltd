@@ -138,6 +138,35 @@
         ],
         "type": "object"
       },
+      "AuthProviders": {
+        "description": "Answer of `GET /auth/providers`: enabled sign-in methods on this server.",
+        "properties": {
+          "ldap": {
+            "description": "Whether LDAP / Active Directory sign-in is enabled.",
+            "type": "boolean"
+          },
+          "local": {
+            "description": "Whether local password sign-in is enabled.",
+            "type": "boolean"
+          },
+          "oidc": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OidcProviderInfo",
+                "description": "Configured OIDC provider, if enabled."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "local",
+          "ldap"
+        ],
+        "type": "object"
+      },
       "Author": {
         "additionalProperties": false,
         "description": "Commit author given in `POST /git/commit`.",
@@ -1612,6 +1641,24 @@
           "name",
           "last",
           "ok"
+        ],
+        "type": "object"
+      },
+      "OidcProviderInfo": {
+        "description": "OIDC provider metadata advertised by `GET /auth/providers`.",
+        "properties": {
+          "name": {
+            "description": "Display name for the SSO button.",
+            "type": "string"
+          },
+          "start_url": {
+            "description": "Relative URL that begins the OIDC authorization redirect.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "start_url"
         ],
         "type": "object"
       },
@@ -3801,6 +3848,69 @@
         ]
       }
     },
+    "/api/v1/auth/oidc/callback": {
+      "get": {
+        "operationId": "finish_oidc_login",
+        "parameters": [
+          {
+            "description": "Authorization code returned by the OIDC IdP.",
+            "in": "query",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Opaque anti-CSRF state value issued by `/auth/oidc/start`.",
+            "in": "query",
+            "name": "state",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignedIn"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid state, code, or ID token."
+          },
+          "409": {
+            "description": "OIDC is not configured."
+          }
+        },
+        "summary": "`GET /auth/oidc/callback`: exchanges the authorization code, verifies the\nID token against JWKS, and returns a Smeltd bearer session.",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/oidc/start": {
+      "get": {
+        "operationId": "start_oidc_login",
+        "responses": {
+          "302": {
+            "description": "Redirect to OIDC IdP authorization endpoint."
+          },
+          "409": {
+            "description": "OIDC is not configured."
+          }
+        },
+        "summary": "`GET /auth/oidc/start`: redirects the browser to the configured OIDC IdP.",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/v1/auth/policies": {
       "get": {
         "operationId": "get_rbac_policy",
@@ -3847,6 +3957,26 @@
           }
         },
         "summary": "`PUT /auth/policies`: replaces and validates the active granular RBAC policy (Admin only).",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/providers": {
+      "get": {
+        "operationId": "list_auth_providers",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthProviders"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`GET /auth/providers`: lists enabled authentication providers (open).",
         "tags": [
           "auth"
         ]

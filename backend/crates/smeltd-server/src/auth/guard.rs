@@ -60,7 +60,14 @@ pub fn unauthorized() -> ApiError {
 fn needs(method: &Method, path: &str) -> Option<Role> {
     let route = path.strip_prefix(API).unwrap_or(path);
     let read = *method == Method::GET || *method == Method::HEAD;
-    if route == "/version" || (route == "/auth/login" && *method == Method::POST) {
+    if route == "/version"
+        || (route == "/auth/login" && *method == Method::POST)
+        || (read
+            && matches!(
+                route,
+                "/auth/providers" | "/auth/oidc/start" | "/auth/oidc/callback"
+            ))
+    {
         return None;
     }
     if route.starts_with("/workers/") || (route == "/workers" && *method == Method::POST) {
