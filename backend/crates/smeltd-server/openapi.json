@@ -43,6 +43,101 @@
         ],
         "type": "object"
       },
+      "AuditEvent": {
+        "description": "A single immutable audit log entry. Never holds passwords, tokens, or\nsecret values.",
+        "properties": {
+          "action": {
+            "description": "Semantic action name (e.g. `\"file.write\"`, `\"run.start\"`, `\"secret.set\"`, `\"auth.login\"`).",
+            "type": "string"
+          },
+          "actor": {
+            "description": "Authenticated username, or `\"anonymous\"` / `\"open\"`.",
+            "type": "string"
+          },
+          "auth_via": {
+            "description": "How the caller authenticated (`open`, `session`, `token`, `oidc`, `ldap`, `anonymous`).",
+            "type": "string"
+          },
+          "detail": {
+            "description": "Optional non-sensitive detail (e.g. HTTP method).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Time-ordered unique event ID (UUIDv7).",
+            "type": "string"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/AuditOutcome",
+            "description": "Whether the action was allowed, denied, or errored."
+          },
+          "resource": {
+            "description": "Target resource path or identifier.",
+            "type": "string"
+          },
+          "status_code": {
+            "description": "HTTP status code returned by the server.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "tenant": {
+            "description": "Optional workspace/tenant identifier.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "timestamp": {
+            "description": "UTC timestamp in RFC 3339 format.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "timestamp",
+          "actor",
+          "auth_via",
+          "action",
+          "resource",
+          "outcome",
+          "status_code"
+        ],
+        "type": "object"
+      },
+      "AuditOutcome": {
+        "description": "Outcome of an audited action.",
+        "enum": [
+          "allowed",
+          "denied",
+          "error"
+        ],
+        "type": "string"
+      },
+      "AuditPage": {
+        "description": "Paginated audit log query response.",
+        "properties": {
+          "events": {
+            "description": "Matching events ordered newest first.",
+            "items": {
+              "$ref": "#/components/schemas/AuditEvent"
+            },
+            "type": "array"
+          },
+          "total": {
+            "description": "Total matching events before pagination.",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "events",
+          "total"
+        ],
+        "type": "object"
+      },
       "Author": {
         "additionalProperties": false,
         "description": "Commit author given in `POST /git/commit`.",
@@ -3284,6 +3379,229 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/audit": {
+      "get": {
+        "operationId": "list_audit_events",
+        "parameters": [
+          {
+            "description": "Filter by exact actor name.",
+            "in": "query",
+            "name": "actor",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "Filter by action prefix (e.g. `\"secret.\"` or `\"file.write\"`).",
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "Filter by resource substring.",
+            "in": "query",
+            "name": "resource",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "Filter by exact tenant ID.",
+            "in": "query",
+            "name": "tenant",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "Inclusive lower bound timestamp (RFC 3339).",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "Inclusive upper bound timestamp (RFC 3339).",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "Maximum number of events returned (default 100, max 1000).",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "Number of matching events to skip (newest first).",
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditPage"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`GET /audit`: returns matching audit events (newest first).",
+        "tags": [
+          "audit"
+        ]
+      }
+    },
+    "/api/v1/audit/export": {
+      "get": {
+        "operationId": "export_audit_events",
+        "parameters": [
+          {
+            "description": "Output format: `\"jsonl\"` (default) or `\"csv\"`.",
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "Filter by exact actor name.",
+            "in": "query",
+            "name": "actor",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "Filter by action prefix.",
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "Filter by resource substring.",
+            "in": "query",
+            "name": "resource",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "Filter by exact tenant ID.",
+            "in": "query",
+            "name": "tenant",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "Inclusive lower bound timestamp (RFC 3339).",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "Inclusive upper bound timestamp (RFC 3339).",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/plain": {}
+            },
+            "description": "Audit log export (JSONL or CSV)"
+          }
+        },
+        "summary": "`GET /audit/export`: downloads matching audit events as JSONL or CSV.",
+        "tags": [
+          "audit"
+        ]
+      }
+    },
     "/api/v1/auth/login": {
       "post": {
         "operationId": "sign_in",
@@ -5991,6 +6309,10 @@
     {
       "description": "Sign-in, the caller's role and API tokens.",
       "name": "auth"
+    },
+    {
+      "description": "Audit log of mutations and access denials.",
+      "name": "audit"
     },
     {
       "description": "The project folder being served.",

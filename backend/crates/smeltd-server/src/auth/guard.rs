@@ -65,6 +65,9 @@ fn needs(method: &Method, path: &str) -> Option<Role> {
     if route.starts_with("/workers/") || (route == "/workers" && *method == Method::POST) {
         return None;
     }
+    if route == "/audit" || route.starts_with("/audit/") {
+        return Some(Role::Admin);
+    }
     if read
         || route.starts_with("/auth/")
         || matches!(route, "/validate" | "/fields" | "/import/preview")
@@ -137,10 +140,14 @@ pub async fn guard(State(auth): State<Arc<Auth>>, mut req: Request, next: Next) 
             "This needs the {need} role; \"{}\" is {}.",
             caller.user, caller.role
         );
-        return err(StatusCode::FORBIDDEN, "forbidden", msg).into_response();
+        let mut resp = err(StatusCode::FORBIDDEN, "forbidden", msg).into_response();
+        resp.extensions_mut().insert(caller);
+        return resp;
     }
-    req.extensions_mut().insert(caller);
-    next.run(req).await
+    req.extensions_mut().insert(caller.clone());
+    let mut resp = next.run(req).await;
+    resp.extensions_mut().insert(caller);
+    resp
 }
 
 #[cfg(test)]

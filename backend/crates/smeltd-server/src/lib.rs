@@ -14,6 +14,7 @@
 //!
 //! Errors from every route go through [`error::ApiError`].
 
+pub mod audit;
 pub mod auth;
 pub mod catalog;
 pub mod connections;
@@ -103,12 +104,16 @@ pub fn router(
         files: Arc::clone(&files),
     };
     let ops = metrics::routes(Arc::clone(&runs), project.dir.clone());
+    let audit_log = Arc::new(audit::AuditLog::for_project(&project.dir));
     let guard = axum::middleware::from_fn_with_state(Arc::clone(&auth), auth::guard);
-    let (app, doc) = api(secrets, project, files, git, runs, auth, import).split_for_parts();
+    let audit_layer =
+        axum::middleware::from_fn_with_state(Arc::clone(&audit_log), audit::middleware);
+    let (app, doc) =
+        api(secrets, project, files, git, runs, auth, import, audit_log).split_for_parts();
     Router::new()
         .merge(system::root_routes())
         .merge(ops)
-        .merge(app.route_layer(guard))
+        .merge(app.route_layer(guard).route_layer(audit_layer))
         .merge(openapi::routes(doc))
         // Studio is a separate origin in dev. Credentials are bearer tokens,
         // never cookies, so another origin can't borrow a signed-in browser.
@@ -117,6 +122,7 @@ pub fn router(
 }
 
 /// Every `/api/v1` route together with its description.
+#[allow(clippy::too_many_arguments)]
 fn api(
     secrets: StoreLocation,
     project: Arc<Project>,
@@ -125,10 +131,12 @@ fn api(
     runs: Arc<runs::Runs>,
     auth: Arc<auth::Auth>,
     import: import::ImportLimits,
+    audit_log: Arc<audit::AuditLog>,
 ) -> OpenApiRouter {
     let api = OpenApiRouter::new()
         .merge(system::api_routes())
         .merge(auth::routes(auth))
+        .merge(audit::routes(audit_log))
         .merge(catalog::routes())
         .merge(definitions::routes())
         .merge(project::routes(Arc::clone(&project)))

@@ -4,6 +4,40 @@
  */
 
 export interface paths {
+    "/api/v1/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** `GET /audit`: returns matching audit events (newest first). */
+        get: operations["list_audit_events"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/audit/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** `GET /audit/export`: downloads matching audit events as JSONL or CSV. */
+        get: operations["export_audit_events"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/login": {
         parameters: {
             query?: never;
@@ -1198,6 +1232,47 @@ export interface components {
              * @example 5m
              */
             timeout?: string | null;
+        };
+        /**
+         * @description A single immutable audit log entry. Never holds passwords, tokens, or
+         *     secret values.
+         */
+        AuditEvent: {
+            /** @description Semantic action name (e.g. `"file.write"`, `"run.start"`, `"secret.set"`, `"auth.login"`). */
+            action: string;
+            /** @description Authenticated username, or `"anonymous"` / `"open"`. */
+            actor: string;
+            /** @description How the caller authenticated (`open`, `session`, `token`, `oidc`, `ldap`, `anonymous`). */
+            auth_via: string;
+            /** @description Optional non-sensitive detail (e.g. HTTP method). */
+            detail?: string | null;
+            /** @description Time-ordered unique event ID (UUIDv7). */
+            id: string;
+            /** @description Whether the action was allowed, denied, or errored. */
+            outcome: components["schemas"]["AuditOutcome"];
+            /** @description Target resource path or identifier. */
+            resource: string;
+            /**
+             * Format: int32
+             * @description HTTP status code returned by the server.
+             */
+            status_code: number;
+            /** @description Optional workspace/tenant identifier. */
+            tenant?: string | null;
+            /** @description UTC timestamp in RFC 3339 format. */
+            timestamp: string;
+        };
+        /**
+         * @description Outcome of an audited action.
+         * @enum {string}
+         */
+        AuditOutcome: "allowed" | "denied" | "error";
+        /** @description Paginated audit log query response. */
+        AuditPage: {
+            /** @description Matching events ordered newest first. */
+            events: components["schemas"]["AuditEvent"][];
+            /** @description Total matching events before pagination. */
+            total: number;
         };
         /** @description Commit author given in `POST /git/commit`. */
         Author: {
@@ -2445,6 +2520,77 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    list_audit_events: {
+        parameters: {
+            query?: {
+                /** @description Filter by exact actor name. */
+                actor?: string | null;
+                /** @description Filter by action prefix (e.g. `"secret."` or `"file.write"`). */
+                action?: string | null;
+                /** @description Filter by resource substring. */
+                resource?: string | null;
+                /** @description Filter by exact tenant ID. */
+                tenant?: string | null;
+                /** @description Inclusive lower bound timestamp (RFC 3339). */
+                from?: string | null;
+                /** @description Inclusive upper bound timestamp (RFC 3339). */
+                to?: string | null;
+                /** @description Maximum number of events returned (default 100, max 1000). */
+                limit?: number | null;
+                /** @description Number of matching events to skip (newest first). */
+                offset?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditPage"];
+                };
+            };
+        };
+    };
+    export_audit_events: {
+        parameters: {
+            query?: {
+                /** @description Output format: `"jsonl"` (default) or `"csv"`. */
+                format?: string | null;
+                /** @description Filter by exact actor name. */
+                actor?: string | null;
+                /** @description Filter by action prefix. */
+                action?: string | null;
+                /** @description Filter by resource substring. */
+                resource?: string | null;
+                /** @description Filter by exact tenant ID. */
+                tenant?: string | null;
+                /** @description Inclusive lower bound timestamp (RFC 3339). */
+                from?: string | null;
+                /** @description Inclusive upper bound timestamp (RFC 3339). */
+                to?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Audit log export (JSONL or CSV) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": unknown;
+                };
+            };
+        };
+    };
     sign_in: {
         parameters: {
             query?: never;

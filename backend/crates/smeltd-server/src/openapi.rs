@@ -27,6 +27,7 @@ pub const UI_PATH: &str = "/api/docs";
     tags(
         (name = "system", description = "Build info."),
         (name = "auth", description = "Sign-in, the caller's role and API tokens."),
+        (name = "audit", description = "Audit log of mutations and access denials."),
         (name = "project", description = "The project folder being served."),
         (name = "catalog", description = "Node and task types this build can run."),
         (name = "definitions", description = "Checks on definitions without running them."),
