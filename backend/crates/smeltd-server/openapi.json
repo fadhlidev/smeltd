@@ -1,6 +1,181 @@
 {
   "components": {
     "schemas": {
+      "ApprovalKind": {
+        "description": "Category of guarded production change.",
+        "enum": [
+          "promote_prod",
+          "schedule_prod"
+        ],
+        "type": "string"
+      },
+      "ApprovalList": {
+        "description": "Response body of `GET /api/v1/approvals`.",
+        "properties": {
+          "approvals": {
+            "description": "Matching approval requests, newest first.",
+            "items": {
+              "$ref": "#/components/schemas/ApprovalRequest"
+            },
+            "type": "array"
+          },
+          "require_prod_approval": {
+            "description": "Whether production approval gating is enabled.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "require_prod_approval",
+          "approvals"
+        ],
+        "type": "object"
+      },
+      "ApprovalPayload": {
+        "description": "Payload executed atomically when an [`ApprovalRequest`] is approved.",
+        "oneOf": [
+          {
+            "description": "Execute `PromotionStore::promote` into `prod`.",
+            "properties": {
+              "env_overrides": {
+                "additionalProperties": {},
+                "description": "Extra environment overrides merged into `env/prod.yaml`.",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "from_stage": {
+                "$ref": "#/components/schemas/Stage",
+                "description": "Source stage (typically `staging`)."
+              },
+              "to_stage": {
+                "$ref": "#/components/schemas/Stage",
+                "description": "Target stage (`prod`)."
+              },
+              "type": {
+                "enum": [
+                  "promote_prod"
+                ],
+                "type": "string"
+              },
+              "version": {
+                "description": "Release version to promote.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "version",
+              "from_stage",
+              "to_stage",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Persist `schedules/<name>.yaml` targeting `prod`.",
+            "properties": {
+              "name": {
+                "description": "Schedule name.",
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "schedule_prod"
+                ],
+                "type": "string"
+              },
+              "yaml": {
+                "description": "Validated YAML schedule document.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "yaml",
+              "type"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "ApprovalRequest": {
+        "description": "Persisted approval request record.",
+        "properties": {
+          "comment": {
+            "description": "Optional reviewer comment.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Unique request ID (UUIDv7).",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ApprovalKind",
+            "description": "Kind of production change."
+          },
+          "payload": {
+            "$ref": "#/components/schemas/ApprovalPayload",
+            "description": "Action executed upon approval."
+          },
+          "requested_at": {
+            "description": "UTC submission timestamp (RFC 3339).",
+            "type": "string"
+          },
+          "requested_by": {
+            "description": "User who submitted the change.",
+            "type": "string"
+          },
+          "reviewed_at": {
+            "description": "UTC decision timestamp (RFC 3339), once decided.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reviewed_by": {
+            "description": "Admin who approved or rejected the request, once decided.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/ApprovalStatus",
+            "description": "Current approval status."
+          },
+          "summary": {
+            "description": "Short human-readable summary of the change.",
+            "type": "string"
+          },
+          "target_stage": {
+            "description": "Target stage (`\"prod\"`).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "target_stage",
+          "summary",
+          "requested_by",
+          "requested_at",
+          "status",
+          "payload"
+        ],
+        "type": "object"
+      },
+      "ApprovalStatus": {
+        "description": "Lifecycle state of an [`ApprovalRequest`].",
+        "enum": [
+          "pending",
+          "approved",
+          "rejected"
+        ],
+        "type": "string"
+      },
       "Asked": {
         "description": "What a run was asked with beyond what [`Summary`] shows (`path` and\n`schedule` sit there, so the list can show and filter by them).",
         "properties": {
@@ -703,6 +878,20 @@
         "required": [
           "id"
         ],
+        "type": "object"
+      },
+      "DecisionRequest": {
+        "additionalProperties": false,
+        "description": "Request body of `POST /api/v1/approvals/{id}/approve` and `/reject`.",
+        "properties": {
+          "comment": {
+            "description": "Optional reviewer note explaining the decision.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
         "type": "object"
       },
       "Detail": {
@@ -4015,6 +4204,175 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/approvals": {
+      "get": {
+        "operationId": "list_approvals",
+        "parameters": [
+          {
+            "description": "Optional status filter (`pending`, `approved`, `rejected`).",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/ApprovalStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalList"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`GET /approvals`: lists approval requests (optionally filtered by status).",
+        "tags": [
+          "approvals"
+        ]
+      }
+    },
+    "/api/v1/approvals/{id}": {
+      "get": {
+        "operationId": "get_approval",
+        "parameters": [
+          {
+            "description": "Approval request id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalRequest"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Approval request not found."
+          }
+        },
+        "summary": "`GET /approvals/{id}`: fetches one approval request.",
+        "tags": [
+          "approvals"
+        ]
+      }
+    },
+    "/api/v1/approvals/{id}/approve": {
+      "post": {
+        "operationId": "approve_request",
+        "parameters": [
+          {
+            "description": "Approval request id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalRequest"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Self-approval forbidden (four-eyes rule)."
+          },
+          "404": {
+            "description": "Approval request not found."
+          },
+          "409": {
+            "description": "Approval request already decided."
+          }
+        },
+        "summary": "`POST /approvals/{id}/approve`: approves a pending request (enforcing\nfour-eyes review) and atomically executes the promotion or schedule save.",
+        "tags": [
+          "approvals"
+        ]
+      }
+    },
+    "/api/v1/approvals/{id}/reject": {
+      "post": {
+        "operationId": "reject_request",
+        "parameters": [
+          {
+            "description": "Approval request id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalRequest"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Approval request not found."
+          },
+          "409": {
+            "description": "Approval request already decided."
+          }
+        },
+        "summary": "`POST /approvals/{id}/reject`: rejects a pending request without executing it.",
+        "tags": [
+          "approvals"
+        ]
+      }
+    },
     "/api/v1/audit": {
       "get": {
         "operationId": "list_audit_events",
@@ -6109,7 +6467,18 @@
                   "$ref": "#/components/schemas/PromotionEvent"
                 }
               }
-            }
+            },
+            "description": "Promoted immediately."
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalRequest"
+                }
+              }
+            },
+            "description": "Queued for production approval."
           },
           "400": {
             "description": "Invalid stage transition or prerequisite stage not reached."
@@ -6118,7 +6487,7 @@
             "description": "Release version not found."
           }
         },
-        "summary": "`POST /promotions`: promotes a release `dev -> staging` or `staging -> prod`.",
+        "summary": "`POST /promotions`: promotes a release `dev -> staging` or `staging -> prod`.\nWhen `to_stage == prod` and production approval is enabled, returns `202 Accepted`\nwith a pending [`ApprovalRequest`] instead of promoting immediately.",
         "tags": [
           "promotions"
         ]
@@ -6725,6 +7094,16 @@
               }
             },
             "description": "Created."
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalRequest"
+                }
+              }
+            },
+            "description": "Queued for production approval."
           }
         },
         "summary": "Creates or replaces a schedule. Replacing needs the `If-Match` ETag;\na schedule that can't fire as written is refused with every problem.",
@@ -7369,6 +7748,10 @@
     {
       "description": "Versioned releases and dev -> staging -> prod promotion.",
       "name": "promotions"
+    },
+    {
+      "description": "Production deploy and schedule approval workflow.",
+      "name": "approvals"
     },
     {
       "description": "Node and task types this build can run.",

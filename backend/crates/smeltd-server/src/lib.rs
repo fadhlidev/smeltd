@@ -14,6 +14,7 @@
 //!
 //! Errors from every route go through [`error::ApiError`].
 
+pub mod approvals;
 pub mod audit;
 pub mod auth;
 pub mod bundles;
@@ -125,6 +126,26 @@ pub fn router_with_tenants(
     import: import::ImportLimits,
     tenants: Arc<tenants::TenantManager>,
 ) -> Router {
+    let approvals = Arc::new(approvals::ApprovalStore::for_project(&project.dir));
+    router_with_options(
+        secrets, project, files, git_bin, runs, auth, import, tenants, approvals,
+    )
+}
+
+/// Like [`router`] with explicit [`tenants::TenantManager`] and
+/// [`approvals::ApprovalStore`] overrides (used by tests and custom setups).
+#[allow(clippy::too_many_arguments)]
+pub fn router_with_options(
+    secrets: StoreLocation,
+    project: Arc<Project>,
+    files: Arc<files::Files>,
+    git_bin: PathBuf,
+    runs: Arc<runs::Runs>,
+    auth: Arc<auth::Auth>,
+    import: import::ImportLimits,
+    tenants: Arc<tenants::TenantManager>,
+    approvals: Arc<approvals::ApprovalStore>,
+) -> Router {
     let git = git::GitState {
         dir: project.dir.clone(),
         bin: git_bin,
@@ -136,13 +157,26 @@ pub fn router_with_tenants(
     let audit_layer =
         axum::middleware::from_fn_with_state(Arc::clone(&audit_log), audit::middleware);
     let (app, doc) = api(
-        secrets, project, files, git, runs, auth, import, audit_log, tenants,
+        secrets,
+        project,
+        files,
+        git,
+        runs,
+        auth,
+        import,
+        audit_log,
+        tenants,
+        Arc::clone(&approvals),
     )
     .split_for_parts();
     Router::new()
         .merge(system::root_routes())
         .merge(ops)
-        .merge(app.route_layer(guard).route_layer(audit_layer))
+        .merge(
+            app.layer(axum::Extension(approvals))
+                .route_layer(guard)
+                .route_layer(audit_layer),
+        )
         .merge(openapi::routes(doc))
         // Studio is a separate origin in dev. Credentials are bearer tokens,
         // never cookies, so another origin can't borrow a signed-in browser.
@@ -162,19 +196,25 @@ fn api(
     import: import::ImportLimits,
     audit_log: Arc<audit::AuditLog>,
     tenants: Arc<tenants::TenantManager>,
+    approvals: Arc<approvals::ApprovalStore>,
 ) -> OpenApiRouter {
+    let promo_store = Arc::new(promotions::PromotionStore::new(&project.dir));
+    let approval_state = approvals::ApprovalState {
+        store: approvals,
+        promotions: Arc::clone(&promo_store),
+        files: Arc::clone(&files),
+    };
     let api = OpenApiRouter::new()
         .merge(system::api_routes())
         .merge(auth::routes(auth))
         .merge(audit::routes(audit_log))
         .merge(tenants::routes(tenants))
+        .merge(approvals::routes(approval_state))
         .merge(catalog::routes())
         .merge(definitions::routes())
         .merge(project::routes(Arc::clone(&project)))
         .merge(bundles::routes(Arc::clone(&project)))
-        .merge(promotions::routes(Arc::new(
-            promotions::PromotionStore::new(&project.dir),
-        )))
+        .merge(promotions::routes(promo_store))
         .merge(files::routes(Arc::clone(&files)))
         .merge(git::routes(git))
         .merge(environments::routes(Arc::clone(&files)))

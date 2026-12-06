@@ -32,6 +32,7 @@ pub const UI_PATH: &str = "/api/docs";
         (name = "project", description = "The project folder being served."),
         (name = "bundles", description = "Versioned project bundle export and import."),
         (name = "promotions", description = "Versioned releases and dev -> staging -> prod promotion."),
+        (name = "approvals", description = "Production deploy and schedule approval workflow."),
         (name = "catalog", description = "Node and task types this build can run."),
         (name = "definitions", description = "Checks on definitions without running them."),
         (name = "files", description = "Project files and their revisions."),

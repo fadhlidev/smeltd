@@ -4,6 +4,77 @@
  */
 
 export interface paths {
+    "/api/v1/approvals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** `GET /approvals`: lists approval requests (optionally filtered by status). */
+        get: operations["list_approvals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/approvals/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** `GET /approvals/{id}`: fetches one approval request. */
+        get: operations["get_approval"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/approvals/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * `POST /approvals/{id}/approve`: approves a pending request (enforcing
+         *     four-eyes review) and atomically executes the promotion or schedule save.
+         */
+        post: operations["approve_request"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/approvals/{id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** `POST /approvals/{id}/reject`: rejects a pending request without executing it. */
+        post: operations["reject_request"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/audit": {
         parameters: {
             query?: never;
@@ -838,7 +909,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** `POST /promotions`: promotes a release `dev -> staging` or `staging -> prod`. */
+        /**
+         * `POST /promotions`: promotes a release `dev -> staging` or `staging -> prod`.
+         *     When `to_stage == prod` and production approval is enabled, returns `202 Accepted`
+         *     with a pending [`ApprovalRequest`] instead of promoting immediately.
+         */
         post: operations["promote_release"];
         delete?: never;
         options?: never;
@@ -1392,6 +1467,70 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
+         * @description Category of guarded production change.
+         * @enum {string}
+         */
+        ApprovalKind: "promote_prod" | "schedule_prod";
+        /** @description Response body of `GET /api/v1/approvals`. */
+        ApprovalList: {
+            /** @description Matching approval requests, newest first. */
+            approvals: components["schemas"]["ApprovalRequest"][];
+            /** @description Whether production approval gating is enabled. */
+            require_prod_approval: boolean;
+        };
+        /** @description Payload executed atomically when an [`ApprovalRequest`] is approved. */
+        ApprovalPayload: {
+            /** @description Extra environment overrides merged into `env/prod.yaml`. */
+            env_overrides?: {
+                [key: string]: unknown;
+            };
+            /** @description Source stage (typically `staging`). */
+            from_stage: components["schemas"]["Stage"];
+            /** @description Target stage (`prod`). */
+            to_stage: components["schemas"]["Stage"];
+            /** @enum {string} */
+            type: "promote_prod";
+            /** @description Release version to promote. */
+            version: string;
+        } | {
+            /** @description Schedule name. */
+            name: string;
+            /** @enum {string} */
+            type: "schedule_prod";
+            /** @description Validated YAML schedule document. */
+            yaml: string;
+        };
+        /** @description Persisted approval request record. */
+        ApprovalRequest: {
+            /** @description Optional reviewer comment. */
+            comment?: string | null;
+            /** @description Unique request ID (UUIDv7). */
+            id: string;
+            /** @description Kind of production change. */
+            kind: components["schemas"]["ApprovalKind"];
+            /** @description Action executed upon approval. */
+            payload: components["schemas"]["ApprovalPayload"];
+            /** @description UTC submission timestamp (RFC 3339). */
+            requested_at: string;
+            /** @description User who submitted the change. */
+            requested_by: string;
+            /** @description UTC decision timestamp (RFC 3339), once decided. */
+            reviewed_at?: string | null;
+            /** @description Admin who approved or rejected the request, once decided. */
+            reviewed_by?: string | null;
+            /** @description Current approval status. */
+            status: components["schemas"]["ApprovalStatus"];
+            /** @description Short human-readable summary of the change. */
+            summary: string;
+            /** @description Target stage (`"prod"`). */
+            target_stage: string;
+        };
+        /**
+         * @description Lifecycle state of an [`ApprovalRequest`].
+         * @enum {string}
+         */
+        ApprovalStatus: "pending" | "approved" | "rejected";
+        /**
          * @description What a run was asked with beyond what [`Summary`] shows (`path` and
          *     `schedule` sit there, so the list can show and filter by them).
          */
@@ -1633,6 +1772,11 @@ export interface components {
             display_name?: string;
             /** @description Unique tenant ID (`[a-z0-9][a-z0-9_-]*`). */
             id: string;
+        };
+        /** @description Request body of `POST /api/v1/approvals/{id}/approve` and `/reject`. */
+        DecisionRequest: {
+            /** @description Optional reviewer note explaining the decision. */
+            comment?: string | null;
         };
         /** @description A run with what every step did. */
         Detail: components["schemas"]["Summary"] & components["schemas"]["Asked"] & {
@@ -2944,6 +3088,144 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    list_approvals: {
+        parameters: {
+            query?: {
+                /** @description Optional status filter (`pending`, `approved`, `rejected`). */
+                status?: components["schemas"]["ApprovalStatus"] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalList"];
+                };
+            };
+        };
+    };
+    get_approval: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Approval request id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalRequest"];
+                };
+            };
+            /** @description Approval request not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    approve_request: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Approval request id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecisionRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalRequest"];
+                };
+            };
+            /** @description Self-approval forbidden (four-eyes rule). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Approval request not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Approval request already decided. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    reject_request: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Approval request id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecisionRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalRequest"];
+                };
+            };
+            /** @description Approval request not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Approval request already decided. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     list_audit_events: {
         parameters: {
             query?: {
@@ -4405,12 +4687,22 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Promoted immediately. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["PromotionEvent"];
+                };
+            };
+            /** @description Queued for production approval. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalRequest"];
                 };
             };
             /** @description Invalid stage transition or prerequisite stage not reached. */
@@ -4828,6 +5120,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SavedSchedule"];
+                };
+            };
+            /** @description Queued for production approval. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalRequest"];
                 };
             };
         };

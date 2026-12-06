@@ -14,6 +14,7 @@ use std::sync::Arc;
 
 use axum::extract::State;
 use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use serde::Deserialize;
 use serde_json::Value;
@@ -21,6 +22,7 @@ use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
+use crate::approvals::{ApprovalKind, ApprovalPayload, ApprovalRequest, ApprovalStore};
 use crate::auth::Caller;
 use crate::error::ApiError;
 pub use store::{
@@ -118,21 +120,49 @@ async fn create_release(
 }
 
 /// `POST /promotions`: promotes a release `dev -> staging` or `staging -> prod`.
+/// When `to_stage == prod` and production approval is enabled, returns `202 Accepted`
+/// with a pending [`ApprovalRequest`] instead of promoting immediately.
 #[utoipa::path(post, path = "/promotions", tag = "promotions", operation_id = "promote_release",
     request_body = PromoteRequest,
-    responses((status = 200, body = PromotionEvent),
+    responses((status = 200, body = PromotionEvent, description = "Promoted immediately."),
+        (status = 202, body = ApprovalRequest, description = "Queued for production approval."),
         (status = 400, description = "Invalid stage transition or prerequisite stage not reached."),
         (status = 404, description = "Release version not found.")))]
 async fn promote(
     State(store): State<Arc<PromotionStore>>,
     Extension(caller): Extension<Caller>,
+    Extension(approvals): Extension<Arc<ApprovalStore>>,
     Json(body): Json<PromoteRequest>,
-) -> Result<Json<PromotionEvent>, ApiError> {
+) -> Result<Response, ApiError> {
     let actor = if caller.user.is_empty() {
         "open".to_owned()
     } else {
         caller.user
     };
+    if body.to_stage == Stage::Prod && approvals.require_prod_approval() {
+        store
+            .validate_promotion(&body.version, body.from_stage, body.to_stage)
+            .map_err(map_err)?;
+        let summary = format!(
+            "Promote release {} ({} -> prod)",
+            body.version,
+            body.from_stage.as_str()
+        );
+        let req = approvals
+            .submit(
+                ApprovalKind::PromoteProd,
+                summary,
+                actor,
+                ApprovalPayload::PromoteProd {
+                    version: body.version,
+                    from_stage: body.from_stage,
+                    to_stage: body.to_stage,
+                    env_overrides: body.env_overrides,
+                },
+            )
+            .map_err(crate::approvals::map_err)?;
+        return Ok((StatusCode::ACCEPTED, Json(req)).into_response());
+    }
     let event = tokio::task::spawn_blocking(move || {
         store.promote(
             &body.version,
@@ -150,7 +180,7 @@ async fn promote(
         issues: None,
     })?
     .map_err(map_err)?;
-    Ok(Json(event))
+    Ok((StatusCode::OK, Json(event)).into_response())
 }
 
 /// Promotion & release routes mounted under `/api/v1`.

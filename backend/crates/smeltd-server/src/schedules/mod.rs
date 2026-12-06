@@ -16,10 +16,10 @@ mod tests;
 
 use std::sync::Arc;
 
-use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
+use axum::{Extension, Json};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use smeltd_core::{Diagnostic, Diagnostics, KeyPath};
@@ -257,9 +257,12 @@ async fn problems(files: &Arc<Files>, s: &Schedule) -> Result<Diagnostics, ApiEr
         ("If-Match" = Option<String>, Header, description = "ETag from the last read; needed to replace.")),
     request_body = Schedule,
     responses((status = 200, body = SavedSchedule, description = "Replaced."),
-        (status = 201, body = SavedSchedule, description = "Created.")))]
+        (status = 201, body = SavedSchedule, description = "Created."),
+        (status = 202, body = crate::approvals::ApprovalRequest, description = "Queued for production approval.")))]
 async fn save(
     State(st): State<RunsState>,
+    Extension(caller): Extension<crate::auth::Caller>,
+    Extension(approvals): Extension<Arc<crate::approvals::ApprovalStore>>,
     Path(name): Path<String>,
     headers: HeaderMap,
     Json(body): Json<Schedule>,
@@ -275,6 +278,30 @@ async fn save(
         message: format!("The schedule can't be written as YAML: {e}"),
         issues: None,
     })?;
+    if body
+        .env
+        .as_deref()
+        .is_some_and(|e| e.eq_ignore_ascii_case("prod"))
+        && approvals.require_prod_approval()
+    {
+        let actor = if caller.user.is_empty() {
+            "open".to_owned()
+        } else {
+            caller.user
+        };
+        let req = approvals
+            .submit(
+                crate::approvals::ApprovalKind::ScheduleProd,
+                format!("Save prod schedule \"{name}\""),
+                actor,
+                crate::approvals::ApprovalPayload::ScheduleProd {
+                    name: name.to_owned(),
+                    yaml: text,
+                },
+            )
+            .map_err(crate::approvals::map_err)?;
+        return Ok((StatusCode::ACCEPTED, Json(req)).into_response());
+    }
     let (created, etag) = st
         .files
         .put(&file_of(name), text.into_bytes(), precondition(&headers))
