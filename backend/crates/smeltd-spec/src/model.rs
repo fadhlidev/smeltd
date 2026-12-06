@@ -44,6 +44,11 @@ pub struct Pipeline {
     /// as a child, a parent task's `timeout` bounds it instead.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeout: Option<Span>,
+    /// Execution engine mode: `streaming` (default row-batch graph),
+    /// `columnar` (DataFusion with SQL pushdown), or `auto` (uses columnar
+    /// when eligible, otherwise falls back to streaming).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub execution_mode: ExecutionMode,
     /// Processing steps. Ids must be unique.
     pub nodes: Vec<Node>,
     /// Record channels between nodes.
@@ -97,6 +102,20 @@ fn is_one(n: &u32) -> bool {
 /// Leaves default values out of written files.
 fn is_default<T: Default + PartialEq>(v: &T) -> bool {
     *v == T::default()
+}
+
+/// Execution engine mode for a [`Pipeline`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ExecutionMode {
+    /// Default streaming dataflow graph (one task per node).
+    #[default]
+    Streaming,
+    /// Columnar DataFusion execution with SQL predicate/projection pushdown.
+    Columnar,
+    /// Uses DataFusion columnar execution when the pipeline is eligible and
+    /// falls back to streaming otherwise.
+    Auto,
 }
 
 /// How a node hands records to the links leaving one output.

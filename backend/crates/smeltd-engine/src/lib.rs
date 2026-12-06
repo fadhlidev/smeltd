@@ -10,6 +10,7 @@ pub mod bundle;
 mod child;
 pub mod condition;
 pub mod connections;
+pub mod datafusion_exec;
 mod deadline;
 pub mod debug;
 pub mod dialect;

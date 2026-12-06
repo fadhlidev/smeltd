@@ -39,7 +39,8 @@ pub mod vars;
 pub mod version;
 
 pub use model::{
-    Definition, Edge, EdgeCondition, Link, LinkKind, Movement, Node, Note, Pipeline, Task, Workflow,
+    Definition, Edge, EdgeCondition, ExecutionMode, Link, LinkKind, Movement, Node, Note, Pipeline,
+    Task, Workflow,
 };
 pub use params::Param;
 

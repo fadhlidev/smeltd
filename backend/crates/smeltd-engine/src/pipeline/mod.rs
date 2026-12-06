@@ -93,6 +93,24 @@ pub(crate) async fn execute(
     obs: &dyn Observer,
     debug: Option<&Arc<Debugger>>,
 ) -> Result<Vec<StepReport>> {
+    if debug.is_none()
+        && let Some(reports) =
+            crate::datafusion_exec::try_execute(p, result, vars, env, obs).await?
+    {
+        return Ok(reports);
+    }
+    execute_streaming(p, result, vars, env, obs, debug).await
+}
+
+/// Runs `p` using the standard per-node streaming graph executor.
+pub(crate) async fn execute_streaming(
+    p: &Pipeline,
+    result: &Arc<ResultIo>,
+    vars: &Arc<RunVars>,
+    env: &Arc<NodeEnv>,
+    obs: &dyn Observer,
+    debug: Option<&Arc<Debugger>>,
+) -> Result<Vec<StepReport>> {
     let nodes = build(&env.registry, p)?;
     execute_built(p, nodes, result, vars, env, obs, debug).await
 }
