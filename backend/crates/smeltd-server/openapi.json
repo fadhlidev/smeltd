@@ -683,6 +683,14 @@
         },
         "type": "array"
       },
+      "Effect": {
+        "description": "Whether a matching rule grants or denies access.",
+        "enum": [
+          "allow",
+          "deny"
+        ],
+        "type": "string"
+      },
       "Email": {
         "additionalProperties": false,
         "description": "An email.",
@@ -1657,6 +1665,56 @@
         ],
         "type": "object"
       },
+      "Permission": {
+        "description": "Fine-grained action permissions enforced by the server.",
+        "enum": [
+          "read",
+          "edit",
+          "run",
+          "schedule",
+          "view_secret",
+          "manage_secret",
+          "manage_connection",
+          "view_audit",
+          "manage_policies",
+          "admin"
+        ],
+        "type": "string"
+      },
+      "PolicyRule": {
+        "description": "A single allow or deny RBAC rule.",
+        "properties": {
+          "effect": {
+            "$ref": "#/components/schemas/Effect",
+            "description": "Whether matching grants or denies access."
+          },
+          "name": {
+            "description": "Human-readable rule name.",
+            "type": "string"
+          },
+          "permissions": {
+            "description": "Permissions controlled by this rule.",
+            "items": {
+              "$ref": "#/components/schemas/Permission"
+            },
+            "type": "array"
+          },
+          "scopes": {
+            "$ref": "#/components/schemas/ResourceScope",
+            "description": "Optional project, folder, and connection scopes."
+          },
+          "subjects": {
+            "$ref": "#/components/schemas/Subjects",
+            "description": "Users, groups, or roles matched by this rule."
+          }
+        },
+        "required": [
+          "name",
+          "effect",
+          "permissions"
+        ],
+        "type": "object"
+      },
       "PreviewAnswer": {
         "description": "Answer of `POST /preview`. A node failing is still a 200: `error` says\nwhy and `steps` what every node did, which is what Studio shows.",
         "properties": {
@@ -1834,6 +1892,23 @@
         ],
         "type": "object"
       },
+      "RbacPolicy": {
+        "description": "Full RBAC policy document (stored as YAML and served by `/api/v1/auth/policies`).",
+        "properties": {
+          "rules": {
+            "description": "Ordered list of allow/deny rules.",
+            "items": {
+              "$ref": "#/components/schemas/PolicyRule"
+            },
+            "type": "array"
+          },
+          "strict": {
+            "description": "When `true`, only explicit `allow` rules grant access (default-deny for\nnon-admins). When `false` (default), built-in role defaults still apply\nunless overridden by a `deny` rule or extended by an `allow` rule.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
       "Registered": {
         "description": "The server's answer to a [`Registration`].",
         "properties": {
@@ -1895,6 +1970,33 @@
         "required": [
           "cancel"
         ],
+        "type": "object"
+      },
+      "ResourceScope": {
+        "description": "Optional glob scopes restricting where a rule applies. An empty list means\n\"any resource of this kind\".",
+        "properties": {
+          "connections": {
+            "description": "Glob patterns matching connection names (e.g. `prod_*`).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "folders": {
+            "description": "Glob patterns matching project-relative file/folder paths (e.g. `finance/**`).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "projects": {
+            "description": "Glob patterns matching project or tenant names.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
         "type": "object"
       },
       "Retried": {
@@ -2825,6 +2927,33 @@
         ],
         "type": "object"
       },
+      "Subjects": {
+        "description": "Who a [`PolicyRule`] applies to. A caller matches if any listed user,\ngroup, or role matches (or if all three lists are empty, matching everyone).",
+        "properties": {
+          "groups": {
+            "description": "Exact group names from OIDC/LDAP claims (or `\"*\"`).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "roles": {
+            "description": "Built-in roles (`viewer`, `editor`, `admin`).",
+            "items": {
+              "$ref": "#/components/schemas/Role"
+            },
+            "type": "array"
+          },
+          "users": {
+            "description": "Exact usernames (or `\"*\"`).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
       "Summary": {
         "description": "A run as listed: where it is and how long it took. Also read back from\nthe run history.",
         "properties": {
@@ -3667,6 +3796,57 @@
           }
         },
         "summary": "`GET /auth/me`: who is asking.",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/policies": {
+      "get": {
+        "operationId": "get_rbac_policy",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RbacPolicy"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`GET /auth/policies`: returns the active granular RBAC policy (Admin only).",
+        "tags": [
+          "auth"
+        ]
+      },
+      "put": {
+        "operationId": "set_rbac_policy",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RbacPolicy"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RbacPolicy"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid RBAC policy rule or glob pattern."
+          }
+        },
+        "summary": "`PUT /auth/policies`: replaces and validates the active granular RBAC policy (Admin only).",
         "tags": [
           "auth"
         ]

@@ -32,6 +32,8 @@ pub struct Caller {
     pub role: Role,
     /// How they proved it.
     pub via: Via,
+    /// Group names attached to this caller (from OIDC/LDAP claims).
+    pub groups: Vec<String>,
 }
 
 /// What a caller sent to prove who they are.
@@ -82,6 +84,8 @@ pub struct Auth {
     /// Password checks going at once: each takes ~19 MiB and tens of ms,
     /// so a flood of sign-ins can't take all memory and CPU.
     checks: tokio::sync::Semaphore,
+    /// Granular RBAC policy store (optional YAML file or in-memory).
+    rbac: Arc<super::rbac::RbacStore>,
 }
 
 /// Modification time of `path`, `None` when it doesn't exist.
@@ -106,7 +110,20 @@ impl Auth {
             tickets: Mutex::default(),
             changes: tokio::sync::Mutex::new(()),
             checks: tokio::sync::Semaphore::new(CHECKS),
+            rbac: Arc::new(super::rbac::RbacStore::from_env()),
         }
+    }
+
+    /// Replaces the RBAC policy store (useful for tests or explicit wiring).
+    #[must_use]
+    pub fn with_rbac(mut self, rbac: Arc<super::rbac::RbacStore>) -> Self {
+        self.rbac = rbac;
+        self
+    }
+
+    /// Active granular RBAC policy store.
+    pub fn rbac(&self) -> &Arc<super::rbac::RbacStore> {
+        &self.rbac
     }
 
     /// The users file.
@@ -225,6 +242,7 @@ impl Auth {
                     user: user.name.clone(),
                     role: user.role,
                     via: Via::Session,
+                    groups: Vec::new(),
                 }));
             }
             sessions.remove(&hash);
@@ -236,6 +254,7 @@ impl Auth {
                 user: u.name.clone(),
                 role: u.role,
                 via: Via::Token,
+                groups: Vec::new(),
             })
         }))
     }
@@ -273,6 +292,7 @@ impl Auth {
             user: u.name.clone(),
             role: u.role,
             via: Via::Session,
+            groups: Vec::new(),
         }))
     }
 }

@@ -264,6 +264,31 @@ async fn delete_token(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// `GET /auth/policies`: returns the active granular RBAC policy (Admin only).
+#[utoipa::path(get, path = "/auth/policies", tag = "auth", operation_id = "get_rbac_policy",
+    responses((status = 200, body = super::rbac::RbacPolicy)))]
+async fn get_policies(State(auth): State<Arc<Auth>>) -> Json<super::rbac::RbacPolicy> {
+    Json(auth.rbac().get())
+}
+
+/// `PUT /auth/policies`: replaces and validates the active granular RBAC policy (Admin only).
+#[utoipa::path(put, path = "/auth/policies", tag = "auth", operation_id = "set_rbac_policy",
+    request_body = super::rbac::RbacPolicy,
+    responses((status = 200, body = super::rbac::RbacPolicy),
+        (status = 400, description = "Invalid RBAC policy rule or glob pattern.")))]
+async fn set_policies(
+    State(auth): State<Arc<Auth>>,
+    Json(policy): Json<super::rbac::RbacPolicy>,
+) -> Result<Json<super::rbac::RbacPolicy>, ApiError> {
+    auth.rbac().set(policy.clone()).map_err(|msg| ApiError {
+        status: StatusCode::BAD_REQUEST,
+        code: "invalid_policy",
+        message: msg,
+        issues: None,
+    })?;
+    Ok(Json(policy))
+}
+
 /// Routes mounted under `/api/v1`.
 pub fn routes(auth: Arc<Auth>) -> OpenApiRouter {
     OpenApiRouter::new()
@@ -273,6 +298,7 @@ pub fn routes(auth: Arc<Auth>) -> OpenApiRouter {
         .routes(routes!(ticket))
         .routes(routes!(list_tokens, create_token))
         .routes(routes!(delete_token))
+        .routes(routes!(get_policies, set_policies))
         .with_state(auth)
 }
 

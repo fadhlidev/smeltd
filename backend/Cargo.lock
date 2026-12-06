@@ -8280,6 +8280,7 @@ dependencies = [
  "futures-util",
  "getrandom 0.4.3",
  "gix",
+ "globset",
  "headers",
  "http-body-util",
  "jiff 1.0.2",

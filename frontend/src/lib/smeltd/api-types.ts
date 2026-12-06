@@ -92,6 +92,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/policies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** `GET /auth/policies`: returns the active granular RBAC policy (Admin only). */
+        get: operations["get_rbac_policy"];
+        /** `PUT /auth/policies`: replaces and validates the active granular RBAC policy (Admin only). */
+        put: operations["set_rbac_policy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/ticket": {
         parameters: {
             query?: never;
@@ -1438,6 +1456,11 @@ export interface components {
         };
         /** @description Every problem found in one definition, in the order they were found. */
         Diagnostics: components["schemas"]["Diagnostic"][];
+        /**
+         * @description Whether a matching rule grants or denies access.
+         * @enum {string}
+         */
+        Effect: "allow" | "deny";
         /** @description An email. */
         Email: {
             /** @description Message text (default a summary of the run). */
@@ -1801,6 +1824,24 @@ export interface components {
             step: string;
         };
         /**
+         * @description Fine-grained action permissions enforced by the server.
+         * @enum {string}
+         */
+        Permission: "read" | "edit" | "run" | "schedule" | "view_secret" | "manage_secret" | "manage_connection" | "view_audit" | "manage_policies" | "admin";
+        /** @description A single allow or deny RBAC rule. */
+        PolicyRule: {
+            /** @description Whether matching grants or denies access. */
+            effect: components["schemas"]["Effect"];
+            /** @description Human-readable rule name. */
+            name: string;
+            /** @description Permissions controlled by this rule. */
+            permissions: components["schemas"]["Permission"][];
+            /** @description Optional project, folder, and connection scopes. */
+            scopes?: components["schemas"]["ResourceScope"];
+            /** @description Users, groups, or roles matched by this rule. */
+            subjects?: components["schemas"]["Subjects"];
+        };
+        /**
          * @description Answer of `POST /preview`. A node failing is still a 200: `error` says
          *     why and `steps` what every node did, which is what Studio shows.
          */
@@ -1861,6 +1902,17 @@ export interface components {
             /** @description Project name: `name` in `smeltd.yaml`, else the folder name. */
             name: string;
         };
+        /** @description Full RBAC policy document (stored as YAML and served by `/api/v1/auth/policies`). */
+        RbacPolicy: {
+            /** @description Ordered list of allow/deny rules. */
+            rules?: components["schemas"]["PolicyRule"][];
+            /**
+             * @description When `true`, only explicit `allow` rules grant access (default-deny for
+             *     non-admins). When `false` (default), built-in role defaults still apply
+             *     unless overridden by a `deny` rule or extended by an `allow` rule.
+             */
+            strict?: boolean;
+        };
         /** @description The server's answer to a [`Registration`]. */
         Registered: {
             /**
@@ -1886,6 +1938,18 @@ export interface components {
         Relayed: {
             /** @description The run was cancelled and should stop. */
             cancel: boolean;
+        };
+        /**
+         * @description Optional glob scopes restricting where a rule applies. An empty list means
+         *     "any resource of this kind".
+         */
+        ResourceScope: {
+            /** @description Glob patterns matching connection names (e.g. `prod_*`). */
+            connections?: string[];
+            /** @description Glob patterns matching project-relative file/folder paths (e.g. `finance/**`). */
+            folders?: string[];
+            /** @description Glob patterns matching project or tenant names. */
+            projects?: string[];
         };
         /** @description One failed try of a workflow task that was tried again. */
         Retried: {
@@ -2306,6 +2370,18 @@ export interface components {
             storages: string[];
         };
         /**
+         * @description Who a [`PolicyRule`] applies to. A caller matches if any listed user,
+         *     group, or role matches (or if all three lists are empty, matching everyone).
+         */
+        Subjects: {
+            /** @description Exact group names from OIDC/LDAP claims (or `"*"`). */
+            groups?: string[];
+            /** @description Built-in roles (`viewer`, `editor`, `admin`). */
+            roles?: components["schemas"]["Role"][];
+            /** @description Exact usernames (or `"*"`). */
+            users?: string[];
+        };
+        /**
          * @description A run as listed: where it is and how long it took. Also read back from
          *     the run history.
          */
@@ -2662,6 +2738,55 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Me"];
                 };
+            };
+        };
+    };
+    get_rbac_policy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RbacPolicy"];
+                };
+            };
+        };
+    };
+    set_rbac_policy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RbacPolicy"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RbacPolicy"];
+                };
+            };
+            /** @description Invalid RBAC policy rule or glob pattern. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

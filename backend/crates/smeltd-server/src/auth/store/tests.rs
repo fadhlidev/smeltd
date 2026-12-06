@@ -52,7 +52,8 @@ async fn sessions() {
         Caller {
             user: "ana".into(),
             role: Role::Admin,
-            via: Via::Session
+            via: Via::Session,
+            groups: Vec::new(),
         }
     );
     assert!(a.caller("smeltd-session_nope").expect("read").is_none());
@@ -111,7 +112,8 @@ async fn api_tokens() {
         Caller {
             user: "ana".into(),
             role: Role::Admin,
-            via: Via::Token
+            via: Via::Token,
+            groups: Vec::new(),
         }
     );
 }

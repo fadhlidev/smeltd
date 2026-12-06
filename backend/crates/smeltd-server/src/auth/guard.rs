@@ -21,6 +21,7 @@ use axum::http::{Method, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 
+use super::rbac::{AccessTarget, Permission};
 use super::{AccountsError, Auth, Caller, Role, Via};
 use crate::error::ApiError;
 
@@ -65,7 +66,7 @@ fn needs(method: &Method, path: &str) -> Option<Role> {
     if route.starts_with("/workers/") || (route == "/workers" && *method == Method::POST) {
         return None;
     }
-    if route == "/audit" || route.starts_with("/audit/") {
+    if route == "/audit" || route.starts_with("/audit/") || route == "/auth/policies" {
         return Some(Role::Admin);
     }
     if read
@@ -78,6 +79,59 @@ fn needs(method: &Method, path: &str) -> Option<Role> {
         return Some(Role::Admin);
     }
     Some(Role::Editor)
+}
+
+/// Maps `(method, path)` to the granular RBAC [`Permission`] and target
+/// resource coordinates (folder path / connection name).
+fn classify_access<'a>(
+    method: &Method,
+    path: &'a str,
+    project: Option<&'a str>,
+) -> (Permission, AccessTarget<'a>) {
+    let route = path.strip_prefix(API).unwrap_or(path);
+    let read = *method == Method::GET || *method == Method::HEAD;
+
+    let folder = route
+        .strip_prefix("/files/")
+        .or_else(|| route.strip_prefix("/history/"))
+        .or_else(|| route.strip_prefix("/diff/"))
+        .or_else(|| route.strip_prefix("/restore/"));
+    let connection = route
+        .strip_prefix("/connections/")
+        .and_then(|rest| rest.split('/').next())
+        .filter(|name| !name.is_empty() && *name != "test");
+
+    let target = AccessTarget {
+        project,
+        folder,
+        connection,
+    };
+
+    let permission = if route == "/audit" || route.starts_with("/audit/") {
+        Permission::ViewAudit
+    } else if route == "/auth/policies" {
+        Permission::ManagePolicies
+    } else if route == "/secrets" && read {
+        Permission::ViewSecret
+    } else if route.starts_with("/secrets/") {
+        Permission::ManageSecret
+    } else if route == "/runs" && *method == Method::POST || (route.starts_with("/runs/") && !read)
+    {
+        Permission::Run
+    } else if route.starts_with("/schedules") && !read {
+        Permission::Schedule
+    } else if route.starts_with("/connections") && !read {
+        Permission::ManageConnection
+    } else if read
+        || route.starts_with("/auth/")
+        || matches!(route, "/validate" | "/fields" | "/import/preview")
+    {
+        Permission::Read
+    } else {
+        Permission::Edit
+    };
+
+    (permission, target)
 }
 
 /// The bearer token of `req`, if it sent one.
@@ -127,6 +181,7 @@ pub async fn guard(State(auth): State<Arc<Auth>>, mut req: Request, next: Next) 
             user: String::new(),
             role: Role::Admin,
             via: Via::Open,
+            groups: Vec::new(),
         },
         Ok(true) => match identify(&auth, &req) {
             Ok(Some(caller)) => caller,
@@ -135,9 +190,16 @@ pub async fn guard(State(auth): State<Arc<Auth>>, mut req: Request, next: Next) 
         },
         Err(e) => return store_error(&e).into_response(),
     };
-    if caller.role < need {
+    let project = req
+        .headers()
+        .get("x-smeltd-tenant")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let (permission, target) = classify_access(req.method(), req.uri().path(), project);
+    if !auth.rbac().authorize(&caller, permission, &target) {
         let msg = format!(
-            "This needs the {need} role; \"{}\" is {}.",
+            "This needs the {need} role (or matching RBAC policy); \"{}\" is {}.",
             caller.user, caller.role
         );
         let mut resp = err(StatusCode::FORBIDDEN, "forbidden", msg).into_response();

@@ -19,10 +19,12 @@
 
 pub mod accounts;
 pub mod guard;
+pub mod rbac;
 mod routes;
 pub mod store;
 
 pub use accounts::{Accounts, AccountsError, Role, default_file};
 pub use guard::guard;
+pub use rbac::{AccessTarget, Effect, Permission, PolicyRule, RbacPolicy, RbacStore};
 pub use routes::routes;
 pub use store::{Auth, Caller, Via};

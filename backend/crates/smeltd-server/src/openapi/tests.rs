@@ -20,6 +20,8 @@ const ROUTES: &[&str] = &[
     "GET /api/v1/auth/tokens",
     "POST /api/v1/auth/tokens",
     "DELETE /api/v1/auth/tokens/{id}",
+    "GET /api/v1/auth/policies",
+    "PUT /api/v1/auth/policies",
     "GET /api/v1/audit",
     "GET /api/v1/audit/export",
     "GET /api/v1/nodes",
