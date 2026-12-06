@@ -328,3 +328,5 @@ mod e2e_tests;
 mod file_e2e_tests;
 #[cfg(test)]
 mod order_e2e_tests;
+#[cfg(test)]
+mod phase3_e2e_tests;

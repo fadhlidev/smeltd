@@ -456,6 +456,121 @@ pub(crate) fn rustfs() -> &'static (String, u16) {
     })
 }
 
+/// The Kafka-compatible (Redpanda) test broker: `(host, port)`.
+/// `SMELTD_TEST_KAFKA` (`host:port`) points at a running one instead.
+pub(crate) fn kafka() -> &'static (String, u16) {
+    static S: OnceLock<(String, u16)> = OnceLock::new();
+    S.get_or_init(|| {
+        if let Some((host, port)) = external("KAFKA") {
+            wait_listening(&host, port);
+            return (host, port);
+        }
+        std::thread::spawn(|| {
+            let c = GenericImage::new("docker.io/redpandadata/redpanda", "v24.3.6")
+                .with_wait_for(WaitFor::message_on_stderr("Successfully started Redpanda"))
+                .with_mapped_port(19092, 19092.tcp())
+                .with_cmd([
+                    "redpanda",
+                    "start",
+                    "--smp",
+                    "1",
+                    "--memory",
+                    "512M",
+                    "--overprovisioned",
+                    "--kafka-addr",
+                    "0.0.0.0:19092",
+                    "--advertise-kafka-addr",
+                    "127.0.0.1:19092",
+                ])
+                .with_container_name("smeltd-test-kafka")
+                .with_reuse(ReuseDirective::Always)
+                .start()
+                .expect("start the Kafka test container (is DOCKER_HOST set?)");
+            std::mem::forget(c);
+            wait_listening("127.0.0.1", 19092);
+            ("127.0.0.1".to_owned(), 19092)
+        })
+        .join()
+        .expect("container start-up thread")
+    })
+}
+
+/// Login of the FTP test server (test values only): user and password.
+pub(crate) const FTP_LOGIN: (&str, &str) = ("smeltd", "test-only-secret");
+
+/// The FTP test server (passive mode on 127.0.0.1): `(host, port)`.
+/// `SMELTD_TEST_FTP` (`host:port`) points at a running one instead.
+pub(crate) fn ftp() -> &'static (String, u16) {
+    static S: OnceLock<(String, u16)> = OnceLock::new();
+    S.get_or_init(|| {
+        if let Some((host, port)) = external("FTP") {
+            wait_listening(&host, port);
+            return (host, port);
+        }
+        std::thread::spawn(|| {
+            let (user, password) = FTP_LOGIN;
+            let mut img = GenericImage::new("docker.io/delfer/alpine-ftp-server", "latest")
+                .with_wait_for(WaitFor::Nothing)
+                .with_mapped_port(2121, 21.tcp())
+                .with_env_var("USERS", format!("{user}|{password}"))
+                .with_env_var("ADDRESS", "127.0.0.1")
+                .with_env_var("MIN_PORT", "21210")
+                .with_env_var("MAX_PORT", "21214")
+                .with_container_name("smeltd-test-ftp")
+                .with_reuse(ReuseDirective::Always);
+            for p in 21210u16..=21214 {
+                img = img.with_mapped_port(p, p.tcp());
+            }
+            let c = img
+                .start()
+                .expect("start the FTP test container (is DOCKER_HOST set?)");
+            std::mem::forget(c);
+            wait_listening("127.0.0.1", 2121);
+            ("127.0.0.1".to_owned(), 2121)
+        })
+        .join()
+        .expect("container start-up thread")
+    })
+}
+
+/// Mailpit with both SMTP (1025) and POP3 (1110) enabled: `(host, smtp_port, pop3_port)`.
+/// `SMELTD_TEST_MAILPIT_POP3_SMTP` + `SMELTD_TEST_MAILPIT_POP3` point at a running one instead.
+pub(crate) fn mailpit_pop3() -> &'static (String, u16, u16) {
+    static S: OnceLock<(String, u16, u16)> = OnceLock::new();
+    S.get_or_init(|| {
+        if let (Some((host, smtp)), Some((_, pop3))) =
+            (external("MAILPIT_POP3_SMTP"), external("MAILPIT_POP3"))
+        {
+            wait_listening(&host, smtp);
+            wait_listening(&host, pop3);
+            return (host, smtp, pop3);
+        }
+        std::thread::spawn(|| {
+            let c = GenericImage::new("docker.io/axllent/mailpit", "v1.29")
+                .with_exposed_port(1025.tcp())
+                .with_exposed_port(1110.tcp())
+                .with_wait_for(WaitFor::message_on_stdout("accessible via"))
+                .with_env_var("MP_SMTP_AUTH_ACCEPT_ANY", "1")
+                .with_env_var("MP_SMTP_AUTH_ALLOW_INSECURE", "1")
+                .with_env_var("MP_POP3_AUTH", "smeltd:test-only-password")
+                .with_env_var("MP_POP3_BIND_ADDR", "0.0.0.0:1110")
+                .with_container_name("smeltd-test-mailpit-pop3")
+                .with_reuse(ReuseDirective::Always)
+                .start()
+                .expect("start the Mailpit POP3 test container (is DOCKER_HOST set?)");
+            let host = c.get_host().expect("host").to_string();
+            let smtp = c.get_host_port_ipv4(1025).expect("smtp port");
+            let pop3 = c.get_host_port_ipv4(1110).expect("pop3 port");
+            std::mem::forget(c);
+            wait_listening(&host, smtp);
+            wait_listening(&host, pop3);
+            (host, smtp, pop3)
+        })
+        .join()
+        .expect("container start-up thread")
+    })
+}
+
 /// Runs the `;`-separated statements of `setup` on `server`.
 pub(crate) async fn setup(server: &Server, setup: &str) {
     let conn = serde_json::from_value(server.connection.clone()).expect("connection");

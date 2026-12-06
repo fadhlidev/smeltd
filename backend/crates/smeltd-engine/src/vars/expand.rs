@@ -171,9 +171,16 @@ fn resolve_files(
     lookup: &mut dyn FnMut(Ref<'_>) -> Option<Value>,
     problems: &mut Diagnostics,
 ) {
-    use crate::connections::resolve::{At, CONNECTION, resolve_as};
+    use crate::connections::resolve::{
+        At, COMPARE_CONNECTION, CONNECTION, REFERENCE_CONNECTION, resolve_as,
+    };
     let dir = ctx.project_dir.as_deref();
-    for kind in [&CONNECTION, &crate::vfs::STORAGE] {
+    for kind in [
+        &CONNECTION,
+        &REFERENCE_CONNECTION,
+        &COMPARE_CONNECTION,
+        &crate::vfs::STORAGE,
+    ] {
         let at = At {
             id,
             what,

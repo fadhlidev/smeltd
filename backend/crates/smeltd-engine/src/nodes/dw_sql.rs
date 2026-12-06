@@ -109,12 +109,30 @@ impl DbConn<'_> {
         }
     }
 
+    /// Executes a raw SQL control statement (`BEGIN`, `COMMIT`, `ROLLBACK`)
+    /// using the text protocol (required by MySQL 8.4+, which rejects transaction
+    /// control statements in the prepared statement protocol).
+    async fn execute_raw(&mut self, sql: &str) -> Result<(), sqlx::Error> {
+        match self {
+            Self::Pg(c) => {
+                sqlx::raw_sql(AssertSqlSafe(sql)).execute(&mut **c).await?;
+            }
+            Self::Mysql(c) => {
+                sqlx::raw_sql(AssertSqlSafe(sql)).execute(&mut **c).await?;
+            }
+            Self::Sqlite(c) => {
+                sqlx::raw_sql(AssertSqlSafe(sql)).execute(&mut **c).await?;
+            }
+        }
+        Ok(())
+    }
+
     /// Starts a transaction when `enabled`.
     pub(crate) async fn begin(&mut self, enabled: bool) -> Result<(), Diagnostic> {
         if !enabled {
             return Ok(());
         }
-        self.execute("BEGIN", &[]).await.map_err(|e| {
+        self.execute_raw("BEGIN").await.map_err(|e| {
             Diagnostic::error("Could not start transaction.").with_detail(e.to_string())
         })
     }
@@ -124,7 +142,7 @@ impl DbConn<'_> {
         if !enabled {
             return Ok(());
         }
-        self.execute("COMMIT", &[]).await.map_err(|e| {
+        self.execute_raw("COMMIT").await.map_err(|e| {
             Diagnostic::error("Could not commit transaction.").with_detail(e.to_string())
         })
     }
@@ -132,7 +150,7 @@ impl DbConn<'_> {
     /// Rolls back a transaction when `enabled`, ignoring secondary errors.
     pub(crate) async fn rollback(&mut self, enabled: bool) {
         if enabled {
-            let _ = self.execute("ROLLBACK", &[]).await;
+            let _ = self.execute_raw("ROLLBACK").await;
         }
     }
 

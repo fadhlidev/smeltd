@@ -13,6 +13,8 @@ mod http;
 mod javascript;
 mod mail;
 mod pgp;
+#[cfg(test)]
+mod phase3_e2e_tests;
 mod run_pipeline;
 mod run_workflow;
 mod set_variables;

@@ -38,6 +38,24 @@ pub(crate) const CONNECTION: Kind = Kind {
     finish: sqlite_path,
 };
 
+/// Reference connection files (`table_compare`): `reference_connection: <name>` from `connections/`.
+pub(crate) const REFERENCE_CONNECTION: Kind = Kind {
+    key: "reference_connection",
+    dir: DIR,
+    is_name: is_connection_name,
+    parse: parse_connection_file,
+    finish: sqlite_path,
+};
+
+/// Compare connection files (`table_compare`): `compare_connection: <name>` from `connections/`.
+pub(crate) const COMPARE_CONNECTION: Kind = Kind {
+    key: "compare_connection",
+    dir: DIR,
+    is_name: is_connection_name,
+    parse: parse_connection_file,
+    finish: sqlite_path,
+};
+
 /// Where a step's config sits, for messages.
 pub(crate) struct At<'a> {
     /// Step id.
@@ -410,6 +428,33 @@ mod tests {
         assert_eq!(
             e.location.path.as_ref().expect("path").to_string(),
             "tasks[0].connection"
+        );
+    }
+
+    /// Secondary connection keys (`reference_connection`, `compare_connection`)
+    /// resolve from `connections/<name>.yaml` the same way as `connection`.
+    #[test]
+    fn runs_put_reference_and_compare_connections_in() {
+        let dir = project(&[
+            ("refdb", "type: sqlite\ndatabase: ref.db\n"),
+            ("cmpdb", "type: sqlite\ndatabase: cmp.db\n"),
+        ]);
+        let ctx = crate::vars::RunContext::new().with_project_dir(&dir);
+        let d = smeltd_spec::Definition::parse(
+            "apiVersion: smeltd/v1\nkind: Pipeline\nname: p\nnodes:\n  - { id: c, type: table_compare, reference_connection: refdb, compare_connection: cmpdb }\n",
+        )
+        .expect("parse");
+        let smeltd_spec::Definition::Pipeline(p) = crate::vars::prepare(&d, &ctx).expect("ok").def
+        else {
+            panic!("pipeline");
+        };
+        assert_eq!(
+            p.nodes[0].config["reference_connection"]["name"],
+            json!("refdb")
+        );
+        assert_eq!(
+            p.nodes[0].config["compare_connection"]["name"],
+            json!("cmpdb")
         );
     }
 }
