@@ -25,6 +25,7 @@ mod db_source;
 pub mod delete;
 pub mod detect_empty_stream;
 pub mod dimension_lookup_update;
+pub mod discover_metadata_from_a_text_file;
 pub mod dummy;
 mod dw_sql;
 pub mod dynamic_sql_record;
@@ -42,13 +43,19 @@ pub mod filter_records;
 pub mod fixed_file_input;
 pub mod formula;
 pub mod from_result;
+pub mod generate_random_credit_card_numbers;
+pub mod generate_random_value;
 pub mod generate_records;
 pub mod get_data_from_xml;
 pub mod get_file_names;
 pub mod get_files_from_result;
+pub mod get_files_records_count;
+pub mod get_subfolder_names;
 pub mod get_system_info;
+pub mod get_table_names;
 pub mod get_variables;
 pub mod group_by;
+pub mod gzip_csv_input;
 pub mod hierarchical_json_input;
 pub mod hierarchical_json_output;
 mod http;
@@ -64,6 +71,7 @@ mod kafka;
 pub mod kafka_consumer;
 pub mod kafka_producer;
 mod keys;
+pub mod load_file_content_in_memory;
 pub mod merge_join;
 pub mod merge_records_diff;
 pub mod mqtt;
@@ -75,6 +83,7 @@ pub mod parquet_output;
 mod plan_cache;
 pub(crate) mod postgres;
 pub mod postgresql_bulk_loader;
+pub mod property_input;
 pub mod python_executor;
 pub mod record_denormaliser;
 pub mod record_normaliser;
@@ -116,7 +125,9 @@ pub mod upsert;
 pub mod value_mapper;
 pub mod wait_for_nodes;
 pub mod write_to_log;
+pub mod xml_input_stream_stax;
 pub mod xml_output;
+pub mod yaml_input;
 pub mod zip_file;
 
 use crate::registry::Registry;
@@ -227,6 +238,17 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<value_mapper::ValueMapper>()
         .register_node::<write_to_log::WriteToLog>()
         .register_node::<xml_output::XmlOutput>()
+        .register_node::<discover_metadata_from_a_text_file::DiscoverMetadataFromATextFile>()
+        .register_node::<generate_random_credit_card_numbers::GenerateRandomCreditCardNumbers>()
+        .register_node::<generate_random_value::GenerateRandomValue>()
+        .register_node::<get_files_records_count::GetFilesRecordsCount>()
+        .register_node::<get_subfolder_names::GetSubfolderNames>()
+        .register_node::<get_table_names::GetTableNames>()
+        .register_node::<gzip_csv_input::GzipCsvInput>()
+        .register_node::<load_file_content_in_memory::LoadFileContentInMemory>()
+        .register_node::<property_input::PropertyInput>()
+        .register_node::<xml_input_stream_stax::XmlInputStreamStax>()
+        .register_node::<yaml_input::YamlInput>()
         .register_node::<zip_file::ZipFile>();
 }
 
