@@ -5,6 +5,8 @@ pub mod abort_pipeline;
 pub mod add_a_checksum;
 pub mod add_constants;
 pub mod add_sequence;
+pub mod add_value_fields_changing_sequence;
+pub mod add_xml;
 pub mod analytic_query;
 mod append;
 pub mod append_streams;
@@ -13,6 +15,7 @@ pub mod calculator;
 pub mod call_db_procedure;
 pub mod cdc;
 pub mod clone_record;
+pub mod closure_generator;
 pub mod combination_lookup_update;
 pub mod concat_fields;
 mod constant;
@@ -22,6 +25,7 @@ pub mod data_validator;
 pub mod database_join;
 pub mod database_lookup;
 mod db_source;
+pub mod de_serialize_from_file;
 pub mod delete;
 pub mod detect_empty_stream;
 pub mod dimension_lookup_update;
@@ -83,18 +87,25 @@ pub mod parquet_output;
 mod plan_cache;
 pub(crate) mod postgres;
 pub mod postgresql_bulk_loader;
+pub mod properties_output;
 pub mod property_input;
 pub mod python_executor;
 pub mod record_denormaliser;
+pub mod record_flattener;
 pub mod record_normaliser;
 pub mod regex_evaluation;
 pub mod replace_in_string;
 pub mod rest_client_step;
 mod route;
+pub mod rss_input;
+pub mod rss_output;
 pub mod s3_csv_input;
 pub mod s3_file_output;
 mod script_node;
 pub mod select_values;
+pub mod serialize_to_file;
+pub mod set_field_value;
+pub mod set_field_value_to_a_constant;
 pub mod set_files_in_result;
 pub mod set_variables;
 pub mod sort;
@@ -102,10 +113,12 @@ pub mod sorted_merge;
 pub mod split_field_to_records;
 pub mod split_fields;
 mod spool;
+pub mod sql_file_output;
 mod sql_write;
 mod stamp;
 pub mod stream_lookup;
 pub mod string_operations;
+pub mod strings_cut;
 pub mod sub_pipeline;
 pub mod switch;
 pub mod synchronize_after_merge;
@@ -249,6 +262,19 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<property_input::PropertyInput>()
         .register_node::<xml_input_stream_stax::XmlInputStreamStax>()
         .register_node::<yaml_input::YamlInput>()
+        .register_node::<add_value_fields_changing_sequence::AddValueFieldsChangingSequence>()
+        .register_node::<add_xml::AddXml>()
+        .register_node::<closure_generator::ClosureGenerator>()
+        .register_node::<de_serialize_from_file::DeSerializeFromFile>()
+        .register_node::<properties_output::PropertiesOutput>()
+        .register_node::<record_flattener::RecordFlattener>()
+        .register_node::<rss_input::RssInput>()
+        .register_node::<rss_output::RssOutput>()
+        .register_node::<serialize_to_file::SerializeToFile>()
+        .register_node::<set_field_value::SetFieldValue>()
+        .register_node::<set_field_value_to_a_constant::SetFieldValueToAConstant>()
+        .register_node::<sql_file_output::SqlFileOutput>()
+        .register_node::<strings_cut::StringsCut>()
         .register_node::<zip_file::ZipFile>();
 }
 
