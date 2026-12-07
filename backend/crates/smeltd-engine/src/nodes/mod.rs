@@ -14,11 +14,15 @@ pub mod blocking;
 pub mod calculator;
 pub mod call_db_procedure;
 pub mod cdc;
+pub mod change_file_encoding;
+pub mod check_if_a_column_exists;
+pub mod check_if_webservice_is_available;
 pub mod clone_record;
 pub mod closure_generator;
 pub mod combination_lookup_update;
 pub mod concat_fields;
 mod constant;
+pub mod credit_card_validator;
 pub mod csv_file_input;
 pub mod data_grid;
 pub mod data_validator;
@@ -26,6 +30,7 @@ pub mod database_join;
 pub mod database_lookup;
 mod db_source;
 pub mod de_serialize_from_file;
+pub mod delay_record;
 pub mod delete;
 pub mod detect_empty_stream;
 pub mod dimension_lookup_update;
@@ -35,18 +40,21 @@ mod dw_sql;
 pub mod dynamic_sql_record;
 pub mod excel_input;
 pub mod excel_output;
+pub mod execute_a_process;
 pub mod execute_record_sql_script;
 pub mod execute_sql_script;
 pub mod executor;
 pub mod extract_to_records;
 mod feed;
 mod field_value;
+pub mod file_exists_step;
 pub(crate) mod file_read;
 pub(crate) mod file_write;
 pub mod filter_records;
 pub mod fixed_file_input;
 pub mod formula;
 pub mod from_result;
+pub mod fuzzy_match;
 pub mod generate_random_credit_card_numbers;
 pub mod generate_random_value;
 pub mod generate_records;
@@ -76,8 +84,10 @@ pub mod kafka_consumer;
 pub mod kafka_producer;
 mod keys;
 pub mod load_file_content_in_memory;
+pub mod mail_validator;
 pub mod merge_join;
 pub mod merge_records_diff;
+pub mod metadata_structure_of_stream;
 pub mod mqtt;
 pub mod mysql_bulk_loader;
 pub mod null_if;
@@ -87,6 +97,7 @@ pub mod parquet_output;
 mod plan_cache;
 pub(crate) mod postgres;
 pub mod postgresql_bulk_loader;
+pub mod process_files;
 pub mod properties_output;
 pub mod property_input;
 pub mod python_executor;
@@ -95,12 +106,14 @@ pub mod record_flattener;
 pub mod record_normaliser;
 pub mod regex_evaluation;
 pub mod replace_in_string;
+pub mod reservoir_sampling;
 pub mod rest_client_step;
 mod route;
 pub mod rss_input;
 pub mod rss_output;
 pub mod s3_csv_input;
 pub mod s3_file_output;
+pub mod sample_records;
 mod script_node;
 pub mod select_values;
 pub mod serialize_to_file;
@@ -123,6 +136,7 @@ pub mod sub_pipeline;
 pub mod switch;
 pub mod synchronize_after_merge;
 pub mod table_compare;
+pub mod table_exists;
 pub mod table_input;
 pub mod table_output;
 pub mod template_injection;
@@ -133,6 +147,7 @@ pub mod text_file_output;
 mod text_rewrite;
 pub mod to_result;
 pub mod unique_rows;
+pub mod univariate_statistics;
 pub mod update;
 pub mod upsert;
 pub mod value_mapper;
@@ -275,6 +290,21 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<set_field_value_to_a_constant::SetFieldValueToAConstant>()
         .register_node::<sql_file_output::SqlFileOutput>()
         .register_node::<strings_cut::StringsCut>()
+        .register_node::<change_file_encoding::ChangeFileEncoding>()
+        .register_node::<check_if_a_column_exists::CheckIfAColumnExists>()
+        .register_node::<check_if_webservice_is_available::CheckIfWebserviceIsAvailable>()
+        .register_node::<credit_card_validator::CreditCardValidator>()
+        .register_node::<delay_record::DelayRecord>()
+        .register_node::<execute_a_process::ExecuteAProcess>()
+        .register_node::<file_exists_step::FileExistsStep>()
+        .register_node::<fuzzy_match::FuzzyMatch>()
+        .register_node::<mail_validator::MailValidatorNode>()
+        .register_node::<metadata_structure_of_stream::MetadataStructureOfStream>()
+        .register_node::<process_files::ProcessFiles>()
+        .register_node::<reservoir_sampling::ReservoirSampling>()
+        .register_node::<sample_records::SampleRecords>()
+        .register_node::<table_exists::TableExistsNode>()
+        .register_node::<univariate_statistics::UnivariateStatistics>()
         .register_node::<zip_file::ZipFile>();
 }
 
