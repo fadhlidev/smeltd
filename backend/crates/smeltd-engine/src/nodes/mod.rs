@@ -10,12 +10,14 @@ pub mod add_xml;
 pub mod analytic_query;
 mod append;
 pub mod append_streams;
+pub mod arff_output;
 pub mod blocking;
 pub mod calculator;
 pub mod call_db_procedure;
 pub mod cdc;
 pub mod change_file_encoding;
 pub mod check_if_a_column_exists;
+pub mod check_if_file_is_locked;
 pub mod check_if_webservice_is_available;
 pub mod clone_record;
 pub mod closure_generator;
@@ -97,10 +99,12 @@ pub mod parquet_output;
 mod plan_cache;
 pub(crate) mod postgres;
 pub mod postgresql_bulk_loader;
+pub mod prioritize_streams;
 pub mod process_files;
 pub mod properties_output;
 pub mod property_input;
 pub mod python_executor;
+pub mod query_metadata_from_a_database;
 pub mod record_denormaliser;
 pub mod record_flattener;
 pub mod record_normaliser;
@@ -114,13 +118,17 @@ pub mod rss_output;
 pub mod s3_csv_input;
 pub mod s3_file_output;
 pub mod sample_records;
+pub mod script_filter;
 mod script_node;
 pub mod select_values;
+pub mod send_message_to_syslog;
 pub mod serialize_to_file;
 pub mod set_field_value;
 pub mod set_field_value_to_a_constant;
 pub mod set_files_in_result;
 pub mod set_variables;
+pub mod socket_reader;
+pub mod socket_writer;
 pub mod sort;
 pub mod sorted_merge;
 pub mod split_field_to_records;
@@ -154,6 +162,7 @@ pub mod value_mapper;
 pub mod wait_for_nodes;
 pub mod write_to_log;
 pub mod xml_input_stream_stax;
+pub mod xml_join;
 pub mod xml_output;
 pub mod yaml_input;
 pub mod zip_file;
@@ -305,6 +314,15 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<sample_records::SampleRecords>()
         .register_node::<table_exists::TableExistsNode>()
         .register_node::<univariate_statistics::UnivariateStatistics>()
+        .register_node::<arff_output::ArffOutput>()
+        .register_node::<check_if_file_is_locked::CheckIfFileIsLocked>()
+        .register_node::<prioritize_streams::PrioritizeStreams>()
+        .register_node::<query_metadata_from_a_database::QueryMetadataFromADatabase>()
+        .register_node::<script_filter::ScriptFilter>()
+        .register_node::<send_message_to_syslog::SendMessageToSyslog>()
+        .register_node::<socket_reader::SocketReader>()
+        .register_node::<socket_writer::SocketWriter>()
+        .register_node::<xml_join::XmlJoin>()
         .register_node::<zip_file::ZipFile>();
 }
 

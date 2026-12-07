@@ -12,6 +12,8 @@ mod get_mails;
 mod http;
 mod javascript;
 mod mail;
+mod p3_files;
+mod p3_xml_syslog;
 mod pgp;
 #[cfg(test)]
 mod phase3_e2e_tests;
@@ -54,6 +56,15 @@ pub use get_mails::{GetMailsPop3Imap, GetMailsPop3ImapConfig};
 pub use http::{HttpTask, HttpTaskConfig};
 pub use javascript::{JavaScriptTask, JavaScriptTaskConfig};
 pub use mail::{Mail, MailConfig, Security, SmtpServer, send_mail};
+pub use p3_files::{
+    CompareFolders, CompareFoldersConfig, ConvertFileBetweenWindowsAndUnix,
+    ConvertFileBetweenWindowsAndUnixConfig, DeleteFilenamesFromResult,
+    DeleteFilenamesFromResultConfig, FileCompare, FileCompareConfig, LineEndingTarget,
+};
+pub use p3_xml_syslog::{
+    CheckIfXmlFileIsWellFormed, CheckIfXmlFileIsWellFormedConfig, SendInformationUsingSyslog,
+    SendInformationUsingSyslogConfig,
+};
 pub use pgp::{
     DecryptFilesWithPgp, DecryptFilesWithPgpConfig, EncryptFilesWithPgp, EncryptFilesWithPgpConfig,
 };
@@ -287,5 +298,11 @@ pub(crate) fn register(r: &mut Registry) {
         .register_task::<WaitForSql>()
         .register_task::<crate::plugins::WasmTask>()
         .register_task::<WriteToFile>()
+        .register_task::<CheckIfXmlFileIsWellFormed>()
+        .register_task::<CompareFolders>()
+        .register_task::<ConvertFileBetweenWindowsAndUnix>()
+        .register_task::<DeleteFilenamesFromResult>()
+        .register_task::<FileCompare>()
+        .register_task::<SendInformationUsingSyslog>()
         .register_task::<ZipFileTask>();
 }
