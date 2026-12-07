@@ -158,3 +158,143 @@ async fn remote_openai_compatible_chat_completions_e2e() {
 
     srv.abort();
 }
+
+/// Every registered built-in node and task must automatically appear in the AI system prompt.
+#[test]
+fn system_prompt_contains_every_registered_node_and_task() {
+    let prompt = super::knowledge::system_prompt();
+    let reg = smeltd_engine::Registry::builtin();
+
+    for node in reg.describe_all(smeltd_engine::registry::StepKind::Node) {
+        assert!(
+            prompt.contains(&format!("`{}`", node.type_id)),
+            "missing built-in node `{}` from AI system prompt",
+            node.type_id
+        );
+    }
+    for task in reg.describe_all(smeltd_engine::registry::StepKind::Task) {
+        assert!(
+            prompt.contains(&format!("`{}`", task.type_id)),
+            "missing built-in task `{}` from AI system prompt",
+            task.type_id
+        );
+    }
+}
+
+/// Targeted step retrieval injects matching YAML examples and JSON Schemas.
+#[test]
+fn relevant_step_docs_injects_matching_schemas_and_examples() {
+    let docs =
+        super::knowledge::relevant_step_docs("Read CSV, filter active rows, write to Parquet", 10);
+    assert!(docs.contains("`csv_file_input`"), "docs:\n{docs}");
+    assert!(docs.contains("`filter_records`"), "docs:\n{docs}");
+    assert!(docs.contains("`parquet_output`"), "docs:\n{docs}");
+    assert!(docs.contains("Config JSON Schema:"));
+    assert!(docs.contains("Example:"));
+    assert!(super::knowledge::relevant_step_docs("", 10).is_empty());
+}
+
+/// Verifies grounded prompt injection + automatic self-healing validation repair loop.
+#[tokio::test]
+async fn remote_openai_compatible_self_healing_repair_loop_e2e() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let calls = Arc::new(AtomicUsize::new(0));
+    let calls_handler = Arc::clone(&calls);
+
+    let mock_app = Router::new().route(
+        "/v1/chat/completions",
+        post(move |Json(body): Json<Value>| {
+            let calls = Arc::clone(&calls_handler);
+            async move {
+                let n = calls.fetch_add(1, Ordering::SeqCst);
+                let msgs = body["messages"].as_array().expect("messages array");
+                let sys = msgs[0]["content"].as_str().expect("system msg");
+                assert!(
+                    sys.contains("`csv_file_input`") && sys.contains("`parquet_output`"),
+                    "system prompt must contain live Smeltd catalog"
+                );
+
+                if n == 0 {
+                    let user_msg = msgs[1]["content"].as_str().expect("user msg");
+                    assert!(
+                        user_msg.contains("Config JSON Schema:"),
+                        "user prompt must contain targeted step schemas"
+                    );
+                    // Intentionally return invalid YAML (unknown key) to trigger repair loop.
+                    Json(json!({
+                        "choices": [{
+                            "message": {
+                                "content": "apiVersion: smeltd/v1\nkind: Pipeline\nname: broken\nnodes:\n  - { id: s, type: generate_records, limit: 1, bad_unknown_key: 42 }\n  - { id: d, type: dummy }\nlinks:\n  - { from: s, to: d }\n"
+                            }
+                        }]
+                    }))
+                } else {
+                    // Verify validation diagnostic was fed back to the LLM.
+                    let repair_msg = msgs.last().expect("repair msg")["content"]
+                        .as_str()
+                        .expect("repair text");
+                    assert!(
+                        repair_msg.contains("bad_unknown_key"),
+                        "repair prompt must include exact Smeltd validation diagnostic: {repair_msg}"
+                    );
+                    Json(json!({
+                        "choices": [{
+                            "message": {
+                                "content": "apiVersion: smeltd/v1\nkind: Pipeline\nname: repaired\nnodes:\n  - { id: s, type: generate_records, limit: 1 }\n  - { id: d, type: dummy }\nlinks:\n  - { from: s, to: d }\n"
+                            }
+                        }]
+                    }))
+                }
+            }
+        }),
+    );
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    let srv = tokio::spawn(async move {
+        let _ = axum::serve(listener, mock_app).await;
+    });
+
+    let cfg = AiConfig {
+        endpoint: Some(format!("http://127.0.0.1:{}/v1", addr.port())),
+        api_key: Some("sk-test".to_string()),
+        model: "gpt-4o-mini".to_string(),
+    };
+    let state = AiState {
+        config: Arc::new(cfg),
+        http: reqwest::Client::builder().no_proxy().build().expect("http"),
+    };
+    let (app, _) = routes(state).split_for_parts();
+
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/ai/generate-pipeline")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({ "description": "Generate 1 record and send to dummy" }).to_string(),
+                ))
+                .expect("req"),
+        )
+        .await
+        .expect("resp");
+    assert_eq!(resp.status(), StatusCode::OK);
+    let out: GeneratePipelineResponse =
+        serde_json::from_slice(&resp.into_body().collect().await.expect("b").to_bytes())
+            .expect("json");
+    assert_eq!(out.provider, "llm");
+    assert!(out.valid, "repaired YAML must validate");
+    assert!(out.yaml.contains("name: repaired"));
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        2,
+        "expected initial + 1 repair call"
+    );
+
+    srv.abort();
+}

@@ -67,6 +67,7 @@ Before finishing any task touching a hot path, also run `cargo bench -p <crate>`
 - Prefer `&str` / slices in signatures, `Arc` over cloning large data, iterators over index loops.
 - **Every function gets a `///` doc comment, private ones included.** Say what it does and why, then add `# Errors` when it returns `Result`, `# Panics` if it can panic, and an `# Examples` doctest for public API where it helps. Every crate and module gets a `//!` header that says what it owns. Structs, fields, enums, and variants are documented too. Enforced by `missing_docs` + `clippy::missing_docs_in_private_items`.
 - **Modular by feature.** Inside a crate, group code by feature (`src/run/`, `src/validate/`, `src/runs_api/`), not by technical layer. One node or task type = one module (`smeltd-nodes/src/<category>/<node_id>.rs`) with its config struct, implementation, and tests together, registered in a single place. Expose a minimal `pub` surface and keep everything else `pub(crate)` or private.
+- **Keep AI Assist knowledge current.** `smeltd-server/src/ai/knowledge.rs` pulls all nodes, tasks, verified YAML examples, and config JSON Schemas from `Registry::builtin()`. New nodes/tasks must have complete `DESCRIPTION`, `EXAMPLE`, and `JsonSchema` so AI Assist learns them automatically; new top-level spec or runtime features must also be reflected in `ai/knowledge.rs` in the same PR.
 
 ## Libraries first: never hand-roll what a mature crate does
 

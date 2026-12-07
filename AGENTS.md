@@ -40,6 +40,7 @@ Glue code, domain wiring, and Smeltd-specific engine semantics are ours to write
 - **One engine.** Studio never executes anything itself. CLI (`smeltd run`) and API (`POST /api/v1/runs`) call the same engine code, so they produce the same result.
 - **Backend priority: it works, then blazingly fast.** First it must be correct: no lost, duplicated, or silently corrupted record, ever. Speed comes second and is still mandatory: every hot path is benchmarked and a perf regression blocks the merge like a failing test. Details are in `backend/AGENTS.md` under "Performance".
 - **Secrets** never appear in definition files. Reference them as `${secret:NAME}`.
+- **AI Assist stays in sync with the engine.** AI Assist (`backend/crates/smeltd-server/src/ai/knowledge.rs`) derives its catalog, YAML examples, and JSON Schemas live from `Registry::builtin()`. Whenever you add a new node or task, register it in `Registry::builtin()` with accurate `DESCRIPTION`, `EXAMPLE`, and `schemars::JsonSchema` so AI Assist discovers it automatically. Whenever you add a new top-level YAML/spec feature, link/edge syntax, or execution capability not represented by `NodeSpec`/`TaskSpec`, update `ai/knowledge.rs` in the same change.
 - **Native and containers are both first-class.** Local container engine is **Podman** (rootless). Docker must keep working too, so stay OCI-compatible: use fully-qualified image names (`docker.io/library/...`) and nothing Docker-only. All config comes from env vars or flags (`SMELTD_*`). Never hard-code hosts, ports, or paths.
 
 ## Run it

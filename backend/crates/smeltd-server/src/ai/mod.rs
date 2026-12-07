@@ -3,10 +3,14 @@
 //! - `POST /api/v1/ai/explain-error`: explains a run or validation error with concrete fixes
 //! - `POST /api/v1/ai/suggest-mapping`: suggests column mappings between source and target schemas
 //!
-//! Uses any OpenAI-compatible chat completions endpoint when `SMELTD_AI_ENDPOINT`
-//! or `SMELTD_AI_API_KEY` is configured, and falls back to a deterministic local
-//! heuristic engine when offline.
+//! Grounds every remote OpenAI-compatible request with live Smeltd knowledge
+//! derived directly from [`smeltd_engine::Registry::builtin`] (full node/task
+//! catalog, targeted JSON Schemas + verified YAML examples, and automatic
+//! validation repair retries), and falls back to a deterministic offline engine
+//! when unconfigured or unreachable.
 
+mod knowledge;
+mod offline;
 #[cfg(test)]
 mod tests;
 
@@ -18,7 +22,6 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use smeltd_engine::Registry;
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -29,6 +32,8 @@ use crate::error::ApiError;
 const DEFAULT_AI_ENDPOINT: &str = "https://api.openai.com/v1";
 /// Default model name when `SMELTD_AI_MODEL` is unset.
 const DEFAULT_AI_MODEL: &str = "gpt-4o-mini";
+/// Maximum number of self-healing validation repair turns after the initial LLM draft.
+const MAX_REPAIR_ATTEMPTS: usize = 2;
 
 /// Runtime configuration for optional external OpenAI-compatible AI assist.
 #[derive(Debug, Clone, Default)]
@@ -201,25 +206,19 @@ async fn generate_pipeline(
         });
     }
 
-    if st.config.is_remote_enabled() {
-        let prompt = format!(
-            "Generate a valid Smeltd YAML pipeline (`apiVersion: smeltd/v1`, `kind: Pipeline`) for: {}. Source hint: {:?}, sink hint: {:?}. Return ONLY raw YAML.",
-            req.description, req.source_hint, req.sink_hint
-        );
-        if let Ok(raw) = call_chat_completion(&st, &prompt).await {
-            let yaml = strip_code_fences(&raw);
-            let valid = Registry::builtin().load(&yaml).is_ok();
-            return Ok(Json(GeneratePipelineResponse {
-                yaml,
-                valid,
-                provider: "llm".to_string(),
-                summary: format!("Generated pipeline for: {}", req.description.trim()),
-            }));
-        }
+    if st.config.is_remote_enabled()
+        && let Ok((yaml, valid)) = generate_pipeline_remote(&st, &req).await
+    {
+        return Ok(Json(GeneratePipelineResponse {
+            yaml,
+            valid,
+            provider: "llm".to_string(),
+            summary: format!("Generated pipeline for: {}", req.description.trim()),
+        }));
     }
 
-    let yaml = offline_generate_pipeline(&req);
-    let valid = Registry::builtin().load(&yaml).is_ok();
+    let yaml = offline::generate_pipeline(&req);
+    let valid = knowledge::validate_yaml(&yaml).is_ok();
     Ok(Json(GeneratePipelineResponse {
         yaml,
         valid,
@@ -229,6 +228,58 @@ async fn generate_pipeline(
             req.description.trim()
         ),
     }))
+}
+
+/// Runs grounded remote pipeline generation with up to [`MAX_REPAIR_ATTEMPTS`]
+/// automatic validation-repair turns.
+async fn generate_pipeline_remote(
+    st: &AiState,
+    req: &GeneratePipelineRequest,
+) -> Result<(String, bool), String> {
+    let query = format!(
+        "{} {} {}",
+        req.description,
+        req.source_hint.as_deref().unwrap_or(""),
+        req.sink_hint.as_deref().unwrap_or("")
+    );
+    let docs = knowledge::relevant_step_docs(&query, 10);
+    let user_prompt = format!(
+        "Generate a valid Smeltd YAML pipeline (`apiVersion: smeltd/v1`, `kind: Pipeline`) for: {}.\n\
+         Source hint: {:?}, sink hint: {:?}.\n\
+         Return ONLY raw YAML with no prose or explanation.\n\n{docs}",
+        req.description.trim(),
+        req.source_hint,
+        req.sink_hint
+    );
+
+    let mut messages = vec![
+        json!({ "role": "system", "content": knowledge::system_prompt() }),
+        json!({ "role": "user", "content": user_prompt }),
+    ];
+
+    let mut yaml = strip_code_fences(&call_chat_completion(st, &messages).await?);
+    for _ in 0..MAX_REPAIR_ATTEMPTS {
+        match knowledge::validate_yaml(&yaml) {
+            Ok(()) => return Ok((yaml, true)),
+            Err(diag) => {
+                messages.push(json!({ "role": "assistant", "content": yaml }));
+                messages.push(json!({
+                    "role": "user",
+                    "content": format!(
+                        "That YAML failed Smeltd validation with:\n{diag}\n\
+                         Fix every error using only valid Smeltd node types and config schema keys, and return ONLY raw YAML."
+                    )
+                }));
+                let Ok(repaired) = call_chat_completion(st, &messages).await else {
+                    break;
+                };
+                yaml = strip_code_fences(&repaired);
+            }
+        }
+    }
+
+    let valid = knowledge::validate_yaml(&yaml).is_ok();
+    Ok((yaml, valid))
 }
 
 /// `POST /api/v1/ai/explain-error` — explains a run or validation error and proposes fixes.
@@ -256,11 +307,19 @@ async fn explain_error(
     }
 
     if st.config.is_remote_enabled() {
+        let query = format!("{} {}", req.error, req.context.as_deref().unwrap_or(""));
+        let docs = knowledge::relevant_step_docs(&query, 6);
         let prompt = format!(
-            "Explain this Smeltd ETL error concisely and list 2-3 actionable fixes as JSON {{\"explanation\": \"...\", \"suggested_fixes\": [\"...\"]}}. Error: {}. Context: {:?}",
+            "Explain this Smeltd ETL error concisely and list 2-3 actionable fixes as JSON \
+             {{\"explanation\": \"...\", \"suggested_fixes\": [\"...\"]}}.\n\
+             Error: {}\nContext: {:?}\n\n{docs}",
             req.error, req.context
         );
-        if let Ok(raw) = call_chat_completion(&st, &prompt).await
+        let messages = vec![
+            json!({ "role": "system", "content": knowledge::system_prompt() }),
+            json!({ "role": "user", "content": prompt }),
+        ];
+        if let Ok(raw) = call_chat_completion(&st, &messages).await
             && let Ok(parsed) = serde_json::from_str::<Value>(&strip_code_fences(&raw))
             && let Some(explanation) = parsed["explanation"].as_str()
         {
@@ -280,7 +339,7 @@ async fn explain_error(
         }
     }
 
-    let (explanation, suggested_fixes) = offline_explain_error(&req.error);
+    let (explanation, suggested_fixes) = offline::explain_error(&req.error);
     Ok(Json(ExplainErrorResponse {
         explanation,
         suggested_fixes,
@@ -302,16 +361,41 @@ async fn suggest_mapping(
     State(st): State<AiState>,
     Json(req): Json<SuggestMappingRequest>,
 ) -> Json<SuggestMappingResponse> {
-    let mappings = offline_suggest_mapping(&req.source_columns, &req.target_columns);
-    let _ = &st.config;
+    if st.config.is_remote_enabled()
+        && !req.source_columns.is_empty()
+        && !req.target_columns.is_empty()
+    {
+        let prompt = format!(
+            "Map source columns {:?} to target columns {:?}. Return ONLY a JSON array of objects \
+             {{\"source\": \"...\", \"target\": \"...\", \"confidence\": 0.0..1.0, \"reason\": \"...\"}}.",
+            req.source_columns, req.target_columns
+        );
+        let messages = vec![
+            json!({ "role": "system", "content": knowledge::system_prompt() }),
+            json!({ "role": "user", "content": prompt }),
+        ];
+        if let Ok(raw) = call_chat_completion(&st, &messages).await
+            && let Ok(mappings) =
+                serde_json::from_str::<Vec<ColumnMapping>>(&strip_code_fences(&raw))
+            && !mappings.is_empty()
+        {
+            return Json(SuggestMappingResponse {
+                mappings,
+                provider: "llm".to_string(),
+            });
+        }
+    }
+
+    let mappings = offline::suggest_mapping(&req.source_columns, &req.target_columns);
     Json(SuggestMappingResponse {
         mappings,
         provider: "offline".to_string(),
     })
 }
 
-/// Calls an OpenAI-compatible `/chat/completions` endpoint and returns the assistant message text.
-async fn call_chat_completion(st: &AiState, user_prompt: &str) -> Result<String, String> {
+/// Calls an OpenAI-compatible `/chat/completions` endpoint with `messages` and
+/// returns the assistant message text.
+async fn call_chat_completion(st: &AiState, messages: &[Value]) -> Result<String, String> {
     let base = st
         .config
         .endpoint
@@ -323,10 +407,7 @@ async fn call_chat_completion(st: &AiState, user_prompt: &str) -> Result<String,
     let mut req = st.http.post(&url).json(&json!({
         "model": st.config.model,
         "temperature": 0.1,
-        "messages": [
-            { "role": "system", "content": "You are Smeltd AI Assistant, an expert in Smeltd YAML pipelines and data engineering." },
-            { "role": "user", "content": user_prompt }
-        ]
+        "messages": messages,
     }));
     if let Some(key) = &st.config.api_key {
         req = req.bearer_auth(key);
@@ -363,140 +444,4 @@ fn strip_code_fences(raw: &str) -> String {
     } else {
         trimmed.to_string()
     }
-}
-
-/// Deterministic offline pipeline YAML generator that always produces valid `smeltd/v1` YAML.
-pub(crate) fn offline_generate_pipeline(req: &GeneratePipelineRequest) -> String {
-    let lower = req.description.to_ascii_lowercase();
-    let src_hint = req
-        .source_hint
-        .as_deref()
-        .unwrap_or("")
-        .to_ascii_lowercase();
-    let sink_hint = req.sink_hint.as_deref().unwrap_or("").to_ascii_lowercase();
-
-    let source_yaml = if src_hint.contains("csv")
-        || (src_hint.is_empty() && lower.contains("csv") && !lower.contains("to csv"))
-    {
-        "  - id: source\n    type: csv_file_input\n    file: input.csv\n    header: true\n    fields:\n      - { name: id, type: integer }\n      - { name: status }"
-    } else if src_hint.contains("parquet")
-        || (src_hint.is_empty() && lower.contains("parquet") && !lower.contains("to parquet"))
-    {
-        "  - id: source\n    type: parquet_input\n    file: input.parquet"
-    } else {
-        "  - id: source\n    type: data_grid\n    fields:\n      - { name: id, type: integer }\n      - { name: status }\n    rows:\n      - [1, \"active\"]"
-    };
-
-    let want_filter =
-        lower.contains("filter") || lower.contains("where") || lower.contains("active");
-    let sink_yaml = if sink_hint.contains("parquet") || lower.contains("to parquet") {
-        "  - id: output\n    type: parquet_output\n    file: output.parquet"
-    } else if sink_hint.contains("json") || lower.contains("json") {
-        "  - id: output\n    type: json_output\n    file: output.jsonl\n    layout: lines"
-    } else {
-        "  - id: output\n    type: text_file_output\n    file: output.csv"
-    };
-
-    if want_filter {
-        format!(
-            "apiVersion: smeltd/v1\nkind: Pipeline\nname: generated_pipeline\nnodes:\n{source_yaml}\n  - id: filter\n    type: filter_records\n    condition:\n      field: status\n      op: eq\n      value: active\n{sink_yaml}\nlinks:\n  - {{ from: source, to: filter }}\n  - {{ from: filter, to: output, port: \"true\" }}\n"
-        )
-    } else {
-        format!(
-            "apiVersion: smeltd/v1\nkind: Pipeline\nname: generated_pipeline\nnodes:\n{source_yaml}\n{sink_yaml}\nlinks:\n  - {{ from: source, to: output }}\n"
-        )
-    }
-}
-
-/// Deterministic offline error explainer for common Smeltd failure patterns.
-pub(crate) fn offline_explain_error(error: &str) -> (String, Vec<String>) {
-    let lower = error.to_ascii_lowercase();
-    if lower.contains("unknown key") || lower.contains("unknown field") {
-        (
-            "A node or task configuration contains a YAML key that is not recognized by its schema."
-                .to_string(),
-            vec![
-                "Check the suggested valid keys listed in the error message.".to_string(),
-                "Run `smeltd validate` or inspect the node's schema via `GET /api/v1/nodes`."
-                    .to_string(),
-            ],
-        )
-    } else if lower.contains("connection") || lower.contains("refused") || lower.contains("timeout")
-    {
-        (
-            "The engine could not reach an external database, broker, or remote service."
-                .to_string(),
-            vec![
-                "Verify the host, port, and network reachability of the connection.".to_string(),
-                "Test the connection in Studio (`POST /api/v1/connections/test`) and confirm credentials/secrets exist."
-                    .to_string(),
-            ],
-        )
-    } else if lower.contains("not found") || lower.contains("no such file") {
-        (
-            "A referenced file, field, table, or connection could not be located.".to_string(),
-            vec![
-                "Verify relative file paths are relative to the definition or project root."
-                    .to_string(),
-                "Confirm upstream nodes emit the expected field names (check exact case)."
-                    .to_string(),
-            ],
-        )
-    } else {
-        (
-            format!("Execution or validation failed with: {}", error.trim()),
-            vec![
-                "Inspect the failing step's logs and input preview in Studio.".to_string(),
-                "Validate the YAML definition before re-running.".to_string(),
-            ],
-        )
-    }
-}
-
-/// Normalizes a column name for similarity matching (lowercase alphanumeric tokens).
-fn normalize_col(name: &str) -> String {
-    name.chars()
-        .filter(|c| c.is_ascii_alphanumeric())
-        .map(|c| c.to_ascii_lowercase())
-        .collect()
-}
-
-/// Suggests column mappings from `source_columns` to `target_columns` using
-/// exact, normalized, and Jaro-Winkler similarity matching.
-pub(crate) fn offline_suggest_mapping(
-    source_columns: &[String],
-    target_columns: &[String],
-) -> Vec<ColumnMapping> {
-    let mut out = Vec::new();
-    for target in target_columns {
-        let norm_t = normalize_col(target);
-        let mut best: Option<(String, f64, &'static str)> = None;
-
-        for source in source_columns {
-            let (score, reason) = if source == target {
-                (1.0, "exact match")
-            } else if source.eq_ignore_ascii_case(target) {
-                (0.98, "case-insensitive match")
-            } else if normalize_col(source) == norm_t && !norm_t.is_empty() {
-                (0.95, "normalized name match")
-            } else {
-                let s = strsim::jaro_winkler(&normalize_col(source), &norm_t);
-                (s, "fuzzy similarity")
-            };
-
-            if score >= 0.72 && best.as_ref().is_none_or(|b| score > b.1) {
-                best = Some((source.clone(), (score * 100.0).round() / 100.0, reason));
-            }
-        }
-
-        if let Some((source, confidence, reason)) = best {
-            out.push(ColumnMapping {
-                source,
-                target: target.clone(),
-                confidence,
-                reason: reason.to_string(),
-            });
-        }
-    }
-    out
 }
