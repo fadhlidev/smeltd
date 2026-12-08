@@ -12,6 +12,8 @@ mod get_mails;
 mod http;
 mod javascript;
 mod mail;
+mod p3_bulk_cloud;
+mod p3_bulk_db;
 mod p3_files;
 mod p3_ftps_lock;
 mod p3_snowflake;
@@ -58,6 +60,15 @@ pub use get_mails::{GetMailsPop3Imap, GetMailsPop3ImapConfig};
 pub use http::{HttpTask, HttpTaskConfig};
 pub use javascript::{JavaScriptTask, JavaScriptTaskConfig};
 pub use mail::{Mail, MailConfig, Security, SmtpServer, send_mail};
+pub use p3_bulk_cloud::{
+    BulkLoadIntoDatabricks, BulkLoadIntoDatabricksConfig, GoogleBigqueryLoader,
+    GoogleBigqueryLoaderConfig,
+};
+pub use p3_bulk_db::{
+    BulkLoadFromMysqlIntoFile, BulkLoadFromMysqlIntoFileConfig, BulkLoadIntoAmazonRedshift,
+    BulkLoadIntoAmazonRedshiftConfig, BulkLoadIntoAzureSqlDb, BulkLoadIntoAzureSqlDbConfig,
+    BulkLoadIntoMssql, BulkLoadIntoMssqlConfig, BulkLoadIntoMysql, BulkLoadIntoMysqlConfig,
+};
 pub use p3_files::{
     CompareFolders, CompareFoldersConfig, ConvertFileBetweenWindowsAndUnix,
     ConvertFileBetweenWindowsAndUnixConfig, DeleteFilenamesFromResult,
@@ -324,5 +335,12 @@ pub(crate) fn register(r: &mut Registry) {
         .register_task::<StartSnowflakeWarehouse>()
         .register_task::<StopSnowflakeWarehouse>()
         .register_task::<UploadFilesToFtps>()
+        .register_task::<BulkLoadFromMysqlIntoFile>()
+        .register_task::<BulkLoadIntoAmazonRedshift>()
+        .register_task::<BulkLoadIntoAzureSqlDb>()
+        .register_task::<BulkLoadIntoDatabricks>()
+        .register_task::<BulkLoadIntoMssql>()
+        .register_task::<BulkLoadIntoMysql>()
+        .register_task::<GoogleBigqueryLoader>()
         .register_task::<ZipFileTask>();
 }

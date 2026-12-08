@@ -72,6 +72,7 @@ pub mod get_subfolder_names;
 pub mod get_system_info;
 pub mod get_table_names;
 pub mod get_variables;
+pub mod google_analytics_v4;
 pub mod group_by;
 pub mod gzip_csv_input;
 pub mod hierarchical_json_input;
@@ -126,6 +127,7 @@ pub mod rss_output;
 pub mod run_ssh_commands;
 pub mod s3_csv_input;
 pub mod s3_file_output;
+pub mod salesforce;
 pub mod sample_records;
 pub mod script_filter;
 mod script_node;
@@ -143,6 +145,7 @@ pub mod sort;
 pub mod sorted_merge;
 pub mod split_field_to_records;
 pub mod split_fields;
+pub mod splunk;
 mod spool;
 pub mod sql_file_output;
 mod sql_write;
@@ -348,6 +351,15 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<mail::MailNode>()
         .register_node::<run_ssh_commands::RunSshCommands>()
         .register_node::<sftp_put::SftpPut>()
+        .register_node::<google_analytics_v4::GoogleAnalyticsV4>()
+        .register_node::<salesforce::SalesforceBulkOperation>()
+        .register_node::<salesforce::SalesforceDelete>()
+        .register_node::<salesforce::SalesforceInput>()
+        .register_node::<salesforce::SalesforceInsert>()
+        .register_node::<salesforce::SalesforceUpdate>()
+        .register_node::<salesforce::SalesforceUpsert>()
+        .register_node::<splunk::SplunkInput>()
+        .register_node::<splunk::SplunkOutput>()
         .register_node::<zip_file::ZipFile>();
 }
 
