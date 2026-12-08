@@ -18,7 +18,7 @@ services:
       - "127.0.0.1:${SMELTD_TEST_POSTGRES_PORT:-55432}:5432"
 
   mysql:
-    image: docker.io/library/mysql:8.4
+    image: docker.io/library/mysql:26.7
     environment:
       MYSQL_DATABASE: test
       MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
