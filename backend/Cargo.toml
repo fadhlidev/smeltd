@@ -26,7 +26,7 @@ clap_complete = "4.6"
 # under concurrent batch work. glibc builds keep the system allocator.
 mimalloc = { version = "0.1.52", default-features = false }
 # Text tables for CLI summaries; already pulled in by arrow's pretty printer.
-comfy-table = { version = "7.2", default-features = false }
+comfy-table = { version = "8.0", default-features = false }
 # Recursive folder search for `smeltd validate`/`fmt` (ripgrep's walker; filters set by us).
 ignore = "0.4"
 serde = { version = "1", features = ["derive"] }
