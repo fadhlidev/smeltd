@@ -7,10 +7,12 @@ pub mod add_constants;
 pub mod add_sequence;
 pub mod add_value_fields_changing_sequence;
 pub mod add_xml;
+pub mod amqp;
 pub mod analytic_query;
 mod append;
 pub mod append_streams;
 pub mod arff_output;
+pub mod avro;
 pub mod blocking;
 pub mod calculator;
 pub mod call_db_procedure;
@@ -24,6 +26,7 @@ pub mod closure_generator;
 pub mod combination_lookup_update;
 pub mod concat_fields;
 mod constant;
+pub mod couchdb_input;
 pub mod credit_card_validator;
 pub mod csv_file_input;
 pub mod data_grid;
@@ -40,6 +43,7 @@ pub mod discover_metadata_from_a_text_file;
 pub mod dummy;
 mod dw_sql;
 pub mod dynamic_sql_record;
+pub mod elasticsearch_rest_bulk_insert;
 pub mod excel_input;
 pub mod excel_output;
 pub mod execute_a_process;
@@ -90,6 +94,7 @@ pub mod mail_validator;
 pub mod merge_join;
 pub mod merge_records_diff;
 pub mod metadata_structure_of_stream;
+pub mod mongodb;
 pub mod mqtt;
 pub mod mysql_bulk_loader;
 pub mod null_if;
@@ -323,6 +328,15 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<socket_reader::SocketReader>()
         .register_node::<socket_writer::SocketWriter>()
         .register_node::<xml_join::XmlJoin>()
+        .register_node::<amqp::AmqpConsumer>()
+        .register_node::<amqp::AmqpProducer>()
+        .register_node::<avro::AvroInput>()
+        .register_node::<avro::AvroOutput>()
+        .register_node::<couchdb_input::CouchdbInput>()
+        .register_node::<elasticsearch_rest_bulk_insert::ElasticsearchRestBulkInsert>()
+        .register_node::<mongodb::MongodbExecute>()
+        .register_node::<mongodb::MongodbInput>()
+        .register_node::<mongodb::MongodbOutput>()
         .register_node::<zip_file::ZipFile>();
 }
 

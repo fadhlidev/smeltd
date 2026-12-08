@@ -226,6 +226,12 @@ formualizer-parse = { version = "4.2.0", default-features = false }
 # Read-only XML tree for the one-way importer; no DTDs, so no entity expansion.
 zip = { version = "9.8.2", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 roxmltree = { version = "0.21.2", default-features = false, features = ["std", "positions"] }
+# AMQP 0-9-1 client (RabbitMQ) for `amqp_consumer` / `amqp_producer`.
+lapin = { version = "4.13", default-features = false, features = ["rustls", "tokio"] }
+# Apache Avro OCF reader/writer for `avro_input` / `avro_output`.
+apache-avro = "0.23"
+# Official MongoDB async driver (rustls) for `mongodb_input` / `mongodb_output` / `mongodb_execute`.
+mongodb = "3.10"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 # WebSocket client for tests of the run events socket; same release axum's
