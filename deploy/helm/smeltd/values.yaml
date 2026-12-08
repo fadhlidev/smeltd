@@ -13,7 +13,7 @@ serviceAccount:
 controlPlane:
   replicas: 2
   image:
-    repository: docker.io/smeltd/smeltd
+    repository: docker.io/fadhlidev/smeltd
     tag: "0.1.0"
     pullPolicy: IfNotPresent
   service:
@@ -45,7 +45,7 @@ worker:
   replicas: 2
   labels: "default"
   image:
-    repository: docker.io/smeltd/smeltd
+    repository: docker.io/fadhlidev/smeltd
     tag: "0.1.0"
     pullPolicy: IfNotPresent
   resources:

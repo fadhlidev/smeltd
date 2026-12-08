@@ -1,6 +1,7 @@
-# Release: on a `v*` tag, publish both images for linux/amd64 + linux/arm64 to
-# GHCR and attach static (musl) `smeltd` binaries to the GitHub release.
-# Every platform builds on a native runner (no emulation): images through the
+# Release: on a `v*` tag, publish the single `smeltd` image (engine + embedded
+# Studio SPA) for linux/amd64 + linux/arm64 to GHCR and attach static (musl)
+# `smeltd` binaries to the GitHub release.
+# Every platform builds on a native runner (no emulation): image through the
 # Docker-maintained reusable builder, binaries in the Alpine Rust image.
 name: release
 
@@ -17,7 +18,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  backend-image:
+  image:
     uses: docker/github-builder/.github/workflows/build.yml@v1
     permissions:
       contents: read
@@ -26,34 +27,11 @@ jobs:
     with:
       output: image
       push: ${{ github.event_name == 'push' }}
-      context: backend
+      context: .
+      file: Dockerfile
       platforms: linux/amd64,linux/arm64
       cache: true
       meta-images: ghcr.io/${{ github.repository_owner }}/smeltd
-      meta-tags: |
-        type=semver,pattern={{version}}
-        type=semver,pattern={{major}}.{{minor}}
-        type=sha
-      set-meta-labels: true
-    secrets:
-      registry-auths: |
-        - registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-  studio-image:
-    uses: docker/github-builder/.github/workflows/build.yml@v1
-    permissions:
-      contents: read
-      id-token: write
-      packages: write
-    with:
-      output: image
-      push: ${{ github.event_name == 'push' }}
-      context: frontend
-      platforms: linux/amd64,linux/arm64
-      cache: true
-      meta-images: ghcr.io/${{ github.repository_owner }}/smeltd-studio
       meta-tags: |
         type=semver,pattern={{version}}
         type=semver,pattern={{major}}.{{minor}}
@@ -95,7 +73,7 @@ jobs:
 
   publish:
     if: github.event_name == 'push'
-    needs: [backend-image, studio-image, binary]
+    needs: [image, binary]
     runs-on: ubuntu-latest
     permissions:
       contents: write

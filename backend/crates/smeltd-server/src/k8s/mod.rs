@@ -17,7 +17,7 @@ pub const DEFAULT_API_SERVER: &str = "https://kubernetes.default.svc";
 /// Standard in-cluster service account token path.
 pub const IN_CLUSTER_TOKEN_PATH: &str = "/var/run/secrets/kubernetes.io/serviceaccount/token";
 /// Default container image for Job-per-run pods (fully-qualified OCI name).
-pub const DEFAULT_JOB_IMAGE: &str = "docker.io/smeltd/smeltd:latest";
+pub const DEFAULT_JOB_IMAGE: &str = "docker.io/fadhlidev/smeltd:latest";
 
 /// Runtime configuration for [`K8sJobRunner`].
 #[derive(Debug, Clone, Serialize, Deserialize)]
