@@ -347,6 +347,97 @@ impl Task for PgpRunner {
     }
 }
 
+/// `verify_file_signature_with_pgp`: verifies a detached or clearsigned PGP
+/// signature against a file using GnuPG (`gpg --batch --verify`).
+pub struct VerifyFileSignatureWithPgp;
+
+/// Config of [`VerifyFileSignatureWithPgp`].
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VerifyFileSignatureWithPgpConfig {
+    /// Path to `gpg` executable (default `"gpg"`).
+    #[serde(default = "default_gpg")]
+    pub gpg_location: String,
+    /// Path to the file to verify.
+    pub file: String,
+    /// Optional detached signature file path (`.sig` / `.asc`). Omit for clearsigned files.
+    #[serde(default)]
+    pub signature_file: Option<String>,
+}
+
+/// Builds the `gpg --batch --verify` argument vector.
+fn gpg_verify_args(file: &Path, sig: Option<&Path>) -> Vec<String> {
+    let mut args = vec!["--batch".to_owned(), "--verify".to_owned()];
+    if let Some(sig_path) = sig {
+        args.push(sig_path.display().to_string());
+    }
+    args.push(file.display().to_string());
+    args
+}
+
+impl TaskSpec for VerifyFileSignatureWithPgp {
+    const TYPE: &'static str = "verify_file_signature_with_pgp";
+    const CATEGORY: Category = Category::General;
+    const ICON: &'static str = "shield-check";
+    type Config = VerifyFileSignatureWithPgpConfig;
+    const DESCRIPTION: &'static str =
+        "Verifies a detached or clearsigned PGP signature for a local file using GnuPG.";
+    const EXAMPLE: &'static str = r#"- id: verify_sig
+  type: verify_file_signature_with_pgp
+  file: data/orders.csv
+  signature_file: data/orders.csv.sig
+"#;
+
+    /// Validates non-blank `gpg_location` and `file`.
+    fn build(c: Self::Config) -> Result<Box<dyn Task>, Diagnostic> {
+        not_blank(&c.gpg_location, "gpg_location")?;
+        not_blank(&c.file, "file")?;
+        Ok(Box::new(VerifyPgpRunner(c)))
+    }
+}
+
+/// Runnable form of [`VerifyFileSignatureWithPgp`].
+struct VerifyPgpRunner(VerifyFileSignatureWithPgpConfig);
+
+impl Task for VerifyPgpRunner {
+    /// Runs `gpg --batch --verify` and fails the task if verification fails.
+    fn run(&self, cx: TaskContext) -> TaskFuture {
+        let cfg = self.0.clone();
+        Box::pin(async move {
+            let file = resolve_local(&cx, &cfg.file, "file")?;
+            let sig = match cfg
+                .signature_file
+                .as_deref()
+                .filter(|s| !s.trim().is_empty())
+            {
+                Some(s) => Some(resolve_local(&cx, s, "signature_file")?),
+                None => None,
+            };
+            let args = gpg_verify_args(&file, sig.as_deref());
+            let output = Command::new(&cfg.gpg_location)
+                .args(&args)
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .output()
+                .await
+                .map_err(|e| {
+                    Diagnostic::error(format!("Could not start GnuPG (\"{}\").", cfg.gpg_location))
+                        .with_detail(e.to_string())
+                })?;
+            if !output.status.success() {
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                return Err(Diagnostic::error(format!(
+                    "PGP signature verification failed with exit status {}.",
+                    output.status
+                ))
+                .with_detail(stderr.trim().to_owned()));
+            }
+            Ok(handed_on(&cx))
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::Path;

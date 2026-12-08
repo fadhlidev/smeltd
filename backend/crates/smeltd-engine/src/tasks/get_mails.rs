@@ -209,6 +209,85 @@ impl Task for MailFetcher {
     }
 }
 
+/// Connection and query parameters for [`fetch_raw_messages`].
+pub(crate) struct FetchMailParams<'a> {
+    /// POP3 or IMAP protocol.
+    pub protocol: MailProtocol,
+    /// Mail server hostname or IP.
+    pub host: &'a str,
+    /// Optional port (defaults to 110 for POP3, 143 for IMAP).
+    pub port: Option<u16>,
+    /// Login username.
+    pub username: &'a str,
+    /// Login password.
+    pub password: &'a str,
+    /// IMAP mailbox folder name.
+    pub folder: &'a str,
+    /// Optional maximum number of messages to retrieve.
+    pub max_messages: Option<usize>,
+    /// Delete messages from the server after fetching.
+    pub delete: bool,
+    /// Timeout in milliseconds.
+    pub timeout_ms: u64,
+}
+
+/// Connects to a POP3 or IMAP server and returns raw `.eml` message bodies.
+pub(crate) async fn fetch_raw_messages(p: FetchMailParams<'_>) -> Result<Vec<String>, Diagnostic> {
+    let port = p.port.unwrap_or(match p.protocol {
+        MailProtocol::Pop3 => 110,
+        MailProtocol::Imap => 143,
+    });
+    let timeout = Duration::from_millis(p.timeout_ms);
+    let tmp = tempfile::tempdir()
+        .map_err(|e| Diagnostic::error(format!("Failed to create mail temp dir: {e}")))?;
+    let addr = format!("{}:{port}", p.host);
+    let stream = tokio::time::timeout(timeout, TcpStream::connect(&addr))
+        .await
+        .map_err(|_| Diagnostic::error(format!("Timed out connecting to mail server \"{addr}\".")))?
+        .map_err(|e| {
+            Diagnostic::error(format!("Could not connect to mail server \"{addr}\"."))
+                .with_detail(e.to_string())
+        })?;
+
+    let saved = tokio::time::timeout(timeout, async {
+        match p.protocol {
+            MailProtocol::Pop3 => {
+                fetch_pop3(
+                    stream,
+                    p.username,
+                    p.password,
+                    tmp.path(),
+                    p.max_messages,
+                    p.delete,
+                )
+                .await
+            }
+            MailProtocol::Imap => {
+                fetch_imap(
+                    stream,
+                    p.username,
+                    p.password,
+                    p.folder,
+                    tmp.path(),
+                    p.max_messages,
+                    p.delete,
+                )
+                .await
+            }
+        }
+    })
+    .await
+    .map_err(|_| Diagnostic::error("Timed out retrieving mail."))??;
+
+    let mut raw = Vec::with_capacity(saved.len());
+    for path in saved {
+        let txt = std::fs::read_to_string(&path)
+            .map_err(|e| Diagnostic::error(format!("Failed to read fetched message: {e}")))?;
+        raw.push(txt);
+    }
+    Ok(raw)
+}
+
 /// Fetches messages using the POP3 protocol.
 async fn fetch_pop3(
     stream: TcpStream,

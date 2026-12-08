@@ -44,6 +44,7 @@ pub mod dummy;
 mod dw_sql;
 pub mod dynamic_sql_record;
 pub mod elasticsearch_rest_bulk_insert;
+pub mod email_messages_input;
 pub mod excel_input;
 pub mod excel_output;
 pub mod execute_a_process;
@@ -68,6 +69,7 @@ pub mod get_data_from_xml;
 pub mod get_file_names;
 pub mod get_files_from_result;
 pub mod get_files_records_count;
+pub mod get_records_from_stream;
 pub mod get_subfolder_names;
 pub mod get_system_info;
 pub mod get_table_names;
@@ -98,11 +100,15 @@ pub mod mail_validator;
 pub mod merge_join;
 pub mod merge_records_diff;
 pub mod metadata_structure_of_stream;
+pub mod modify_values_from_a_single_record;
+pub mod modify_values_from_grouped_records;
 pub mod mongodb;
 pub mod mqtt;
+pub mod multiway_merge_join;
 pub mod mysql_bulk_loader;
 pub mod null_if;
 pub mod number_range;
+pub mod output_steps_metrics;
 pub mod parquet_input;
 pub mod parquet_output;
 mod plan_cache;
@@ -139,6 +145,7 @@ pub mod set_field_value_to_a_constant;
 pub mod set_files_in_result;
 pub mod set_variables;
 pub mod sftp_put;
+pub mod single_threader;
 pub mod socket_reader;
 pub mod socket_writer;
 pub mod sort;
@@ -171,6 +178,7 @@ pub mod unique_rows;
 pub mod univariate_statistics;
 pub mod update;
 pub mod upsert;
+pub mod user_defined_expression;
 pub mod value_mapper;
 pub mod wait_for_nodes;
 pub mod write_to_log;
@@ -360,6 +368,14 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<salesforce::SalesforceUpsert>()
         .register_node::<splunk::SplunkInput>()
         .register_node::<splunk::SplunkOutput>()
+        .register_node::<email_messages_input::EmailMessagesInput>()
+        .register_node::<get_records_from_stream::GetRecordsFromStream>()
+        .register_node::<modify_values_from_a_single_record::ModifyValuesFromASingleRecord>()
+        .register_node::<modify_values_from_grouped_records::ModifyValuesFromGroupedRecords>()
+        .register_node::<multiway_merge_join::MultiwayMergeJoin>()
+        .register_node::<output_steps_metrics::OutputStepsMetrics>()
+        .register_node::<single_threader::SingleThreader>()
+        .register_node::<user_defined_expression::UserDefinedExpression>()
         .register_node::<zip_file::ZipFile>();
 }
 

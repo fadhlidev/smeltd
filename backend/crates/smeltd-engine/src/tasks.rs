@@ -8,7 +8,7 @@ mod file_transfer;
 mod files_exist;
 mod files_metrics;
 mod folder_empty;
-mod get_mails;
+pub(crate) mod get_mails;
 mod http;
 mod javascript;
 mod mail;
@@ -16,6 +16,7 @@ mod p3_bulk_cloud;
 mod p3_bulk_db;
 mod p3_files;
 mod p3_ftps_lock;
+mod p3_ops_util;
 mod p3_snowflake;
 mod p3_xml_syslog;
 mod pgp;
@@ -78,6 +79,12 @@ pub use p3_ftps_lock::{
     CheckFilesLocked, CheckFilesLockedConfig, FtpDelete, FtpDeleteConfig, FtpsTransferConfig,
     GetAFileWithFtps, UploadFilesToFtps,
 };
+pub use p3_ops_util::{
+    CopyOrMoveResultFilenames, CopyOrMoveResultFilenamesConfig, DisplayMsgboxInfo,
+    DisplayMsgboxInfoConfig, KafkaOffset, KafkaOffsetConfig, KafkaOffsetTarget, MailValidatorTask,
+    MailValidatorTaskConfig, ResultFileAction, SendNagiosPassiveCheck,
+    SendNagiosPassiveCheckConfig, SendSnmpTrap, SendSnmpTrapConfig,
+};
 pub use p3_snowflake::{
     CreateSnowflakeWarehouse, CreateSnowflakeWarehouseConfig, DeleteSnowflakeWarehouse,
     DeleteSnowflakeWarehouseConfig, ModifySnowflakeWarehouse, ModifySnowflakeWarehouseConfig,
@@ -89,6 +96,7 @@ pub use p3_xml_syslog::{
 };
 pub use pgp::{
     DecryptFilesWithPgp, DecryptFilesWithPgpConfig, EncryptFilesWithPgp, EncryptFilesWithPgpConfig,
+    VerifyFileSignatureWithPgp, VerifyFileSignatureWithPgpConfig,
 };
 pub use run_pipeline::{RunPipeline, RunPipelineConfig};
 pub use run_workflow::{RunWorkflow, RunWorkflowConfig};
@@ -342,5 +350,12 @@ pub(crate) fn register(r: &mut Registry) {
         .register_task::<BulkLoadIntoMssql>()
         .register_task::<BulkLoadIntoMysql>()
         .register_task::<GoogleBigqueryLoader>()
+        .register_task::<CopyOrMoveResultFilenames>()
+        .register_task::<DisplayMsgboxInfo>()
+        .register_task::<KafkaOffset>()
+        .register_task::<MailValidatorTask>()
+        .register_task::<SendNagiosPassiveCheck>()
+        .register_task::<SendSnmpTrap>()
+        .register_task::<VerifyFileSignatureWithPgp>()
         .register_task::<ZipFileTask>();
 }
