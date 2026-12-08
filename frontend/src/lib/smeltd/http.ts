@@ -1,16 +1,17 @@
 import axios from "axios";
 
-/** Same-origin prefix of the Studio proxy that forwards to `SMELTD_API_URL/api/v1`. */
-export const API_BASE = "/api/smeltd";
+/** Same-origin prefix of the smeltd HTTP API (`/api/v1`). */
+export const API_BASE = "/api/v1";
 
 /** Upper bound for one browser request; long runs report progress over WebSocket instead. */
 export const HTTP_TIMEOUT_MS = 10_000;
 
 /**
- * The one axios instance client components use. It talks to the same-origin proxy,
- * so the backend URL never reaches the browser and no CORS is needed.
+ * The one axios instance client components use. Because Studio is served from
+ * the same origin as `smeltd serve` (or rewritten in `next dev`), requests hit
+ * `/api/v1` directly with `httpOnly` session cookies and no CORS.
  */
-export const http = axios.create({ baseURL: API_BASE, timeout: HTTP_TIMEOUT_MS });
+export const http = axios.create({ baseURL: API_BASE, timeout: HTTP_TIMEOUT_MS, withCredentials: true });
 
 /**
  * The body of an error answer as an object. Requests made with

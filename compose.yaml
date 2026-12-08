@@ -2,18 +2,21 @@ name: smeltd
 
 # Works with `podman compose` (default) and `docker compose`.
 # Podman: run with BUILDAH_FORMAT=docker (the Makefile sets it) so HEALTHCHECK is kept.
+# Single container: `smeltd serve` serves both the HTTP/WS API and the embedded Studio SPA on :8080.
 
 services:
-  backend:
-    build: ./backend
-    image: localhost/smeltd/backend:dev
+  smeltd:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: localhost/smeltd/smeltd:dev
     environment:
       SMELTD_BIND: 0.0.0.0:8080
       SMELTD_LOG: ${SMELTD_LOG:-info}
       SMELTD_LOG_FORMAT: json
       SMELTD_PROJECT: /work
     ports:
-      - "${SMELTD_API_PORT:-8080}:8080"
+      - "${SMELTD_PORT:-8080}:8080"
     volumes:
       # Mount your project folder (pipelines/, workflows/, connections/, env/) here.
       # `z` relabels for SELinux hosts (Fedora/RHEL); ignored elsewhere.
@@ -24,19 +27,4 @@ services:
       timeout: 3s
       retries: 3
       start_period: 5s
-    restart: unless-stopped
-
-  frontend:
-    build: ./frontend
-    image: localhost/smeltd/studio:dev
-    environment:
-      SMELTD_API_URL: http://backend:8080
-      # Where the browser reaches the API itself, for live run events
-      # (WebSocket, which the Studio's proxy can't carry). Unset: runs are polled.
-      SMELTD_PUBLIC_API_URL: http://localhost:${SMELTD_API_PORT:-8080}
-    ports:
-      - "${SMELTD_STUDIO_PORT:-3000}:3000"
-    depends_on:
-      backend:
-        condition: service_healthy
     restart: unless-stopped

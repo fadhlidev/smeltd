@@ -11,12 +11,16 @@ publish.workspace = true
 default = ["import"]
 # `/api/v1/import/*`: converts uploaded .ktr/.kjb files. Off: those routes answer 501.
 import = ["dep:smeltd-import-pentaho"]
+# Embeds the static Studio SPA (`frontend/out/`) into the `smeltd` binary.
+embed-ui = ["dep:rust-embed"]
 
 [dependencies]
 smeltd-core.workspace = true
 smeltd-spec.workspace = true
 smeltd-engine.workspace = true
 smeltd-import-pentaho = { workspace = true, optional = true }
+rust-embed = { workspace = true, optional = true }
+mime_guess.workspace = true
 arrow-array.workspace = true
 arrow-cast.workspace = true
 arrow-flight.workspace = true

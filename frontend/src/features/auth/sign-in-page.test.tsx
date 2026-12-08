@@ -32,9 +32,9 @@ describe("SignInPage", () => {
     query.next = "/runs";
     let body: unknown;
     server.use(
-      http.post("/api/session", async ({ request }) => {
+      http.post(`${API}/auth/login`, async ({ request }) => {
         body = await request.json();
-        return HttpResponse.json({ user: "ana", role: "editor" });
+        return HttpResponse.json({ token: "tok", user: "ana", role: "editor" });
       }),
     );
     renderWithQuery(<SignInPage />);
@@ -52,7 +52,7 @@ describe("SignInPage", () => {
   });
 
   it("says a wrong login plainly and lets the user retry", async () => {
-    server.use(http.post("/api/session", () => HttpResponse.json({ error: { code: "x", message: "m" } }, { status: 401 })));
+    server.use(http.post(`${API}/auth/login`, () => HttpResponse.json({ error: { code: "x", message: "m" } }, { status: 401 })));
     renderWithQuery(<SignInPage />);
     await submit();
     expect(await screen.findByRole("alert")).toHaveTextContent("Wrong user name or password.");
@@ -61,14 +61,14 @@ describe("SignInPage", () => {
   });
 
   it("shows other failures' messages", async () => {
-    server.use(http.post("/api/session", () => HttpResponse.json({ error: { message: "backend down" } }, { status: 502 })));
+    server.use(http.post(`${API}/auth/login`, () => HttpResponse.json({ error: { message: "backend down" } }, { status: 502 })));
     renderWithQuery(<SignInPage />);
     await submit();
     expect(await screen.findByRole("alert")).toHaveTextContent("backend down");
   });
 
   it("explains sign-in is off when the server says so", async () => {
-    server.use(http.post("/api/session", () => HttpResponse.json({ error: { code: "auth_off", message: "off" } }, { status: 409 })));
+    server.use(http.post(`${API}/auth/login`, () => HttpResponse.json({ error: { code: "auth_off", message: "off" } }, { status: 409 })));
     renderWithQuery(<SignInPage />);
     await submit();
     expect(await screen.findByRole("status")).toHaveTextContent("Sign-in is off");

@@ -11,8 +11,11 @@ export type Me = Schema<"Me">;
 /** What a user may do, weakest first. */
 export type Role = Schema<"Role">;
 
-/** Studio's own sign-in route: it keeps the session in an `httpOnly` cookie. */
-export const SESSION_URL = "/api/session";
+/** Same-origin login endpoint: sets the `httpOnly` session cookie on the server. */
+export const LOGIN_URL = "/auth/login";
+
+/** Same-origin logout endpoint: revokes the session and clears the cookie. */
+export const LOGOUT_URL = "/auth/logout";
 
 /** Query of `GET /auth/me`; never retried, so a 401 sends to sign-in at once. */
 export const meQuery = queryOptions({
@@ -35,17 +38,19 @@ export function codeOf(err: unknown): string | undefined {
 }
 
 /**
- * Signs in through Studio's session route; rejects with the backend's
- * answer (401 wrong login, 409 sign-in off) as an axios error.
+ * Signs in against `POST /api/v1/auth/login`, which sets the `httpOnly`
+ * session cookie; rejects with the backend's answer (401 wrong login,
+ * 409 sign-in off) as an axios error.
  */
 export async function signIn(user: string, password: string): Promise<{ user: string; role: Role }> {
   const login: Schema<"Login"> = { user, password };
-  return (await http.post<{ user: string; role: Role }>(SESSION_URL, login, { baseURL: "" })).data;
+  const res = await http.post<Answer<"/auth/login", "post">>(LOGIN_URL, login);
+  return { user: res.data.user, role: res.data.role };
 }
 
-/** Signs out: ends the session and removes Studio's cookie. */
+/** Signs out: ends the session on the backend and clears the session cookie. */
 export async function signOut(): Promise<void> {
-  await http.delete(SESSION_URL, { baseURL: "" });
+  await http.post(LOGOUT_URL);
 }
 
 /**

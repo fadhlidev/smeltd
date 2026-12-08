@@ -48,7 +48,7 @@ describe("Explorer: rename", () => {
     await user.clear(field);
     await user.type(field, "main.yaml{Enter}");
     await waitFor(() => expect(moves).toHaveLength(1));
-    expect(moves[0]).toEqual({ from: "/api/smeltd/files/smeltd.yaml", body: { to: "main.yaml" } });
+    expect(moves[0]).toEqual({ from: "/api/v1/files/smeltd.yaml", body: { to: "main.yaml" } });
     await waitFor(() => expect(useTabsStore.getState().active).toBe("main.yaml"));
   });
 
@@ -117,7 +117,7 @@ describe("Explorer: delete", () => {
     const dialog = screen.getByRole("alertdialog", { name: "Delete pipelines?" });
     expect(dialog).toHaveTextContent("every file in it");
     await user.click(screen.getByRole("button", { name: "Delete" }));
-    await waitFor(() => expect(seen).toEqual(["/api/smeltd/files/pipelines?recursive=true"]));
+    await waitFor(() => expect(seen).toEqual(["/api/v1/files/pipelines?recursive=true"]));
     await waitFor(() => expect(useTabsStore.getState().paths).toEqual([]));
   });
 

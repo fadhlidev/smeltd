@@ -13,7 +13,7 @@ use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use super::guard::{bearer, store_error, unauthorized};
+use super::guard::{SESSION_COOKIE, session_or_bearer, store_error, unauthorized};
 use super::{Auth, Caller, Role, Via};
 use crate::error::ApiError;
 
@@ -79,6 +79,22 @@ pub struct SignedIn {
     pub role: Role,
 }
 
+/// Formats the `Set-Cookie` header value for the `httpOnly` browser session cookie.
+fn session_cookie(headers: &HeaderMap, value: &str, max_age: Option<u64>) -> String {
+    let secure = headers
+        .get("x-forwarded-proto")
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|p| p.eq_ignore_ascii_case("https"));
+    let mut c = format!("{SESSION_COOKIE}={value}; HttpOnly; SameSite=Lax; Path=/api/v1");
+    if let Some(age) = max_age {
+        c.push_str(&format!("; Max-Age={age}"));
+    }
+    if secure {
+        c.push_str("; Secure");
+    }
+    c
+}
+
 /// `POST /auth/login`: a session token for a right user and password; 401
 /// otherwise (the same answer for an unknown user and a wrong password).
 #[utoipa::path(post, path = "/auth/login", tag = "auth", operation_id = "sign_in",
@@ -88,8 +104,9 @@ pub struct SignedIn {
         (status = 409, description = "Sign-in is off (no users).")))]
 async fn login(
     State(auth): State<Arc<Auth>>,
+    headers: HeaderMap,
     Json(body): Json<Login>,
-) -> Result<Json<SignedIn>, ApiError> {
+) -> Result<Response, ApiError> {
     if !auth.enabled().map_err(|e| store_error(&e))? {
         return Err(auth_off());
     }
@@ -135,22 +152,33 @@ async fn login(
         .caller(&token)
         .map_err(|e| store_error(&e))?
         .ok_or_else(unauthorized)?;
-    Ok(Json(SignedIn {
+    let cookie = session_cookie(&headers, &token, None);
+    let mut resp = Json(SignedIn {
         token,
         expires: rfc3339(expires),
         user: caller.user,
         role: caller.role,
-    }))
+    })
+    .into_response();
+    if let Ok(val) = axum::http::HeaderValue::from_str(&cookie) {
+        resp.headers_mut().append(header::SET_COOKIE, val);
+    }
+    Ok(resp)
 }
 
-/// `POST /auth/logout`: ends the session sent; 204 either way.
+/// `POST /auth/logout`: ends the session sent (bearer or cookie) and clears the cookie; 204 either way.
 #[utoipa::path(post, path = "/auth/logout", tag = "auth", operation_id = "sign_out",
     responses((status = 204, description = "Signed out.")))]
-async fn logout(State(auth): State<Arc<Auth>>, headers: HeaderMap) -> StatusCode {
-    if let Some(token) = bearer(&headers) {
+async fn logout(State(auth): State<Arc<Auth>>, headers: HeaderMap) -> Response {
+    if let Some(token) = session_or_bearer(&headers) {
         auth.sign_out(token);
     }
-    StatusCode::NO_CONTENT
+    let cookie = session_cookie(&headers, "", Some(0));
+    let mut resp = StatusCode::NO_CONTENT.into_response();
+    if let Ok(val) = axum::http::HeaderValue::from_str(&cookie) {
+        resp.headers_mut().append(header::SET_COOKIE, val);
+    }
+    resp
 }
 
 /// Answer of `POST /auth/ticket`.

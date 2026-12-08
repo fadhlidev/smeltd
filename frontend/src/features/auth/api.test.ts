@@ -40,15 +40,15 @@ describe("meQuery", () => {
 });
 
 describe("signIn / signOut", () => {
-  it("go through Studio's session route", async () => {
+  it("calls the backend login and logout routes directly", async () => {
     let body: unknown;
     let signedOut = false;
     server.use(
-      http.post("/api/session", async ({ request }) => {
+      http.post(`${API}/auth/login`, async ({ request }) => {
         body = await request.json();
-        return HttpResponse.json({ user: "ana", role: "admin" });
+        return HttpResponse.json({ token: "tok", user: "ana", role: "admin" });
       }),
-      http.delete("/api/session", () => {
+      http.post(`${API}/auth/logout`, () => {
         signedOut = true;
         return new HttpResponse(null, { status: 204 });
       }),
@@ -60,7 +60,7 @@ describe("signIn / signOut", () => {
   });
 
   it("rejects with the refusal", async () => {
-    server.use(http.post("/api/session", () => HttpResponse.json({ error: { code: "wrong" } }, { status: 401 })));
+    server.use(http.post(`${API}/auth/login`, () => HttpResponse.json({ error: { code: "wrong" } }, { status: 401 })));
     await expect(signIn("ana", "x")).rejects.toMatchObject({ response: { status: 401 } });
   });
 });

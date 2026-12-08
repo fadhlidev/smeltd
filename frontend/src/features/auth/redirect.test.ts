@@ -24,14 +24,14 @@ describe("redirectOnUnauthorized", () => {
     expect(nav.go).not.toHaveBeenCalled();
   });
 
-  it("leaves other failures and Studio's own routes alone", async () => {
+  it("leaves other failures and login 401s alone", async () => {
     server.use(
       mock.get(`${API}/runs`, () => HttpResponse.json({}, { status: 403 })),
-      mock.post("/api/session", () => HttpResponse.json({}, { status: 401 })),
+      mock.post(`${API}/auth/login`, () => HttpResponse.json({}, { status: 401 })),
     );
     const stop = redirectOnUnauthorized(http);
     await expect(http.get("/runs")).rejects.toBeTruthy();
-    await expect(http.post("/api/session", {}, { baseURL: "" })).rejects.toBeTruthy();
+    await expect(http.post("/auth/login", {})).rejects.toBeTruthy();
     expect(nav.go).not.toHaveBeenCalled();
     stop();
   });

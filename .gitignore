@@ -10,6 +10,7 @@ frontend/coverage/
 # Build output
 target/
 .next/
+frontend/out/
 node_modules/
 *.tsbuildinfo
 

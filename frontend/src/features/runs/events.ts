@@ -1,31 +1,30 @@
 "use client";
 
 /**
- * Follows a run over its events socket (`WS /runs/{id}/events`), straight
- * to the backend at the public API URL from `/api/config` (the proxy can't
- * carry a WebSocket). Events go into the query cache: the folded
- * {@link LiveRun} under `runLive(id)`, `done` as the run detail, and
- * `paused`/`resumed` as its status.
- * Without a public URL, or once the socket fails, the run detail is polled.
+ * Follows a run over its events socket (`WS /api/v1/runs/{id}/events`) on the
+ * same origin as Studio (or `NEXT_PUBLIC_API_ORIGIN` during local dev). Events
+ * go into the query cache: the folded {@link LiveRun} under `runLive(id)`,
+ * `done` as the run detail, and `paused`/`resumed` as its status.
+ * Once the socket closes or fails, the run detail falls back to polling.
  */
-import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
 import { eventsTicket } from "@/features/auth";
-import { http } from "@/lib/smeltd/http";
 import { smeltdKeys } from "@/lib/smeltd/query-keys";
 
 import { applyEvent, type DoneDetail, EMPTY_LIVE, type LiveRun, parseEvent, payload, withPause } from "./live";
 
-/** Studio's runtime settings. */
-export type StudioConfig = { public_api_url: string | null };
-
-/** Query of `/api/config` (Studio's own route, not the proxy); read once per session. */
-export const configQuery = queryOptions({
-  queryKey: smeltdKeys.config(),
-  queryFn: async ({ signal }) => (await http.get<StudioConfig>("/api/config", { baseURL: "", signal })).data,
-  staleTime: Infinity,
-});
+/**
+ * Resolves the HTTP origin used for WebSocket connections. In single-binary
+ * production mode this is `window.location.origin` (same origin as `smeltd`).
+ */
+export function eventsOrigin(): string | null {
+  const envOrigin = process.env.NEXT_PUBLIC_API_ORIGIN?.trim();
+  if (envOrigin) return envOrigin;
+  if (typeof window === "undefined") return null;
+  return window.location.origin;
+}
 
 /**
  * The events socket URL of run `id` under `base` (`http(s)://host[:port]`,
@@ -46,17 +45,16 @@ export type SocketState = "off" | "open" | "closed";
  * Keeps run `id`'s events socket open until `done` (or `id` changes) and
  * feeds the cache. The socket is signed in with a one-use ticket (none
  * while sign-in is off). Returns `"open"` while events flow, else `"off"`
- * (no run, no public URL) or `"closed"` (ended, failed, or no ticket):
+ * (no run or no WebSocket support) or `"closed"` (ended, failed, or no ticket):
  * then poll.
  */
 export function useRunEvents(id: string | undefined): SocketState {
   const client = useQueryClient();
-  const config = useQuery({ ...configQuery, enabled: id !== undefined });
-  const base = config.data?.public_api_url ?? null;
+  const base = eventsOrigin();
   const [state, setState] = useState<{ id: string; state: SocketState } | null>(null);
 
   useEffect(() => {
-    if (id === undefined || base === null) return;
+    if (id === undefined || base === null || typeof WebSocket === "undefined") return;
     const key = smeltdKeys.runLive(id);
     client.setQueryData<LiveRun>(key, EMPTY_LIVE);
     const abort = new AbortController();

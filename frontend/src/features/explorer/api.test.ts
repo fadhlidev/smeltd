@@ -56,7 +56,7 @@ describe("changes", () => {
     );
     await deletePath("a.yaml", false);
     await deletePath("dir", true);
-    expect(seen).toEqual(["/api/smeltd/files/a.yaml  *", "/api/smeltd/files/dir ?recursive=true null"]);
+    expect(seen).toEqual(["/api/v1/files/a.yaml  *", "/api/v1/files/dir ?recursive=true null"]);
   });
 
   it("rejects when the server refuses", async () => {

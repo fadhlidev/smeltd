@@ -111,7 +111,7 @@ describe("Explorer: new file", () => {
     await user.type(within(dialog).getByRole("textbox", { name: "File path" }), "flows/n.yaml");
     await user.click(within(dialog).getByRole("button", { name: "Create" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(created).toEqual(["/api/smeltd/files/flows/n.yaml"]);
+    expect(created).toEqual(["/api/v1/files/flows/n.yaml"]);
     expect(useTabsStore.getState().active).toBe("flows/n.yaml");
   });
 

@@ -1,5 +1,8 @@
 import type { MetadataRoute } from "next";
 
+/** Static export marker so `/manifest.webmanifest` is emitted at build time. */
+export const dynamic = "force-static";
+
 /** Charcoal, the kit's dark surface: the installed app's frame and splash. */
 export const BRAND_SURFACE = "#1C1917";
 

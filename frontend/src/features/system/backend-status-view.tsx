@@ -1,5 +1,5 @@
 import { Badge } from "@/components/ui/badge";
-import type { BackendStatus } from "@/lib/smeltd/server";
+import type { BackendStatus } from "./api";
 
 /**
  * Pure presentation of the engine status: a badge with a dot and a few words,

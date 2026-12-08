@@ -10,7 +10,7 @@ import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll } from "vitest";
 
 /** URL prefix the axios instance sends to, resolved against jsdom's location. */
-export const API = "/api/smeltd";
+export const API = "/api/v1";
 
 /**
  * The shared server; add per-test answers with `server.use(...)`. It knows

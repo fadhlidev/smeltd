@@ -31,7 +31,7 @@ backend-dev:
 	cd backend && cargo run -- serve
 
 frontend-dev:
-	cd frontend && SMELTD_API_URL=http://127.0.0.1:8080 bun run dev
+	cd frontend && SMELTD_API_URL=http://127.0.0.1:8080 NEXT_PUBLIC_API_ORIGIN=http://127.0.0.1:8080 bun run dev
 
 dev:
 	$(MAKE) -j2 backend-dev frontend-dev
@@ -125,12 +125,11 @@ bench-against:
 	cd backend && BENCH_TMPDIR=$(BENCH_TMPDIR) BENCH_ARGS=$(BENCH_ARGS) benches/against.sh $(or $(BASE),main)
 
 build:
-	cd backend && cargo build --release --locked
 	cd frontend && bun run build
+	cd backend && cargo build --release --locked --bin smeltd --features embed-ui
 
 images:
-	$(ENGINE) build -t localhost/smeltd/backend:dev backend
-	$(ENGINE) build -t localhost/smeltd/studio:dev frontend
+	$(ENGINE) build -t localhost/smeltd/smeltd:dev -f Dockerfile .
 
 # Multi-arch images. Podman builds a manifest list, Docker needs a buildx builder.
 # Releases build on native runners instead (.github/workflows/release.yml).

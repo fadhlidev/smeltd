@@ -15,6 +15,8 @@ path = "src/main.rs"
 default = ["import"]
 # `smeltd import`: converts .ktr/.kjb files into Smeltd definitions.
 import = ["dep:smeltd-import-pentaho", "smeltd-server/import"]
+# Embeds Smeltd Studio static SPA (`frontend/out/`) into the `smeltd` binary.
+embed-ui = ["smeltd-server/embed-ui"]
 
 [dependencies]
 smeltd-core.workspace = true

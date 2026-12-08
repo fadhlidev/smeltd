@@ -51,6 +51,7 @@ pub mod storages;
 pub mod system;
 pub mod tenants;
 pub mod triggers;
+pub mod ui;
 pub mod workers;
 
 use std::net::SocketAddr;
@@ -190,8 +191,9 @@ pub fn router_with_options(
                 .route_layer(audit_layer),
         )
         .merge(openapi::routes(doc))
-        // Studio is a separate origin in dev. Credentials are bearer tokens,
-        // never cookies, so another origin can't borrow a signed-in browser.
+        .fallback(ui::serve_spa)
+        // Studio is same-origin in single-binary mode and uses a dev rewrite in
+        // `next dev`; CORS stays permissive for external API clients.
         .layer(CorsLayer::permissive())
         .layer(TraceLayer::new_for_http())
 }

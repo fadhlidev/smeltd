@@ -4,7 +4,8 @@ import type { Answer } from "@/lib/smeltd/api";
 import { errorMessage, http } from "@/lib/smeltd/http";
 import { smeltdKeys } from "@/lib/smeltd/query-keys";
 
-import type { BackendStatus } from "@/lib/smeltd/server";
+/** Result of probing the backend: identity when reachable, short reason otherwise. */
+export type BackendStatus = { ok: true; name: string; version: string } | { ok: false; error: string };
 
 /** How often the status badge re-asks the backend. */
 export const STATUS_REFRESH_MS = 10_000;

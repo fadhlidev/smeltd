@@ -29,7 +29,7 @@ describe("UserMenu", () => {
     let out = false;
     server.use(
       http.get(`${API}/auth/me`, () => HttpResponse.json({ enabled: true, user: "ana", role: "admin" })),
-      http.delete("/api/session", () => {
+      http.post(`${API}/auth/logout`, () => {
         out = true;
         return new HttpResponse(null, { status: 204 });
       }),
@@ -44,7 +44,7 @@ describe("UserMenu", () => {
   it("says when signing out fails", async () => {
     server.use(
       http.get(`${API}/auth/me`, () => HttpResponse.json({ enabled: true, user: "ana", role: "viewer" })),
-      http.delete("/api/session", () => HttpResponse.json({ error: { message: "nope" } }, { status: 500 })),
+      http.post(`${API}/auth/logout`, () => HttpResponse.json({ error: { message: "nope" } }, { status: 500 })),
     );
     show();
     await userEvent.click(await screen.findByRole("button", { name: "Account" }));

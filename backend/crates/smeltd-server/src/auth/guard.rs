@@ -152,6 +152,9 @@ fn classify_access<'a>(
     (permission, target)
 }
 
+/// Cookie name holding the browser's `httpOnly` session token.
+pub const SESSION_COOKIE: &str = "smeltd_session";
+
 /// The bearer token of `req`, if it sent one.
 pub fn bearer(req: &axum::http::HeaderMap) -> Option<&str> {
     req.get(header::AUTHORIZATION)?
@@ -160,6 +163,27 @@ pub fn bearer(req: &axum::http::HeaderMap) -> Option<&str> {
         .strip_prefix("Bearer ")
         .map(str::trim)
         .filter(|t| !t.is_empty())
+}
+
+/// Extracts the session token from the `smeltd_session` `Cookie` header, if present.
+pub fn cookie_token(req: &axum::http::HeaderMap) -> Option<&str> {
+    for val in req.get_all(header::COOKIE) {
+        let Ok(raw) = val.to_str() else { continue };
+        for part in raw.split(';') {
+            if let Some(tok) = part.trim().strip_prefix(&format!("{SESSION_COOKIE}=")) {
+                let tok = tok.trim();
+                if !tok.is_empty() {
+                    return Some(tok);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Returns the caller's token from `Authorization: Bearer` or the `smeltd_session` cookie.
+pub fn session_or_bearer(req: &axum::http::HeaderMap) -> Option<&str> {
+    bearer(req).or_else(|| cookie_token(req))
 }
 
 /// The `ticket` query value of a run's events socket request.
@@ -176,9 +200,9 @@ fn ticket(req: &Request) -> Option<&str> {
         .filter(|t| !t.is_empty())
 }
 
-/// Who sent `req`, by its bearer token or events ticket.
+/// Who sent `req`, by its bearer token, session cookie, or events ticket.
 fn identify(auth: &Auth, req: &Request) -> Result<Option<Caller>, AccountsError> {
-    if let Some(token) = bearer(req.headers()) {
+    if let Some(token) = session_or_bearer(req.headers()) {
         return auth.caller(token);
     }
     match ticket(req) {
