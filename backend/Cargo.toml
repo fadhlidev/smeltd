@@ -115,7 +115,7 @@ criterion = { version = "0.8.2", default-features = false, features = ["cargo_be
 opendal = { version = "0.59.5", default-features = false, features = ["services-fs", "services-s3", "services-gcs", "services-azblob", "services-http", "services-ftp", "executors-tokio", "http-transport-reqwest", "layers-retry", "layers-timeout"] }
 # SFTP in pure Rust (no system ssh): russh for the connection, russh-sftp
 # for the file protocol, behind smeltd's own opendal service.
-russh = { version = "0.65.4", default-features = false, features = ["ring", "rsa"] }
+russh = { version = "0.66.0", default-features = false, features = ["ring", "rsa"] }
 russh-sftp = "4.0.0"
 # Scripting: JavaScript on QuickJS (no OS access), limited in memory and
 # time; `parallel` lets a script move between worker threads.
