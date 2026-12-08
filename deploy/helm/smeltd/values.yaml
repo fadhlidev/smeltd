@@ -70,24 +70,6 @@ worker:
     prometheusServerAddress: "http://prometheus-server.monitoring.svc:9090"
     queuedRunsThreshold: "2"
 
-studio:
-  enabled: true
-  replicas: 2
-  image:
-    repository: docker.io/smeltd/smeltd-studio
-    tag: "0.1.0"
-    pullPolicy: IfNotPresent
-  service:
-    type: ClusterIP
-    port: 3000
-  resources:
-    requests:
-      cpu: 100m
-      memory: 256Mi
-    limits:
-      cpu: "1"
-      memory: 1Gi
-
 ingress:
   enabled: false
   className: ""
