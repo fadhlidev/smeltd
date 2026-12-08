@@ -9477,6 +9477,7 @@ dependencies = [
  "jsonschema",
  "jsonwebtoken",
  "lapin",
+ "ldap3",
  "lettre",
  "md-5",
  "mongodb",

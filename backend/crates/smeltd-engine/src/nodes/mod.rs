@@ -89,7 +89,10 @@ mod kafka;
 pub mod kafka_consumer;
 pub mod kafka_producer;
 mod keys;
+pub mod ldap;
+pub mod ldif_input;
 pub mod load_file_content_in_memory;
+pub mod mail;
 pub mod mail_validator;
 pub mod merge_join;
 pub mod merge_records_diff;
@@ -120,6 +123,7 @@ pub mod rest_client_step;
 mod route;
 pub mod rss_input;
 pub mod rss_output;
+pub mod run_ssh_commands;
 pub mod s3_csv_input;
 pub mod s3_file_output;
 pub mod sample_records;
@@ -132,6 +136,7 @@ pub mod set_field_value;
 pub mod set_field_value_to_a_constant;
 pub mod set_files_in_result;
 pub mod set_variables;
+pub mod sftp_put;
 pub mod socket_reader;
 pub mod socket_writer;
 pub mod sort;
@@ -337,6 +342,12 @@ pub(crate) fn register(r: &mut Registry) {
         .register_node::<mongodb::MongodbExecute>()
         .register_node::<mongodb::MongodbInput>()
         .register_node::<mongodb::MongodbOutput>()
+        .register_node::<ldap::LdapInput>()
+        .register_node::<ldap::LdapOutput>()
+        .register_node::<ldif_input::LdifInput>()
+        .register_node::<mail::MailNode>()
+        .register_node::<run_ssh_commands::RunSshCommands>()
+        .register_node::<sftp_put::SftpPut>()
         .register_node::<zip_file::ZipFile>();
 }
 

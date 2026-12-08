@@ -13,6 +13,8 @@ mod http;
 mod javascript;
 mod mail;
 mod p3_files;
+mod p3_ftps_lock;
+mod p3_snowflake;
 mod p3_xml_syslog;
 mod pgp;
 #[cfg(test)]
@@ -60,6 +62,15 @@ pub use p3_files::{
     CompareFolders, CompareFoldersConfig, ConvertFileBetweenWindowsAndUnix,
     ConvertFileBetweenWindowsAndUnixConfig, DeleteFilenamesFromResult,
     DeleteFilenamesFromResultConfig, FileCompare, FileCompareConfig, LineEndingTarget,
+};
+pub use p3_ftps_lock::{
+    CheckFilesLocked, CheckFilesLockedConfig, FtpDelete, FtpDeleteConfig, FtpsTransferConfig,
+    GetAFileWithFtps, UploadFilesToFtps,
+};
+pub use p3_snowflake::{
+    CreateSnowflakeWarehouse, CreateSnowflakeWarehouseConfig, DeleteSnowflakeWarehouse,
+    DeleteSnowflakeWarehouseConfig, ModifySnowflakeWarehouse, ModifySnowflakeWarehouseConfig,
+    SnowflakeWarehouseActionConfig, StartSnowflakeWarehouse, StopSnowflakeWarehouse,
 };
 pub use p3_xml_syslog::{
     CheckIfXmlFileIsWellFormed, CheckIfXmlFileIsWellFormedConfig, SendInformationUsingSyslog,
@@ -304,5 +315,14 @@ pub(crate) fn register(r: &mut Registry) {
         .register_task::<DeleteFilenamesFromResult>()
         .register_task::<FileCompare>()
         .register_task::<SendInformationUsingSyslog>()
+        .register_task::<CheckFilesLocked>()
+        .register_task::<CreateSnowflakeWarehouse>()
+        .register_task::<DeleteSnowflakeWarehouse>()
+        .register_task::<FtpDelete>()
+        .register_task::<GetAFileWithFtps>()
+        .register_task::<ModifySnowflakeWarehouse>()
+        .register_task::<StartSnowflakeWarehouse>()
+        .register_task::<StopSnowflakeWarehouse>()
+        .register_task::<UploadFilesToFtps>()
         .register_task::<ZipFileTask>();
 }
