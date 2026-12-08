@@ -44,7 +44,7 @@ services:
       - "127.0.0.1:${SMELTD_TEST_MSSQL_PORT:-51433}:1433"
 
   clickhouse:
-    image: docker.io/clickhouse/clickhouse-server:25.8
+    image: docker.io/clickhouse/clickhouse-server:26.7
     environment:
       CLICKHOUSE_USER: smeltd
       CLICKHOUSE_PASSWORD: test-only-password
