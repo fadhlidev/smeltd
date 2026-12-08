@@ -62,7 +62,7 @@ subtle = { version = "2.6", default-features = false }
 # Columnar record batches: the in-memory format every pipeline node exchanges.
 arrow-array = "59.3"
 # CSV parsing straight into record batches (incremental `Decoder`); same release as arrow.
-arrow-csv = "59.3"
+arrow-csv = "60.2"
 arrow-schema = "59.3"
 # Record batches to JSON objects (`json_output`); same release as arrow.
 arrow-json = "59.3"
