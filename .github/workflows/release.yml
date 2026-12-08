@@ -56,7 +56,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build static binary
-        run: make dist ENGINE=docker
+        run: make dist ENGINE=docker DIST_LTO=thin
       - name: Package
         run: |
           set -eu

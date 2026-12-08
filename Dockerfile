@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1.7
 # Single-binary multi-stage build:
 #   1. Export Smeltd Studio as a static SPA (`frontend/out/`).
 #   2. Embed `frontend/out/` into the Rust `smeltd` binary (`--features embed-ui`).
@@ -12,9 +11,12 @@ COPY frontend ./
 RUN bun run build
 
 FROM docker.io/library/rust:1-slim-bookworm AS builder
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends pkg-config libssl-dev cmake g++ \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /app/backend
 ENV RUSTUP_TOOLCHAIN=stable
-ARG LTO=fat
+ARG LTO=thin
 ENV CARGO_PROFILE_RELEASE_LTO=$LTO
 COPY backend/Cargo.toml backend/Cargo.lock backend/rust-toolchain.toml ./
 COPY backend/crates ./crates

@@ -1,14 +1,15 @@
-# syntax=docker/dockerfile:1.7
 # Static (musl) smeltd for distribution without containers. `make dist` exports
 # only the binary from the last stage. The target follows the build platform,
 # so x86_64 and aarch64 hosts each produce their own static binary.
 
 FROM docker.io/library/rust:1-alpine AS builder
-RUN apk add --no-cache musl-dev
+RUN apk add --no-cache musl-dev pkgconfig openssl-dev openssl-libs-static cmake make perl g++
 WORKDIR /app
-ENV RUSTUP_TOOLCHAIN=stable
-# Release builds use fat LTO; `make dist DIST_LTO=thin` fits a laptop's RAM.
-ARG LTO=fat
+ENV RUSTUP_TOOLCHAIN=stable \
+    OPENSSL_STATIC=1 \
+    OPENSSL_LIB_DIR=/usr/lib \
+    OPENSSL_INCLUDE_DIR=/usr/include
+ARG LTO=thin
 ENV CARGO_PROFILE_RELEASE_LTO=$LTO
 COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
 COPY crates ./crates

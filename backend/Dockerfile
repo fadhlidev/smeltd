@@ -1,12 +1,12 @@
-# syntax=docker/dockerfile:1.7
 # Multi-stage build: compile in rust image, ship a slim non-root runtime.
 
 FROM docker.io/library/rust:1-slim-bookworm AS builder
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends pkg-config libssl-dev cmake g++ \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 ENV RUSTUP_TOOLCHAIN=stable
-# Release builds use fat LTO; `--build-arg LTO=thin` fits a laptop's RAM
-# (`make e2e` builds that way).
-ARG LTO=fat
+ARG LTO=thin
 ENV CARGO_PROFILE_RELEASE_LTO=$LTO
 COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
 COPY crates ./crates
@@ -16,8 +16,6 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     && cp target/release/smeltd /usr/local/bin/smeltd
 
 FROM docker.io/library/debian:bookworm-slim AS runtime
-# git: Studio's commit/pull/push/switch run it. The mounted project is owned
-# by the host user, not `smeltd`, so git's ownership check is relaxed here.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl git \
     && rm -rf /var/lib/apt/lists/* \
