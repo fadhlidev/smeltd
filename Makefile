@@ -143,11 +143,11 @@ else
 	  $(if $(PUSH),--push,) -f Dockerfile .
 endif
 
-# Static binary: no glibc needed at runtime, runs on any Linux of the same arch.
-# Built in the Alpine Rust image so the host needs no musl toolchain.
-DIST_LTO ?= fat
+# Static binary: no glibc needed at runtime, runs on any Linux of the same arch,
+# with Smeltd Studio SPA embedded (`--features embed-ui`).
+DIST_LTO ?= thin
 dist:
-	$(ENGINE) build --build-arg LTO=$(DIST_LTO) -f backend/Dockerfile.dist -o type=local,dest=backend/target/dist backend
+	$(ENGINE) build --build-arg LTO=$(DIST_LTO) -f backend/Dockerfile.dist -o type=local,dest=backend/target/dist .
 	@file backend/target/dist/smeltd 2>/dev/null || ls -l backend/target/dist/smeltd
 
 up:

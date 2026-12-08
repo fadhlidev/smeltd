@@ -1,10 +1,17 @@
-# Static (musl) smeltd for distribution without containers. `make dist` exports
-# only the binary from the last stage. The target follows the build platform,
-# so x86_64 and aarch64 hosts each produce their own static binary.
+# Static (musl) smeltd binary with embedded Studio SPA (`--features embed-ui`)
+# for distribution without containers. `make dist` exports only the binary from
+# the last stage. Built from the repo root context (`.`).
+
+FROM docker.io/oven/bun:1-alpine AS ui-builder
+WORKDIR /frontend
+COPY frontend/package.json frontend/bun.lock ./
+RUN bun install --frozen-lockfile
+COPY frontend ./
+RUN bun run build
 
 FROM docker.io/library/rust:1-alpine AS builder
 RUN apk add --no-cache musl-dev pkgconfig openssl-dev openssl-libs-static cmake make perl g++
-WORKDIR /app
+WORKDIR /app/backend
 ENV RUSTUP_TOOLCHAIN=stable \
     OPENSSL_STATIC=1 \
     OPENSSL_LIB_DIR=/usr/lib \
@@ -13,11 +20,12 @@ ARG LTO=thin
 ARG CODEGEN_UNITS=16
 ENV CARGO_PROFILE_RELEASE_LTO=$LTO \
     CARGO_PROFILE_RELEASE_CODEGEN_UNITS=$CODEGEN_UNITS
-COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
-COPY crates ./crates
+COPY backend/Cargo.toml backend/Cargo.lock backend/rust-toolchain.toml ./
+COPY backend/crates ./crates
+COPY --from=ui-builder /frontend/out /app/frontend/out
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/app/target \
-    cargo build --release --locked --bin smeltd \
+    --mount=type=cache,target=/app/backend/target \
+    cargo build --release --locked --bin smeltd --features embed-ui \
     && cp target/release/smeltd /smeltd \
     && /smeltd --version
 
