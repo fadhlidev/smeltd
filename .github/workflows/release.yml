@@ -54,7 +54,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v4
       - name: Build static binary
         run: make dist ENGINE=docker
       - name: Package
@@ -65,7 +65,7 @@ jobs:
           cp backend/target/dist/smeltd LICENSE README.md "pkg/$name/"
           tar -C pkg -czf "pkg/$name.tar.gz" "$name"
           (cd pkg && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v4
         with:
           name: smeltd-${{ matrix.target }}
           path: pkg/*.tar.gz*
@@ -78,7 +78,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
