@@ -65,7 +65,7 @@ jobs:
           cp backend/target/dist/smeltd LICENSE README.md "pkg/$name/"
           tar -C pkg -czf "pkg/$name.tar.gz" "$name"
           (cd pkg && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: smeltd-${{ matrix.target }}
           path: pkg/*.tar.gz*
