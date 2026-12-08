@@ -10,7 +10,9 @@ ENV RUSTUP_TOOLCHAIN=stable \
     OPENSSL_LIB_DIR=/usr/lib \
     OPENSSL_INCLUDE_DIR=/usr/include
 ARG LTO=thin
-ENV CARGO_PROFILE_RELEASE_LTO=$LTO
+ARG CODEGEN_UNITS=16
+ENV CARGO_PROFILE_RELEASE_LTO=$LTO \
+    CARGO_PROFILE_RELEASE_CODEGEN_UNITS=$CODEGEN_UNITS
 COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
 COPY crates ./crates
 RUN --mount=type=cache,target=/usr/local/cargo/registry \

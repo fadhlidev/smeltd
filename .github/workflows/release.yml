@@ -52,11 +52,11 @@ jobs:
           - target: aarch64-unknown-linux-musl
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - name: Build static binary
-        run: make dist ENGINE=docker DIST_LTO=thin
+        run: make dist ENGINE=docker DIST_LTO=false
       - name: Package
         run: |
           set -eu

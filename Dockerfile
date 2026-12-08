@@ -17,7 +17,9 @@ RUN apt-get update \
 WORKDIR /app/backend
 ENV RUSTUP_TOOLCHAIN=stable
 ARG LTO=thin
-ENV CARGO_PROFILE_RELEASE_LTO=$LTO
+ARG CODEGEN_UNITS=16
+ENV CARGO_PROFILE_RELEASE_LTO=$LTO \
+    CARGO_PROFILE_RELEASE_CODEGEN_UNITS=$CODEGEN_UNITS
 COPY backend/Cargo.toml backend/Cargo.lock backend/rust-toolchain.toml ./
 COPY backend/crates ./crates
 COPY --from=ui-builder /frontend/out /app/frontend/out
