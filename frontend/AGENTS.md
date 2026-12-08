@@ -10,7 +10,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 # AGENTS.md — Smeltd Studio (Next.js frontend)
 
-Rules for AI agents and humans working in `frontend/`. Read the root `../AGENTS.md` and the active phase in `../plan/` first.
+Rules for AI agents and humans working in `frontend/`. Read the root `../AGENTS.md` first.
 
 ## What this is
 
@@ -20,8 +20,8 @@ Use only Smeltd vocabulary in UI text and code: Pipeline, Workflow, Node, Task, 
 
 ## Stack (pinned in package.json — check there, don't assume)
 
-- Next.js 16 App Router, React 19, TypeScript strict, Turbopack
-- `cacheComponents` + `partialPrefetching` enabled (see `next.config.ts`)
+- Next.js 16 App Router (`output: "export"` static SPA embedded into `smeltd`), React 19, TypeScript strict, Turbopack
+- Static SPA in production (`frontend/out/`); dev rewrites forward `/api/v1/*` to `smeltd serve` on `:8080` (see `next.config.ts`)
 - Tailwind CSS v4 (CSS-first config in `src/app/globals.css`, no `tailwind.config.js`)
 - Package manager: **bun** (`bun.lock`). Do not add npm/yarn/pnpm lockfiles.
 - **UI kit: shadcn/ui** (mandatory). Tailwind v4. **Icons: `lucide-react` only** (shadcn's default set). No other icon packs, emoji-as-icon, or inline SVG copies. See "UI: shadcn/ui only" below.
@@ -109,7 +109,7 @@ bun run dev          # http://localhost:3000, needs `smeltd serve` on :8080
 bun run lint
 bun run typecheck    # next typegen && tsc --noEmit
 bun run test         # vitest run --coverage (Phase 0.3)
-bun run build        # standalone output in .next/standalone
+bun run build        # static SPA export in out/ (embedded into `smeltd` by `make build`)
 make -C .. images    # container image via podman (docker also works)
 ```
 

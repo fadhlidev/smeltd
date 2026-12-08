@@ -1,0 +1,14 @@
+# Exclude build artifacts, dependencies, and local files from container builds.
+.git
+.gitignore
+.env
+.env.*
+plan
+backend/target
+frontend/node_modules
+frontend/.next
+frontend/out
+frontend/coverage
+frontend/test-results
+*.tsbuildinfo
+.DS_Store

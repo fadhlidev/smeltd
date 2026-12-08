@@ -1,6 +1,6 @@
 # AGENTS.md — smeltd backend (Rust)
 
-Rules for AI agents and humans working in `backend/`. Read the root `../AGENTS.md` and the active phase in `../plan/` first.
+Rules for AI agents and humans working in `backend/`. Read the root `../AGENTS.md` first.
 
 ## What this is
 

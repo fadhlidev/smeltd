@@ -7,15 +7,16 @@ agents alike.
 
 ## Set up
 
-- rustup (the toolchain is pinned by `backend/rust-toolchain.toml`)
-- bun ≥ 1.3 and node ≥ 22
-- podman + podman-compose for containers and the database tests (Docker also works)
+- `rustup` (the toolchain is pinned by `backend/rust-toolchain.toml`)
+- `bun >= 1.3` (for frontend dev, tests, and static SPA export)
+- `podman` + `podman-compose` for containers and database tests (Docker also works)
 - `cargo install cargo-deny cargo-llvm-cov` for `make check`
 
 ```bash
-make dev      # API on :8080, Studio on :3000, hot reload
+make dev      # API on :8080, Studio hot reload on :3000
+make build    # single binary `smeltd` with embedded Studio SPA
 make check    # everything CI checks; must be green before a commit
-make e2e      # Studio in a real browser (Playwright) against both images; run for UI changes
+make e2e      # Studio in a real browser (Playwright) against the single smeltd image
 ```
 
 ## How a change lands
@@ -44,7 +45,7 @@ make e2e      # Studio in a real browser (Playwright) against both images; run f
 
 Actions: `feat`, `fix`, `chore`, `refactor`, `docs`, `perf`, `style`, `test`.
 Scopes: `engine`, `spec`, `core`, `server`, `cli`, `nodes`, `tasks`,
-`connectors`, `studio`, `canvas`, `proxy`, `container`, `plan`.
+`connectors`, `studio`, `canvas`, `container`, `import`.
 
 Use smeltd's own words (Pipeline, Workflow, Node, Task, Link, Edge, Record,
 Schema, Worker, Project, Environment, Secret) and describe what smeltd does.

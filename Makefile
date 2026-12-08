@@ -41,22 +41,18 @@ check:
 	cd backend && benches/e2e/compare_test.sh && benches/e2e/budget_test.sh && benches/e2e/ratio_test.sh
 	cd frontend && bun run check:api && bun run lint && bun run typecheck && bun run test
 
-# Studio end-to-end: builds both images (backend with thin LTO), starts them
-# from compose.yaml + compose.e2e.yaml on their own ports with a fresh
-# project, runs the Playwright tests in frontend/e2e/ and takes the stack
-# down after, pass or fail. Runs beside `make up`.
-E2E_API_PORT ?= 18080
-E2E_STUDIO_PORT ?= 13000
-E2E_COMPOSE := SMELTD_API_PORT=$(E2E_API_PORT) SMELTD_STUDIO_PORT=$(E2E_STUDIO_PORT) \
+# Studio end-to-end: builds the single smeltd image (with thin LTO), starts it
+# from compose.yaml + compose.e2e.yaml on its own port with a fresh project,
+# runs the Playwright tests in frontend/e2e/ and takes the stack down after.
+E2E_PORT ?= 18080
+E2E_COMPOSE := SMELTD_PORT=$(E2E_PORT) \
 	$(COMPOSE) -f compose.yaml -f compose.e2e.yaml
 e2e:
 	cd frontend && bunx playwright install chromium
 	$(E2E_COMPOSE) up -d --build
-	for url in http://127.0.0.1:$(E2E_API_PORT)/healthz http://127.0.0.1:$(E2E_STUDIO_PORT)/healthz; do \
-	  timeout 120 sh -c "until curl -fsS $$url >/dev/null 2>&1; do sleep 1; done" \
-	    || { echo "$$url not ready"; $(E2E_COMPOSE) logs; $(E2E_COMPOSE) down; exit 1; }; \
-	done
-	cd frontend && STUDIO_URL=http://localhost:$(E2E_STUDIO_PORT) bun run test:e2e; status=$$?; \
+	timeout 120 sh -c "until curl -fsS http://127.0.0.1:$(E2E_PORT)/healthz >/dev/null 2>&1; do sleep 1; done" \
+	  || { echo "http://127.0.0.1:$(E2E_PORT)/healthz not ready"; $(E2E_COMPOSE) logs; $(E2E_COMPOSE) down; exit 1; }
+	cd frontend && STUDIO_URL=http://localhost:$(E2E_PORT) bun run test:e2e; status=$$?; \
 		cd .. && $(E2E_COMPOSE) down; exit $$status
 
 # The backend tests against database and mail servers started once from
@@ -138,17 +134,13 @@ REGISTRY ?= localhost/smeltd
 TAG ?= dev
 images-multiarch:
 ifeq ($(notdir $(ENGINE)),podman)
-	for app in backend:backend studio:frontend; do \
-	  img=$(REGISTRY)/$${app%%:*}:$(TAG); \
-	  podman manifest rm $$img >/dev/null 2>&1 || true; \
-	  podman build --platform $(PLATFORMS) --manifest $$img $${app##*:} || exit 1; \
-	  if [ -n "$(PUSH)" ]; then podman manifest push --all $$img docker://$$img || exit 1; fi; \
-	done
+	img=$(REGISTRY)/smeltd:$(TAG); \
+	podman manifest rm $$img >/dev/null 2>&1 || true; \
+	podman build --platform $(PLATFORMS) --manifest $$img -f Dockerfile . || exit 1; \
+	if [ -n "$(PUSH)" ]; then podman manifest push --all $$img docker://$$img || exit 1; fi
 else
-	for app in backend:backend studio:frontend; do \
-	  docker buildx build --platform $(PLATFORMS) -t $(REGISTRY)/$${app%%:*}:$(TAG) \
-	    $(if $(PUSH),--push,) $${app##*:} || exit 1; \
-	done
+	docker buildx build --platform $(PLATFORMS) -t $(REGISTRY)/smeltd:$(TAG) \
+	  $(if $(PUSH),--push,) -f Dockerfile .
 endif
 
 # Static binary: no glibc needed at runtime, runs on any Linux of the same arch.

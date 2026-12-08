@@ -3,13 +3,11 @@ import { defineConfig } from "vitest/config";
 
 /**
  * Unit/component test config. `@/` paths resolve via Vite's native tsconfig support.
- * `server-only` is stubbed because it throws outside the React Server bundler.
  */
 export default defineConfig({
   plugins: [react()],
   resolve: {
     tsconfigPaths: true,
-    alias: { "server-only": new URL("./src/test/server-only-stub.ts", import.meta.url).pathname },
   },
   test: {
     environment: "jsdom",
