@@ -74,7 +74,7 @@ services:
       - "127.0.0.1:${SMELTD_TEST_MAILPIT_API_PORT:-58025}:8025"
 
   rustfs:
-    image: docker.io/rustfs/rustfs:1.0.3
+    image: docker.io/rustfs/rustfs:1.0.7
     entrypoint: ["sh", "-c", "mkdir -p /data/smeltd && exec /entrypoint.sh /data"]
     environment:
       RUSTFS_ACCESS_KEY: smeltd
