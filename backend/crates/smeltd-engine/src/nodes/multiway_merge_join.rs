@@ -293,9 +293,9 @@ mod tests {
         let out = run_detached_streams(
             inner,
             vec![
-                ("s1".into(), vec![s1.clone()]),
-                ("s2".into(), vec![s2.clone()]),
-                ("s3".into(), vec![s3.clone()]),
+                ("s1", vec![s1.clone()]),
+                ("s2", vec![s2.clone()]),
+                ("s3", vec![s3.clone()]),
             ],
             &[],
         )
@@ -311,11 +311,7 @@ mod tests {
         .expect("build");
         let out_full = run_detached_streams(
             outer,
-            vec![
-                ("s1".into(), vec![s1]),
-                ("s2".into(), vec![s2]),
-                ("s3".into(), vec![s3]),
-            ],
+            vec![("s1", vec![s1]), ("s2", vec![s2]), ("s3", vec![s3])],
             &[],
         )
         .await

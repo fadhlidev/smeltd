@@ -58,6 +58,7 @@ mod tests {
             tags: vec![],
             params: Default::default(),
             timeout: None,
+            execution_mode: Default::default(),
             nodes: vec![],
             links: vec![],
             layout: Default::default(),
