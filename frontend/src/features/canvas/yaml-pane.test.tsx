@@ -59,7 +59,7 @@ describe("YAML pane", () => {
   it("shows the file and follows canvas edits", async () => {
     const { pane, checked } = await openWithYaml();
     expect(yamlView(pane).state.doc.toString()).toBe(PIPELINE);
-    await userEvent.click(await screen.findByRole("button", { name: "filter_rows" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Filter Rows" }));
     await waitFor(() => expect(yamlView(pane).state.doc.toString()).toContain("- id: filter_rows"));
     expect(yamlView(pane).state.doc.toString()).toContain("# the nodes");
     // The debounced check of the edit lands before the test ends.
@@ -79,7 +79,7 @@ describe("YAML pane", () => {
 
   it("keeps text that can't be read, says why, and holds the save until fixed", async () => {
     const { pane } = await openWithYaml();
-    await userEvent.click(await screen.findByRole("button", { name: "filter_rows" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Filter Rows" }));
     typeText(pane, "kind: [");
     expect(within(pane).getByRole("alert")).toHaveTextContent("can't be read");
     expect(screen.getByRole("group", { name: "filter_rows (filter_rows)" })).toBeInTheDocument();
@@ -102,7 +102,7 @@ describe("YAML pane", () => {
     );
     const { pane, checked } = await openWithYaml();
     typeText(pane, PIPELINE.replace("name: hello", "name: renamed # typed"));
-    await userEvent.click(screen.getByRole("button", { name: "filter_rows" }));
+    await userEvent.click(screen.getByRole("button", { name: "Filter Rows" }));
     await userEvent.click(screen.getByRole("button", { name: /Save/ }));
     await waitFor(() => expect(seen).toHaveLength(1));
     expect(seen[0]).toContain("name: renamed # typed");
@@ -125,7 +125,7 @@ describe("YAML pane", () => {
     typeText(pane, "kind: [");
     await userEvent.click(screen.getByRole("button", { name: /YAML/ }));
     expect(screen.queryByRole("region", { name: "YAML of p.pipeline.yaml" })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "filter_rows" }));
+    await userEvent.click(screen.getByRole("button", { name: "Filter Rows" }));
     expect(screen.getByRole("button", { name: /Save/ })).toBeEnabled();
   });
 });

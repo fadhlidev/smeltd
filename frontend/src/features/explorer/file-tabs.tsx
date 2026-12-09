@@ -35,7 +35,7 @@ export function FileTabs() {
           </div>
         ))}
       </TabsList>
-      <TabsContent value={active} className="min-h-0 flex-1 overflow-auto">
+      <TabsContent value={active} className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <FileView path={active} />
       </TabsContent>
     </Tabs>

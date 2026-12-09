@@ -2,7 +2,7 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ReactFlowProvider, useReactFlow } from "@xyflow/react";
-import { FileCode2, Network, Redo2, Save, StickyNote, Undo2 } from "lucide-react";
+import { FileCode2, Network, PanelLeft, Redo2, Save, StickyNote, Undo2 } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useStore } from "zustand";
@@ -77,6 +77,7 @@ export function CanvasEditor({ path, file, graph }: { path: string; file: FileCo
  * give it a breakpoint: the next runs pause there).
  */
 function EditorBody({ path, store, save }: { path: string; store: CanvasStore; save: ReturnType<typeof useSave> }) {
+  const [showPalette, setShowPalette] = useState(true);
   const [showYaml, setShowYaml] = useState(false);
   const box = useRef<HTMLDivElement | null>(null);
   const { screenToFlowPosition } = useReactFlow();
@@ -99,15 +100,26 @@ function EditorBody({ path, store, save }: { path: string; store: CanvasStore; s
     [kind, path, text],
   );
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <Toolbar path={path} store={store} saving={save.isPending} onSave={() => save.mutate()} showYaml={showYaml} onToggleYaml={() => setShowYaml((v) => !v)}>
+    <div className="flex h-full min-h-0 flex-col overflow-hidden">
+      <Toolbar
+        path={path}
+        store={store}
+        saving={save.isPending}
+        onSave={() => save.mutate()}
+        showPalette={showPalette}
+        onTogglePalette={() => setShowPalette((v) => !v)}
+        showYaml={showYaml}
+        onToggleYaml={() => setShowYaml((v) => !v)}
+      >
         <RunPanelToggle />
         <RunControls path={path} text={text} blocked={blocked} breakpoints={breakpoints} />
       </Toolbar>
-      <div className="flex min-h-0 flex-1" onKeyDown={(e) => saveKey(e, () => save.mutate())}>
-        <aside className="w-56 flex-none overflow-hidden border-r">
-          <Palette kind={kind} onPick={(type) => store.getState().add(type, middleOf(box.current, screenToFlowPosition))} />
-        </aside>
+      <div className="flex min-h-0 flex-1 overflow-hidden" onKeyDown={(e) => saveKey(e, () => save.mutate())}>
+        {showPalette && (
+          <aside className="flex w-60 flex-none flex-col overflow-hidden border-r">
+            <Palette kind={kind} onPick={(type) => store.getState().add(type, middleOf(box.current, screenToFlowPosition))} />
+          </aside>
+        )}
         <div ref={box} className="min-h-0 min-w-0 flex-1">
           <StepActionsContext value={actions}>
             <Canvas store={store} label={`Canvas of ${path}`} problems={problems} metrics={metrics} breakpoints={marks} />
@@ -183,6 +195,9 @@ type ToolbarProps = {
   store: CanvasStore;
   saving: boolean;
   onSave: () => void;
+  /** Whether the step palette is open. */
+  showPalette: boolean;
+  onTogglePalette: () => void;
   /** Whether the YAML pane is open. */
   showYaml: boolean;
   onToggleYaml: () => void;
@@ -191,11 +206,11 @@ type ToolbarProps = {
 };
 
 /**
- * Undo, redo, arrange, note, YAML and save buttons, then `children` (the run controls), with an "unsaved" badge while edits are
+ * Palette toggle, undo, redo, arrange, note, YAML and save buttons, then `children` (the run controls), with an "unsaved" badge while edits are
  * pending. Save waits while the typed YAML can't be read: the canvas would
  * write the last text that could, not what is on screen.
  */
-function Toolbar({ path, store, saving, onSave, showYaml, onToggleYaml, children }: ToolbarProps) {
+function Toolbar({ path, store, saving, onSave, showPalette, onTogglePalette, showYaml, onToggleYaml, children }: ToolbarProps) {
   const dirty = useStore(store, isDirty);
   const unreadable = useStore(store, (s) => s.draftError !== null);
   const canUndo = useStore(store.temporal, (t) => t.pastStates.length > 0);
@@ -203,6 +218,16 @@ function Toolbar({ path, store, saving, onSave, showYaml, onToggleYaml, children
   const empty = useStore(store, (s) => s.graph.steps.length === 0);
   return (
     <div role="toolbar" aria-label={`${path} actions`} className="flex h-9 flex-none items-center gap-1 border-b px-2">
+      <Button
+        variant={showPalette ? "secondary" : "ghost"}
+        size="icon-sm"
+        aria-label="Toggle palette"
+        aria-pressed={showPalette}
+        title={showPalette ? "Hide palette" : "Show palette"}
+        onClick={onTogglePalette}
+      >
+        <PanelLeft />
+      </Button>
       <Button variant="ghost" size="icon-sm" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!canUndo} onClick={() => store.temporal.getState().undo()}>
         <Undo2 />
       </Button>

@@ -11,6 +11,8 @@ vi.mock("@/features/shell", () => ({
 }));
 vi.mock("@/features/schedules", () => ({ SchedulesPage: () => <p>schedules</p> }));
 vi.mock("@/features/notifications", () => ({ NotificationsPage: () => <p>notifications</p> }));
+vi.mock("@/features/connections", () => ({ ConnectionsPage: () => <p>connections</p> }));
+vi.mock("@/features/settings", () => ({ SettingsPage: () => <p>settings</p> }));
 vi.mock("@/features/run-history", () => ({ RunsPage: () => <p>runs</p> }));
 vi.mock("@/features/ops", () => ({ OpsPage: () => <p>ops</p> }));
 vi.mock("@/features/plugins", () => ({ PluginsPage: () => <p>plugins</p> }));
@@ -35,8 +37,8 @@ describe("Studio area pages", () => {
     [PluginsRoutePage, "plugins"],
     [SchedulesPage, "schedules"],
     [NotificationsPage, "notifications"],
-    [ConnectionsPage, "/connections:No connections"],
-    [SettingsPage, "/settings:Nothing to set yet"],
+    [ConnectionsPage, "connections"],
+    [SettingsPage, "settings"],
   ])("renders its section", (Page, text) => {
     render(<Page />);
     expect(screen.getByText(text)).toBeInTheDocument();

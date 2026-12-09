@@ -17,9 +17,9 @@ import { type StepActions, useStepActions } from "./step-actions";
 const ICONS = new Set<string>(iconNames);
 
 /** The catalog icon `name` when lucide has it, else a box. */
-function StepIcon({ name }: { name: string | undefined }) {
-  if (!name || !ICONS.has(name)) return <Box aria-hidden className="size-4" />;
-  return <DynamicIcon name={name as IconName} aria-hidden className="size-4" fallback={() => <Box className="size-4" />} />;
+export function StepIcon({ name, className = "size-4 shrink-0" }: { name: string | undefined; className?: string }) {
+  if (!name || !ICONS.has(name)) return <Box aria-hidden className={className} />;
+  return <DynamicIcon name={name as IconName} aria-hidden className={className} fallback={() => <Box className={className} />} />;
 }
 
 /** Vertical place of handle `i` of `n` along a side, in percent. */

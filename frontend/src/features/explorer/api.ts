@@ -11,9 +11,9 @@ export const fileTreeQuery = queryOptions({
   queryFn: async ({ signal }) => (await http.get<Answer<"/files", "get">>("/files", { signal })).data.files,
 });
 
-/** Creates an empty file at `path` (missing folders too); fails with 412 if it exists. */
-export async function createFile(path: string): Promise<Answer<"/files/{path}", "put">> {
-  const res = await http.put<Answer<"/files/{path}", "put">>(filesUrl(path), "", {
+/** Creates a file at `path` with optional starter `content` (missing folders too); fails with 412 if it exists. */
+export async function createFile(path: string, content = ""): Promise<Answer<"/files/{path}", "put">> {
+  const res = await http.put<Answer<"/files/{path}", "put">>(filesUrl(path), content, {
     headers: { "Content-Type": "application/octet-stream", "If-None-Match": "*" },
   });
   return res.data;

@@ -132,12 +132,13 @@ describe("Explorer: new file", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("prefills the folder when asked from a folder's menu", async () => {
+  it("selects the matching template and targets the folder when asked from a folder's menu", async () => {
     const user = userEvent.setup();
     await renderExplorer();
     await user.click(screen.getByRole("button", { name: "Actions for pipelines" }));
     await user.click(screen.getByRole("menuitem", { name: "New file here" }));
-    expect(screen.getByRole("textbox", { name: "File path" })).toHaveValue("pipelines/");
+    await user.type(screen.getByRole("textbox", { name: "File path" }), "daily");
+    expect(screen.getByText("Creates: pipelines/daily.pipeline.yaml")).toBeInTheDocument();
   });
 });
 

@@ -12,9 +12,9 @@ import { CommandPalette } from "./command-palette";
  */
 export function StudioShell({ sidebarFooter, children }: { sidebarFooter?: ReactNode; children: ReactNode }) {
   return (
-    <SidebarProvider>
+    <SidebarProvider className="h-svh overflow-hidden">
       <AppSidebar footer={sidebarFooter} />
-      <SidebarInset>{children}</SidebarInset>
+      <SidebarInset className="min-h-0 overflow-hidden">{children}</SidebarInset>
       <CommandPalette />
     </SidebarProvider>
   );

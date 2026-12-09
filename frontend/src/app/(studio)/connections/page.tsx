@@ -1,6 +1,6 @@
-import { SectionPage } from "@/features/shell";
+import { ConnectionsPage } from "@/features/connections";
 
-/** Shared connections (filled in Phase 2). */
-export default function ConnectionsPage() {
-  return <SectionPage href="/connections" empty="No connections" />;
+/** Shared project connections (`/connections`). */
+export default function Page() {
+  return <ConnectionsPage />;
 }

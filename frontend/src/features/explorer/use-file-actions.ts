@@ -15,6 +15,9 @@ export type MoveRequest = { from: string; to: string };
 /** A delete request: the path and whether it is a folder. */
 export type DeleteRequest = { path: string; folder: boolean };
 
+/** A file creation request: project-relative `path` and optional initial `content`. */
+export type CreateRequest = string | { path: string; content?: string };
+
 /**
  * The explorer's changes to the project: create, move and delete. Each
  * refreshes the file list when done, keeps the open tabs in step, and reports
@@ -31,8 +34,8 @@ export function useFileActions() {
   };
 
   const create = useMutation({
-    mutationFn: createFile,
-    onSuccess: (_, path) => tabs.open(path),
+    mutationFn: (req: CreateRequest) => (typeof req === "string" ? createFile(req) : createFile(req.path, req.content ?? "")),
+    onSuccess: (_, req) => tabs.open(typeof req === "string" ? req : req.path),
     onError,
     onSettled,
   });

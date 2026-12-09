@@ -1,6 +1,6 @@
-import { SectionPage } from "@/features/shell";
+import { SettingsPage } from "@/features/settings";
 
-/** Studio and engine settings (filled in Phase 2). */
-export default function SettingsPage() {
-  return <SectionPage href="/settings" empty="Nothing to set yet" />;
+/** Studio and engine settings (`/settings`). */
+export default function Page() {
+  return <SettingsPage />;
 }

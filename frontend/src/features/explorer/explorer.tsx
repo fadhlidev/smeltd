@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { FilePlus, FileUp, FolderTree, Search } from "lucide-react";
+import { FilePlus, FileUp, FolderTree, GitBranch, Layers, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -16,7 +16,7 @@ import { errorMessage } from "@/lib/smeltd/http";
 import { fileTreeQuery } from "./api";
 import { DeleteDialog } from "./delete-dialog";
 import { FileTree } from "./file-tree";
-import { NewFileDialog } from "./new-file-dialog";
+import { NewFileDialog, type NewFileKind } from "./new-file-dialog";
 import { ROOT_ID, renameTarget } from "./paths";
 import { useTabsStore } from "./tabs-store";
 import { buildTree, searchTree, type TreeNode } from "./tree";
@@ -31,8 +31,15 @@ export function Explorer() {
   const { data, error, isPending } = useQuery(fileTreeQuery);
   const [query, setQuery] = useState("");
   const [newIn, setNewIn] = useState<string | null>(null);
+  const [newKind, setNewKind] = useState<NewFileKind | undefined>(undefined);
   const [toDelete, setToDelete] = useState<TreeNode | null>(null);
   const [importing, setImporting] = useState(false);
+
+  /** Opens the guided new-file dialog in `folder` with optional preset `kind`. */
+  const openNew = (folder: string, kind?: NewFileKind) => {
+    setNewKind(kind);
+    setNewIn(folder);
+  };
   const { active, open } = useTabsStore();
   const actions = useFileActions();
   const nodes = useMemo(() => buildTree(data ?? []), [data]);
@@ -61,7 +68,7 @@ export function Explorer() {
             onChange={(e) => setQuery(e.target.value)}
           />
         </InputGroup>
-        <Button variant="ghost" size="icon-sm" aria-label="New file" onClick={() => setNewIn(ROOT_ID)}>
+        <Button variant="ghost" size="icon-sm" aria-label="New file" title="New pipeline, workflow, or file" onClick={() => openNew(ROOT_ID)}>
           <FilePlus />
         </Button>
         <Can need="editor">
@@ -80,7 +87,17 @@ export function Explorer() {
         ) : error ? (
           <ExplorerEmpty title="Can't load the files" text={errorMessage(error)} />
         ) : nodes.size === 1 ? (
-          <ExplorerEmpty title="No files yet" text="Create one with the + button." />
+          <div className="flex flex-col items-center gap-3 p-4 text-center">
+            <ExplorerEmpty title="No files yet" text="Start with a pipeline or workflow." />
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button size="sm" onClick={() => openNew(ROOT_ID, "pipeline")}>
+                <Layers className="size-3.5" /> New Pipeline
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => openNew(ROOT_ID, "workflow")}>
+                <GitBranch className="size-3.5" /> New Workflow
+              </Button>
+            </div>
+          </div>
         ) : search?.visible.size === 0 ? (
           <ExplorerEmpty title="No match" text={`No file or folder name contains "${query.trim()}".`} />
         ) : (
@@ -91,14 +108,15 @@ export function Explorer() {
             onOpen={open}
             onRename={rename}
             onDelete={setToDelete}
-            onNewFile={setNewIn}
+            onNewFile={(folder) => openNew(folder)}
           />
         )}
       </div>
       <NewFileDialog
         folder={newIn}
+        initialKind={newKind}
         onClose={() => setNewIn(null)}
-        onCreate={(path) => actions.create.mutate(path, { onSuccess: () => setNewIn(null) })}
+        onCreate={(path, content) => actions.create.mutate({ path, content }, { onSuccess: () => setNewIn(null) })}
       />
       <ImportDialog
         open={importing}

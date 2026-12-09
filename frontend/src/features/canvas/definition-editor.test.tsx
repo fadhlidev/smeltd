@@ -72,7 +72,7 @@ describe("DefinitionEditor", () => {
     expect(screen.getByRole("group", { name: "log (log_rows)" })).toBeInTheDocument();
     await waitFor(() => expect(container.querySelectorAll(".react-flow__edge")).toHaveLength(1));
     const palette = screen.getByRole("navigation", { name: "Palette of nodes" });
-    expect(await within(palette).findByRole("button", { name: "filter_rows" })).toBeInTheDocument();
+    expect(await within(palette).findByRole("button", { name: "Filter Rows" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Save/ })).toBeDisabled();
   });
 
@@ -111,14 +111,14 @@ describe("DefinitionEditor", () => {
     expect(within(screen.getByRole("group", { name: "gen (generate_rows)" })).getByRole("status")).toHaveAccessibleName(
       "1 warning: Never read.",
     );
-    await userEvent.click(screen.getByRole("button", { name: "filter_rows" }));
+    await userEvent.click(screen.getByRole("button", { name: "Filter Rows" }));
     await waitFor(() => expect(within(log).queryByRole("status")).not.toBeInTheDocument());
   });
 
   it("adds a picked type, undoes and redoes it", async () => {
     const user = userEvent.setup();
     open();
-    await user.click(await screen.findByRole("button", { name: "filter_rows" }));
+    await user.click(await screen.findByRole("button", { name: "Filter Rows" }));
     expect(await screen.findByRole("group", { name: "filter_rows (filter_rows)" })).toBeInTheDocument();
     expect(screen.getByText("Unsaved")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Undo" }));
@@ -130,7 +130,7 @@ describe("DefinitionEditor", () => {
 
   it("places a type dropped from the palette", async () => {
     open();
-    const item = await screen.findByRole("button", { name: "log_rows" });
+    const item = await screen.findByRole("button", { name: "Log Rows" });
     const data = new Map<string, string>();
     const dataTransfer = {
       setData: (k: string, v: string) => data.set(k, v),
@@ -155,7 +155,7 @@ describe("DefinitionEditor", () => {
     const user = userEvent.setup();
     const seen = serveSave();
     open();
-    await user.click(await screen.findByRole("button", { name: "log_rows" }));
+    await user.click(await screen.findByRole("button", { name: "Log Rows" }));
     await user.click(screen.getByRole("button", { name: /Save/ }));
     expect(await screen.findByText("Saved p.pipeline.yaml")).toBeInTheDocument();
     expect(seen[0].ifMatch).toBe('"e1"');
@@ -163,7 +163,7 @@ describe("DefinitionEditor", () => {
     expect(seen[0].body).toContain("- id: log_rows");
     expect(screen.queryByText("Unsaved")).not.toBeInTheDocument();
     // Ctrl+S on the canvas saves the next edit, on the ETag the first save got.
-    await user.click(screen.getByRole("button", { name: "generate_rows" }));
+    await user.click(screen.getByRole("button", { name: "Generate Rows" }));
     // The palette button has focus now; keys reach the canvas once it does.
     screen.getByRole("group", { name: "Canvas of p.pipeline.yaml" }).focus();
     await user.keyboard("{Control>}s{/Control}");
@@ -176,7 +176,7 @@ describe("DefinitionEditor", () => {
     const user = userEvent.setup();
     serveSave(412);
     open();
-    await user.click(await screen.findByRole("button", { name: "log_rows" }));
+    await user.click(await screen.findByRole("button", { name: "Log Rows" }));
     await user.click(screen.getByRole("button", { name: /Save/ }));
     expect(await screen.findByText(/changed since it was opened/)).toBeInTheDocument();
     expect(screen.getByText("Unsaved")).toBeInTheDocument();
@@ -186,7 +186,7 @@ describe("DefinitionEditor", () => {
     const user = userEvent.setup();
     serveSave(500);
     open();
-    await user.click(await screen.findByRole("button", { name: "log_rows" }));
+    await user.click(await screen.findByRole("button", { name: "Log Rows" }));
     await user.click(screen.getByRole("button", { name: /Save/ }));
     expect(await screen.findByText("Couldn't save: changed")).toBeInTheDocument();
   });
