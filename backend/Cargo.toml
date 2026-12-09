@@ -138,7 +138,7 @@ ssfmt = { version = "0.1.2", default-features = false }
 # Reads numbers written with custom decimal/thousands separators.
 format_num_pattern = "0.9.5"
 # Spreadsheets: calamine reads xlsx/xlsm/xlsb/xls/ods, rust_xlsxwriter writes xlsx.
-calamine = { version = "0.38.0", default-features = false }
+calamine = { version = "0.40.0", default-features = false }
 # zmij: faster number-to-text for number cells (same output).
 rust_xlsxwriter = { version = "0.102.0", default-features = false, features = ["zmij"] }
 # Database client for PostgreSQL, MySQL/MariaDB and SQLite: async, TLS through
