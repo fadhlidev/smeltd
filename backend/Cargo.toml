@@ -87,7 +87,7 @@ arrow-ord = { version = "59.3", default-features = false }
 # Boolean kernels (`and`, `or`, `not`, `is_null`) to combine conditions.
 arrow-arith = { version = "59.3", default-features = false }
 # Text kernels (`like`, `contains`, `regexp_is_match`) for record conditions.
-arrow-string = { version = "59.3", default-features = false }
+arrow-string = { version = "60.2", default-features = false }
 # Expressions for `formula`: SQL expression parsing, type coercion and
 # vectorised evaluation over record batches. Release 55 pairs with arrow 59.
 datafusion = { version = "55.2", default-features = false, features = ["sql", "string_expressions", "math_expressions", "datetime_expressions", "unicode_expressions", "regex_expressions"] }
